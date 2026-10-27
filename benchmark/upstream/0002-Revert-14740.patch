@@ -1,0 +1,247 @@
+From 1fdd5f7b2db7355948291c75bfa6e9ec5f630057 Mon Sep 17 00:00:00 2001
+From: contrastiskey <einfach.jung1@gmail.com>
+Date: Tue, 27 Oct 2026 21:54:23 +0100
+Subject: [PATCH 2/8] Revert #14740
+
+---
+ docs/reference/contrib/sitemaps.md            |   2 +-
+ wagtail/contrib/sitemaps/sitemap_generator.py |  20 ++--
+ wagtail/contrib/sitemaps/tests.py             | 107 +-----------------
+ wagtail/models/pages.py                       |  25 ++--
+ 4 files changed, 31 insertions(+), 123 deletions(-)
+
+diff --git a/docs/reference/contrib/sitemaps.md b/docs/reference/contrib/sitemaps.md
+index 3b4b649dbb..8420627733 100644
+--- a/docs/reference/contrib/sitemaps.md
++++ b/docs/reference/contrib/sitemaps.md
+@@ -116,7 +116,7 @@ Find out more about [working with Sites](site_model_ref).
+ 
+ ## Multi-language support
+ 
+-When `WAGTAIL_I18N_ENABLED` is `True`, the sitemap includes pages from the page trees of all locales of the site, including pages that only exist in one locale, and alternate links will be automatically added for translations of each page.
++When `WAGTAIL_I18N_ENABLED` is `True`, alternate links will be automatically added for translations of each page.
+ 
+ ```xml
+ <url>
+diff --git a/wagtail/contrib/sitemaps/sitemap_generator.py b/wagtail/contrib/sitemaps/sitemap_generator.py
+index 7a24d45e92..fc6b23475a 100644
+--- a/wagtail/contrib/sitemaps/sitemap_generator.py
++++ b/wagtail/contrib/sitemaps/sitemap_generator.py
+@@ -1,7 +1,6 @@
+ from collections import defaultdict
+ from itertools import islice
+ 
+-from django.conf import settings
+ from django.contrib.sitemaps import Sitemap as DjangoSitemap
+ from django.http import Http404
+ 
+@@ -43,16 +42,15 @@ class Sitemap(DjangoSitemap):
+         return site
+ 
+     def items(self):
+-        root_page = self.get_wagtail_site().root_page
+-        pages = root_page.get_descendants(inclusive=True)
+-
+-        if getattr(settings, "WAGTAIL_I18N_ENABLED", False):
+-            # Each locale has its own page tree, so include the trees of the root
+-            # page's translations to cover pages that only exist in other locales
+-            for translation in root_page.get_translations():
+-                pages |= translation.get_descendants(inclusive=True)
+-
+-        return pages.live().public().order_by("path").defer_streamfields().specific()
++        return (
++            self.get_wagtail_site()
++            .root_page.get_descendants(inclusive=True)
++            .live()
++            .public()
++            .order_by("path")
++            .defer_streamfields()
++            .specific()
++        )
+ 
+     def get_translations(self, page_instances):
+         if not page_instances:
+diff --git a/wagtail/contrib/sitemaps/tests.py b/wagtail/contrib/sitemaps/tests.py
+index fd877ad341..d8c26f5f8a 100644
+--- a/wagtail/contrib/sitemaps/tests.py
++++ b/wagtail/contrib/sitemaps/tests.py
+@@ -144,7 +144,7 @@ class TestSitemapGenerator(TestCase):
+ 
+         sitemap = Sitemap()
+ 
+-        with self.assertNumQueries(11):
++        with self.assertNumQueries(10):
+             urls = [
+                 url["location"]
+                 for url in sitemap.get_urls(1, django_site, req_protocol)
+@@ -162,7 +162,7 @@ class TestSitemapGenerator(TestCase):
+ 
+         # pre-seed find_for_request cache, so that it's not counted towards the query count
+         Site.find_for_request(request)
+-        with self.assertNumQueries(10):
++        with self.assertNumQueries(9):
+             urls = [
+                 url["location"]
+                 for url in sitemap.get_urls(1, django_site, req_protocol)
+@@ -315,8 +315,7 @@ class TestMultiLanguageSitemapView(WagtailTestUtils, TestCase):
+         self.de_locale = Locale.objects.create(language_code="de")
+ 
+         self.en_homepage = Page.objects.get(depth=2)
+-        self.fr_homepage = self.en_homepage.copy_for_translation(self.fr_locale)
+-        self.fr_homepage.save_revision().publish()
++        self.en_homepage.copy_for_translation(self.fr_locale).save_revision().publish()
+         self.en_homepage.copy_for_translation(self.de_locale).save_revision().publish()
+ 
+         self.en_blog_index = TestPage(title="Blog", slug="blog")
+@@ -370,103 +369,3 @@ class TestMultiLanguageSitemapView(WagtailTestUtils, TestCase):
+         self.assertEqual(response["Content-Type"], "application/xml")
+         self.assertContains(response, "<loc>http://localhost/</loc>")
+         self.assertNotContains(response, 'rel="alternate"')
+-
+-    def test_sitemap_lists_each_translation_once(self):
+-        en_page = TestPage(title="About", slug="about")
+-        self.en_homepage.add_child(instance=en_page)
+-        fr_page = en_page.copy_for_translation(self.fr_locale)
+-        fr_page.slug = "a-propos"
+-        fr_page.save_revision().publish()
+-
+-        for url in ["/sitemap.xml", "/sitemap-simple.xml"]:
+-            with self.subTest(url=url):
+-                response = self.client.get(url)
+-                self.assertContains(
+-                    response, "<loc>http://localhost/about/</loc>", count=1
+-                )
+-                self.assertContains(
+-                    response, "<loc>http://localhost/a-propos/</loc>", count=1
+-                )
+-
+-    def test_sitemap_lists_one_url_per_page(self):
+-        # Pagination counts pages, so each page must produce a single URL for
+-        # sitemap pages to stay within the limit
+-        request = RequestFactory().get("/sitemap.xml")
+-        sitemap = Sitemap(request, alternates=True)
+-        urls = sitemap.get_urls(1, get_current_site(request), "http")
+-        self.assertEqual(len(urls), sitemap.paginator.count)
+-
+-    def test_sitemap_includes_page_only_in_other_locale(self):
+-        self.fr_homepage.add_child(
+-            instance=TestPage(title="French only", slug="french-only")
+-        )
+-
+-        for url in ["/sitemap.xml", "/sitemap-simple.xml"]:
+-            with self.subTest(url=url):
+-                response = self.client.get(url)
+-                self.assertContains(
+-                    response, "<loc>http://localhost/french-only/</loc>", count=1
+-                )
+-
+-    def test_sitemap_excludes_other_locales_when_i18n_disabled(self):
+-        self.fr_homepage.add_child(
+-            instance=TestPage(title="French only", slug="french-only")
+-        )
+-
+-        with override_settings(WAGTAIL_I18N_ENABLED=False):
+-            response = self.client.get("/sitemap.xml")
+-        self.assertNotContains(response, "french-only")
+-
+-    def test_sitemap_includes_translation_of_unpublished_page(self):
+-        en_page = TestPage(title="Draft in English", slug="draft-in-english")
+-        self.en_homepage.add_child(instance=en_page)
+-        fr_page = en_page.copy_for_translation(self.fr_locale)
+-        fr_page.slug = "published-in-french"
+-        fr_page.save_revision().publish()
+-        de_page = en_page.copy_for_translation(self.de_locale)
+-        de_page.slug = "published-in-german"
+-        de_page.save_revision().publish()
+-        en_page.unpublish()
+-
+-        for url in ["/sitemap.xml", "/sitemap-simple.xml"]:
+-            with self.subTest(url=url):
+-                response = self.client.get(url)
+-                self.assertContains(
+-                    response,
+-                    "<loc>http://localhost/published-in-french/</loc>",
+-                    count=1,
+-                )
+-                self.assertContains(
+-                    response,
+-                    "<loc>http://localhost/published-in-german/</loc>",
+-                    count=1,
+-                )
+-                self.assertNotContains(response, "draft-in-english")
+-
+-        # Alternates still link the translations when the default locale's page
+-        # is not live
+-        response = self.client.get("/sitemap.xml")
+-        self.assertContains(
+-            response,
+-            'rel="alternate" hreflang="de" href="http://localhost/published-in-german/"',
+-            count=2,
+-        )
+-        self.assertNotContains(
+-            response, 'hreflang="en" href="http://localhost/draft-in-english/"'
+-        )
+-
+-    def test_sitemap_includes_public_translation_of_private_page(self):
+-        en_page = TestPage(title="Private in English", slug="private-in-english")
+-        self.en_homepage.add_child(instance=en_page)
+-        fr_page = en_page.copy_for_translation(self.fr_locale)
+-        fr_page.slug = "public-in-french"
+-        fr_page.save_revision().publish()
+-        PageViewRestriction.objects.create(page=en_page, password="hello")
+-
+-        for url in ["/sitemap.xml", "/sitemap-simple.xml"]:
+-            with self.subTest(url=url):
+-                response = self.client.get(url)
+-                self.assertContains(
+-                    response, "<loc>http://localhost/public-in-french/</loc>", count=1
+-                )
+-                self.assertNotContains(response, "private-in-english")
+diff --git a/wagtail/models/pages.py b/wagtail/models/pages.py
+index c142405b7b..6d8a9b62ae 100644
+--- a/wagtail/models/pages.py
++++ b/wagtail/models/pages.py
+@@ -1999,22 +1999,33 @@ class AbstractPage(
+         return hasher.hexdigest()
+ 
+     def get_sitemap_urls(self, request=None):
+-        url_info = {
+-            "location": self.get_full_url(request),
++        def _get_lastmod(page):
+             # fall back on latest_revision_created_at if last_published_at is null
+             # (for backwards compatibility from before last_published_at was added)
+-            "lastmod": (self.last_published_at or self.latest_revision_created_at),
+-        }
+-        # Translations are listed as their own entries, so only link to them here
++            return page.last_published_at or page.latest_revision_created_at
++
+         if len(getattr(self, "_translations_cache", [])) > 1:
+-            url_info["alternates"] = [
++            alternates = [
+                 {
+                     "location": translation.get_full_url(request),
+                     "lang_code": translation.locale.language_code,
+                 }
+                 for translation in self._translations_cache
+             ]
+-        return [url_info]
++            return [
++                {
++                    "location": page.get_full_url(request),
++                    "lastmod": _get_lastmod(page),
++                    "alternates": alternates,
++                }
++                for page in self._translations_cache
++            ]
++        return [
++            {
++                "location": self.get_full_url(request),
++                "lastmod": _get_lastmod(self),
++            }
++        ]
+ 
+     def get_ancestors(self, inclusive=False):
+         """
+-- 
+2.56.0
+

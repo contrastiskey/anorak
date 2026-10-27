@@ -1,0 +1,126 @@
+{
+ "upstream": "57f63027644fff99a1a2b4fb8116a80e851a84a6",
+ "requests": {
+  "1": {
+   "pr": 14626,
+   "tests": [
+    "wagtail.contrib.redirects.tests.test_signal_handlers.TestAutocreateRedirects.test_pre_process_with_empty_batch_does_not_delete_redirects",
+    "wagtail.contrib.redirects.tests.test_signal_handlers.TestAutocreateRedirects.test_slug_change_when_url_does_not_depend_on_slug"
+   ],
+   "fail_with_pr": [],
+   "pass_without_pr": []
+  },
+  "2": {
+   "pr": 14684,
+   "tests": [
+    "wagtail.api.v3.tests.test_page_update.TestV3PageUpdate.test_update_and_publish_live_page_with_draft_keeps_draft_changes",
+    "wagtail.api.v3.tests.test_page_update.TestV3PageUpdate.test_update_child_relation_of_live_page_with_draft",
+    "wagtail.api.v3.tests.test_page_update.TestV3PageUpdate.test_update_live_page_with_draft_keeps_draft_changes",
+    "wagtail.snippets.tests.test_api_v3.test_update.TestV3SnippetUpdateWithDraftState.test_update_of_live_snippet_with_draft_keeps_draft_changes"
+   ],
+   "fail_with_pr": [],
+   "pass_without_pr": []
+  },
+  "3": {
+   "pr": 14710,
+   "tests": [
+    "wagtail.tests.test_page_response_variants.TestGetResponseMediaType.test_default_is_html",
+    "wagtail.tests.test_page_response_variants.TestGetResponseMediaType.test_falls_back_to_default_when_nothing_matches",
+    "wagtail.tests.test_page_response_variants.TestGetResponseMediaType.test_first_media_type_is_the_default",
+    "wagtail.tests.test_page_response_variants.TestGetResponseMediaType.test_more_than_two_media_types",
+    "wagtail.tests.test_page_response_variants.TestGetResponseMediaType.test_prefers_html",
+    "wagtail.tests.test_page_response_variants.TestGetResponseMediaType.test_prefers_markdown",
+    "wagtail.tests.test_page_response_variants.TestGetResponseMediaType.test_single_media_type_ignores_accept",
+    "wagtail.tests.test_page_response_variants.TestGetVaryHeaders.test_ajax_template_and_media_types",
+    "wagtail.tests.test_page_response_variants.TestGetVaryHeaders.test_default",
+    "wagtail.tests.test_page_response_variants.TestGetVaryHeaders.test_media_types_without_ajax_template",
+    "wagtail.tests.test_page_response_variants.TestResponseMediaTypesCheck.test_invalid",
+    "wagtail.tests.test_page_response_variants.TestRoutablePageVaryHeaders.test_index_route_and_subroutes_vary",
+    "wagtail.tests.test_page_response_variants.TestRoutablePageVaryHeaders.test_opt_out_for_a_route",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeaders.test_ajax_fragment_varies",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeaders.test_existing_vary_headers_are_kept",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeaders.test_get_vary_headers_receives_the_request",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeaders.test_negotiated_html",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeaders.test_negotiated_markdown",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeaders.test_private_page",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeaders.test_vary_added_to_on_serve_page_response",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeadersWithCacheMiddleware.test_ajax_fragment_is_not_served_as_the_full_page",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeadersWithCacheMiddleware.test_cache_is_active",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeadersWithCacheMiddleware.test_markdown_is_not_served_to_browsers"
+   ],
+   "fail_with_pr": [],
+   "pass_without_pr": [
+    "wagtail.tests.test_page_response_variants.TestGetResponseMediaType.test_event_index_varies",
+    "wagtail.tests.test_page_response_variants.TestResponseMediaTypesCheck.test_valid",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeaders.test_before_serve_page_response_is_left_alone",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeaders.test_default_page_has_no_extra_vary_headers",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeaders.test_default_page_ignores_accept",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeaders.test_headers_are_not_duplicated",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeaders.test_status_code_from_serve_still_varies",
+    "wagtail.tests.test_page_response_variants.TestServeVaryHeaders.test_unknown_page_is_unaffected"
+   ]
+  },
+  "4": {
+   "pr": 14731,
+   "tests": [
+    "wagtail.api.v3.tests.test_frontend_cache.TestPageCacheInvalidation.test_delete_page_purges",
+    "wagtail.api.v3.tests.test_frontend_cache.TestPageCacheInvalidation.test_republish_page_purges",
+    "wagtail.api.v3.tests.test_frontend_cache.TestPageCacheInvalidation.test_save_draft_doesnt_purge",
+    "wagtail.api.v3.tests.test_frontend_cache.TestPageCacheInvalidation.test_unpublish_page_purges",
+    "wagtail.api.v3.tests.test_frontend_cache.TestPageCacheInvalidation.test_urls_not_mounted_doesnt_purge",
+    "wagtail.api.v3.tests.test_frontend_cache.TestUseFrontendCache.test_api_v3_not_installed",
+    "wagtail.api.v3.tests.test_frontend_cache.TestUseFrontendCache.test_disabled_by_default",
+    "wagtail.api.v3.tests.test_frontend_cache.TestUseFrontendCache.test_enabled",
+    "wagtail.api.v3.tests.test_frontend_cache.TestUseFrontendCache.test_frontend_cache_not_installed",
+    "wagtail.contrib.redirects.tests.test_v3_frontend_cache.TestRedirectCacheInvalidation.test_create_redirect_doesnt_purge",
+    "wagtail.contrib.redirects.tests.test_v3_frontend_cache.TestRedirectCacheInvalidation.test_delete_redirect_purges",
+    "wagtail.contrib.redirects.tests.test_v3_frontend_cache.TestRedirectCacheInvalidation.test_resave_redirect_purges",
+    "wagtail.documents.tests.test_api_v3.test_frontend_cache.TestDocumentCacheInvalidation.test_delete_document_purges",
+    "wagtail.documents.tests.test_api_v3.test_frontend_cache.TestDocumentCacheInvalidation.test_resave_document_purges",
+    "wagtail.images.tests.test_api_v3.test_frontend_cache.TestImageCacheInvalidation.test_delete_image_purges",
+    "wagtail.images.tests.test_api_v3.test_frontend_cache.TestImageCacheInvalidation.test_resave_image_purges"
+   ],
+   "fail_with_pr": [],
+   "pass_without_pr": []
+  },
+  "5": {
+   "pr": 14460,
+   "tests": [
+    "wagtail.admin.tests.test_workflows.TestApproveRejectPageWorkflow.test_duplicate_workflow_action_after_task_changed",
+    "wagtail.admin.tests.test_workflows.TestApproveRejectPageWorkflow.test_duplicate_workflow_action_after_workflow_finished",
+    "wagtail.admin.tests.test_workflows.TestApproveRejectPageWorkflow.test_workflow_action_buttons_include_task_state_id",
+    "wagtail.admin.tests.test_workflows.TestApproveRejectPageWorkflow.test_workflow_action_valid_with_cancelled_workflow"
+   ],
+   "fail_with_pr": [],
+   "pass_without_pr": [
+    "wagtail.admin.tests.test_workflows.TestApproveRejectPageWorkflow.test_workflow_action_on_task_user_cannot_act_on",
+    "wagtail.admin.tests.test_workflows.TestApproveRejectPageWorkflow.test_workflow_action_with_current_task_state"
+   ]
+  },
+  "6": {
+   "pr": 14740,
+   "tests": [
+    "wagtail.contrib.sitemaps.tests.TestMultiLanguageSitemapView.test_sitemap_includes_page_only_in_other_locale",
+    "wagtail.contrib.sitemaps.tests.TestMultiLanguageSitemapView.test_sitemap_includes_public_translation_of_private_page",
+    "wagtail.contrib.sitemaps.tests.TestMultiLanguageSitemapView.test_sitemap_includes_translation_of_unpublished_page",
+    "wagtail.contrib.sitemaps.tests.TestMultiLanguageSitemapView.test_sitemap_lists_each_translation_once",
+    "wagtail.contrib.sitemaps.tests.TestMultiLanguageSitemapView.test_sitemap_lists_one_url_per_page"
+   ],
+   "fail_with_pr": [],
+   "pass_without_pr": [
+    "wagtail.contrib.sitemaps.tests.TestMultiLanguageSitemapView.test_sitemap_excludes_other_locales_when_i18n_disabled"
+   ]
+  },
+  "7": {
+   "pr": 14676,
+   "tests": [
+    "wagtail.api.v3.tests.test_pages.TestV3PageListingFilters.test_ancestor_of_unknown_page",
+    "wagtail.api.v3.tests.test_pages.TestV3PageListingFilters.test_child_of_unknown_page",
+    "wagtail.api.v3.tests.test_pages.TestV3PageListingFilters.test_descendant_of_unknown_page",
+    "wagtail.api.v3.tests.test_pages.TestV3PageListingFilters.test_translation_of_unknown_page"
+   ],
+   "fail_with_pr": [],
+   "pass_without_pr": []
+  }
+ }
+}

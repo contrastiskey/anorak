@@ -1,0 +1,359 @@
+From d7c1d28e3b810bac104f65594eb607076e561b2b Mon Sep 17 00:00:00 2001
+From: contrastiskey <einfach.jung1@gmail.com>
+Date: Tue, 27 Oct 2026 21:54:32 +0100
+Subject: [PATCH 3/8] Revert #14460
+
+---
+ .../src/entrypoints/admin/workflow-action.js  |  14 ---
+ .../pages/action_menu/workflow_menu_item.html |  23 +---
+ wagtail/admin/tests/test_workflows.py         | 117 +-----------------
+ wagtail/admin/views/generic/mixins.py         |  14 ---
+ wagtail/admin/views/pages/edit.py             |  27 +---
+ wagtail/snippets/action_menu.py               |   1 -
+ .../action_menu/workflow_menu_item.html       |  23 +---
+ 7 files changed, 13 insertions(+), 206 deletions(-)
+
+diff --git a/client/src/entrypoints/admin/workflow-action.js b/client/src/entrypoints/admin/workflow-action.js
+index 766d589b96..973b75770d 100644
+--- a/client/src/entrypoints/admin/workflow-action.js
++++ b/client/src/entrypoints/admin/workflow-action.js
+@@ -98,13 +98,6 @@ function ActivateWorkflowActionsForEditView(formSelector) {
+                   'workflow-action-name',
+                   buttonElement.dataset.workflowActionName,
+                 );
+-                if ('workflowTaskStateId' in buttonElement.dataset) {
+-                  addHiddenInput(
+-                    form,
+-                    'workflow-task-state-id',
+-                    buttonElement.dataset.workflowTaskStateId,
+-                  );
+-                }
+                 addHiddenInput(
+                   form,
+                   'workflow-action-extra-data',
+@@ -125,13 +118,6 @@ function ActivateWorkflowActionsForEditView(formSelector) {
+             'workflow-action-name',
+             buttonElement.dataset.workflowActionName,
+           );
+-          if ('workflowTaskStateId' in buttonElement.dataset) {
+-            addHiddenInput(
+-              form,
+-              'workflow-task-state-id',
+-              buttonElement.dataset.workflowTaskStateId,
+-            );
+-          }
+         }
+       },
+       { capture: true },
+diff --git a/wagtail/admin/templates/wagtailadmin/pages/action_menu/workflow_menu_item.html b/wagtail/admin/templates/wagtailadmin/pages/action_menu/workflow_menu_item.html
+index 3ca27ff9e0..de329f10b3 100644
+--- a/wagtail/admin/templates/wagtailadmin/pages/action_menu/workflow_menu_item.html
++++ b/wagtail/admin/templates/wagtailadmin/pages/action_menu/workflow_menu_item.html
+@@ -1,19 +1,4 @@
+-{% load l10n wagtailadmin_tags %}
+-{% if launch_modal %}
+-    <button class="button" data-workflow-action-name="{{ name }}" data-workflow-task-state-id="{{ current_task_state.pk|unlocalize }}" data-workflow-action-modal-url="{% url 'wagtailadmin_pages:collect_workflow_action_data' page.id name current_task_state.id %}">
+-        {% if icon_name %}{% icon name=icon_name %}{% endif %}{{ label }}
+-    </button>
+-{% else %}
+-    <button
+-        type="submit"
+-        class="button button-longrunning"
+-        data-workflow-action-name="{{ name }}"
+-        data-workflow-task-state-id="{{ current_task_state.pk|unlocalize }}"
+-        data-controller="w-progress"
+-        data-action="w-progress#activate"
+-    >
+-        {% if icon_name %}{% icon name=icon_name classname="button-longrunning__icon" %}{% endif %}
+-        {% icon name="spinner" %}
+-        <em data-w-progress-target="label">{{ label }}</em>
+-    </button>
+-{% endif %}
++{% load wagtailadmin_tags %}
++<button class="button" data-workflow-action-name="{{ name }}" {% if launch_modal %}data-workflow-action-modal-url="{% url 'wagtailadmin_pages:collect_workflow_action_data' page.id name current_task_state.id %}"{% endif %}>
++    {% if icon_name %}{% icon name=icon_name %}{% endif %}{{ label }}
++</button>
+diff --git a/wagtail/admin/tests/test_workflows.py b/wagtail/admin/tests/test_workflows.py
+index 343af7f180..882d2ec1d8 100644
+--- a/wagtail/admin/tests/test_workflows.py
++++ b/wagtail/admin/tests/test_workflows.py
+@@ -8,7 +8,6 @@ from django.conf import settings
+ from django.contrib.admin.utils import quote
+ from django.contrib.auth.models import Group, Permission
+ from django.contrib.contenttypes.models import ContentType
+-from django.contrib.messages import get_messages
+ from django.core import mail
+ from django.core.mail import EmailMultiAlternatives
+ from django.test import TestCase, override_settings
+@@ -3162,12 +3161,11 @@ class TestApproveRejectPageWorkflow(BasePageWorkflowTests):
+         https://github.com/wagtail/wagtail/issues/13856
+ 
+         Approving a workflow that has been cancelled after the page was loaded
+-        should not save or publish, and should keep the edits in the form.
++        should result in a normal save instead of an error or a publish action.
+         """
+         workflow_state = self.object.current_workflow_state
+         workflow_state.cancel(user=self.superuser)
+         self.object.refresh_from_db()
+-        revisions_before = self.object.revisions.count()
+ 
+         response = self.post(
+             "workflow-action",
+@@ -3178,120 +3176,13 @@ class TestApproveRejectPageWorkflow(BasePageWorkflowTests):
+             },
+         )
+ 
+-        self.assertEqual(response.status_code, 200)
+-        self.assertContains(response, "Edited Title")
+-        self.assertIn(
+-            "The workflow action could not be performed as the workflow state has changed.",
+-            [str(m).strip() for m in get_messages(response.wsgi_request)],
+-        )
++        self.assertEqual(response.status_code, 302)
+         self.object.refresh_from_db()
+         self.assertFalse(self.object.live)
+-        self.assertEqual(self.object.revisions.count(), revisions_before)
+-
+-    def test_duplicate_workflow_action_after_workflow_finished(self):
+-        self.object.current_workflow_state.current_task_state.approve(
+-            user=self.moderator
+-        )
+-        revisions_before = self.object.revisions.count()
+-
+-        response = self.post("workflow-action", {"workflow-action-name": "approve"})
+-
+-        self.assertEqual(response.status_code, 200)
+-        self.assertIn(
+-            "The workflow action could not be performed as the workflow state has changed.",
+-            [str(m).strip() for m in get_messages(response.wsgi_request)],
+-        )
+-        self.object.refresh_from_db()
+-        self.assertTrue(self.object.live)
+-        self.assertEqual(self.object.revisions.count(), revisions_before)
+-
+-    def add_second_task(self):
+-        task_2 = GroupApprovalTask.objects.create(name="test_task_2")
+-        task_2.groups.set(Group.objects.filter(name="Moderators"))
+-        WorkflowTask.objects.create(workflow=self.workflow, task=task_2, sort_order=2)
+-        return task_2
+-
+-    def test_workflow_action_buttons_include_task_state_id(self):
+-        response = self.client.get(self.get_url("edit"))
+-
+-        soup = self.get_soup(response.content)
+-        buttons = soup.select("[data-workflow-action-name]")
+-        self.assertTrue(buttons)
+-        task_state_id = str(self.object.current_workflow_task_state.pk)
+-        for button in buttons:
+-            self.assertEqual(button["data-workflow-task-state-id"], task_state_id)
+-
+-    def test_workflow_action_with_current_task_state(self):
+-        task_2 = self.add_second_task()
+-        task_state = self.object.current_workflow_task_state
+-
+-        response = self.post(
+-            "workflow-action",
+-            {
+-                "workflow-action-name": "approve",
+-                "workflow-task-state-id": str(task_state.pk),
+-            },
+-        )
+-
+-        self.assertEqual(response.status_code, 302)
+-        task_state.refresh_from_db()
+-        self.assertEqual(task_state.status, task_state.STATUS_APPROVED)
+-        self.assertEqual(self.object.current_workflow_task, task_2)
+-
+-    def test_duplicate_workflow_action_after_task_changed(self):
+-        task_2 = self.add_second_task()
+-        stale_task_state = self.object.current_workflow_task_state
+-        stale_task_state.approve(user=self.moderator)
+-        self.assertEqual(self.object.current_workflow_task, task_2)
+-        revisions_before = self.object.revisions.count()
+-
+-        response = self.post(
+-            "workflow-action",
+-            {
+-                "workflow-action-name": "approve",
+-                "workflow-task-state-id": str(stale_task_state.pk),
+-            },
+-        )
+-
+-        self.assertEqual(response.status_code, 200)
+-        self.assertIn(
+-            "The workflow action could not be performed as the workflow state has changed.",
+-            [str(m).strip() for m in get_messages(response.wsgi_request)],
+-        )
+-        current_task_state = self.object.current_workflow_task_state
+-        self.assertEqual(current_task_state.task.specific, task_2)
+         self.assertEqual(
+-            current_task_state.status, current_task_state.STATUS_IN_PROGRESS
++            getattr(self.object.get_latest_revision_as_object(), self.title_field),
++            "Edited Title",
+         )
+-        self.object.refresh_from_db()
+-        self.assertFalse(self.object.live)
+-        self.assertEqual(self.object.revisions.count(), revisions_before)
+-
+-    def test_workflow_action_on_task_user_cannot_act_on(self):
+-        other_group = Group.objects.create(name="Other reviewers")
+-        task_2 = GroupApprovalTask.objects.create(name="test_task_2")
+-        task_2.groups.set([other_group])
+-        WorkflowTask.objects.create(workflow=self.workflow, task=task_2, sort_order=2)
+-        stale_task_state = self.object.current_workflow_task_state
+-        stale_task_state.approve(user=self.moderator)
+-        current_task_state = self.object.current_workflow_task_state
+-        self.assertEqual(current_task_state.task.specific, task_2)
+-        self.assertEqual(task_2.get_actions(self.object, self.moderator), [])
+-
+-        for task_state_id in [None, stale_task_state.pk, current_task_state.pk]:
+-            with self.subTest(task_state_id=task_state_id):
+-                data = {"workflow-action-name": "approve"}
+-                if task_state_id:
+-                    data["workflow-task-state-id"] = str(task_state_id)
+-
+-                self.post("workflow-action", data)
+-
+-                current_task_state.refresh_from_db()
+-                self.assertEqual(
+-                    current_task_state.status, current_task_state.STATUS_IN_PROGRESS
+-                )
+-                self.object.refresh_from_db()
+-                self.assertFalse(self.object.live)
+ 
+ 
+ class TestApproveRejectSnippetWorkflow(
+diff --git a/wagtail/admin/views/generic/mixins.py b/wagtail/admin/views/generic/mixins.py
+index 64b35ad786..b0bacf2b1e 100644
+--- a/wagtail/admin/views/generic/mixins.py
++++ b/wagtail/admin/views/generic/mixins.py
+@@ -374,11 +374,6 @@ class CreateEditViewOptionalFeaturesMixin:
+         # The workflow might have been cancelled/ended after the page was loaded
+         if not self.current_workflow_task:
+             return False
+-        task_state_id = self.request.POST.get("workflow-task-state-id")
+-        if task_state_id and task_state_id != str(
+-            self.object.current_workflow_task_state.pk
+-        ):
+-            return False
+         self.workflow_action = self.request.POST.get("workflow-action-name")
+         available_actions = self.current_workflow_task.get_actions(
+             self.object, self.request.user
+@@ -861,15 +856,6 @@ class CreateEditViewOptionalFeaturesMixin:
+             )
+             return False
+ 
+-        # The workflow might have been cancelled/ended after the object was loaded
+-        if self.request.POST.get("action-workflow-action") and self.action == "edit":
+-            self.produced_error_code = "workflow_action_unavailable"
+-            self.produced_error_message = _(
+-                "The workflow action could not be performed "
+-                "as the workflow state has changed."
+-            )
+-            return False
+-
+         # If saving as draft, do not enforce full validation
+         if self.saving_as_draft and isinstance(form, WagtailAdminModelForm):
+             form.defer_required_fields()
+diff --git a/wagtail/admin/views/pages/edit.py b/wagtail/admin/views/pages/edit.py
+index c9bae0fdbe..92a2dc1d8e 100644
+--- a/wagtail/admin/views/pages/edit.py
++++ b/wagtail/admin/views/pages/edit.py
+@@ -558,11 +558,7 @@ class EditView(
+         if self.action_name == "save":
+             self.form.defer_required_fields()
+ 
+-        if (
+-            self.form.is_valid()
+-            and not self.locked_for_user
+-            and not self.workflow_action_unavailable
+-        ):
++        if self.form.is_valid() and not self.locked_for_user:
+             return self.form_valid(self.form)
+         else:
+             self.form.restore_required_fields()
+@@ -573,11 +569,6 @@ class EditView(
+         workflow_task = self.page.current_workflow_task
+         if not workflow_task:
+             return False
+-        task_state_id = self.request.POST.get("workflow-task-state-id")
+-        if task_state_id and task_state_id != str(
+-            self.page.current_workflow_task_state.pk
+-        ):
+-            return False
+         self.workflow_action = self.request.POST.get("workflow-action-name")
+         available_actions = workflow_task.get_actions(self.page, self.request.user)
+         available_action_names = [
+@@ -585,14 +576,6 @@ class EditView(
+         ]
+         return self.workflow_action in available_action_names
+ 
+-    @property
+-    def workflow_action_unavailable(self):
+-        # The workflow might have been cancelled/ended after the page was loaded
+-        return (
+-            bool(self.request.POST.get("action-workflow-action"))
+-            and self.action_name == "save"
+-        )
+-
+     @cached_property
+     def action_name_and_method(self):
+         if self.request.POST.get("action-publish") and self.page_perms.can_publish():
+@@ -986,14 +969,6 @@ class EditView(
+                 messages.error(
+                     self.request, _("The page could not be saved as it is locked.")
+                 )
+-        elif self.workflow_action_unavailable:
+-            messages.error(
+-                self.request,
+-                _(
+-                    "The workflow action could not be performed "
+-                    "as the workflow state has changed."
+-                ),
+-            )
+         else:
+             if self.expects_json_response:
+                 return self.json_error_response(
+diff --git a/wagtail/snippets/action_menu.py b/wagtail/snippets/action_menu.py
+index a7089e2c4c..afe3235d55 100644
+--- a/wagtail/snippets/action_menu.py
++++ b/wagtail/snippets/action_menu.py
+@@ -150,7 +150,6 @@ class WorkflowMenuItem(ActionMenuItem):
+     def get_context_data(self, parent_context):
+         context = super().get_context_data(parent_context)
+         context["launch_modal"] = self.launch_modal
+-        context["current_task_state"] = context["instance"].current_workflow_task_state
+         return context
+ 
+     def is_shown(self, context):
+diff --git a/wagtail/snippets/templates/wagtailsnippets/snippets/action_menu/workflow_menu_item.html b/wagtail/snippets/templates/wagtailsnippets/snippets/action_menu/workflow_menu_item.html
+index 8163ace355..5a7f1c5151 100644
+--- a/wagtail/snippets/templates/wagtailsnippets/snippets/action_menu/workflow_menu_item.html
++++ b/wagtail/snippets/templates/wagtailsnippets/snippets/action_menu/workflow_menu_item.html
+@@ -1,19 +1,4 @@
+-{% load l10n wagtailadmin_tags %}
+-{% if launch_modal %}
+-    <button class="button" data-workflow-action-name="{{ name }}" data-workflow-task-state-id="{{ current_task_state.pk|unlocalize }}" data-workflow-action-modal-url="{{ url }}">
+-        {% if icon_name %}{% icon name=icon_name %}{% endif %}{{ label }}
+-    </button>
+-{% else %}
+-    <button
+-        type="submit"
+-        class="button button-longrunning"
+-        data-workflow-action-name="{{ name }}"
+-        data-workflow-task-state-id="{{ current_task_state.pk|unlocalize }}"
+-        data-controller="w-progress"
+-        data-action="w-progress#activate"
+-    >
+-        {% if icon_name %}{% icon name=icon_name classname="button-longrunning__icon" %}{% endif %}
+-        {% icon name="spinner" %}
+-        <em data-w-progress-target="label">{{ label }}</em>
+-    </button>
+-{% endif %}
++{% load wagtailadmin_tags %}
++<button class="button" data-workflow-action-name="{{ name }}" {% if launch_modal %}data-workflow-action-modal-url="{{ url }}"{% endif %}>
++    {% if icon_name %}{% icon name=icon_name %}{% endif %}{{ label }}
++</button>
+-- 
+2.56.0
+

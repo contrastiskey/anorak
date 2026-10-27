@@ -1,0 +1,771 @@
+From 6c01ad1d1ff8b4ec4f4c936840fdac94070d0dcc Mon Sep 17 00:00:00 2001
+From: contrastiskey <einfach.jung1@gmail.com>
+Date: Tue, 27 Oct 2026 21:54:55 +0100
+Subject: [PATCH 5/8] Revert #14710
+
+---
+ docs/advanced_topics/index.md                 |   1 -
+ .../advanced_topics/varying_page_responses.md | 122 ------
+ docs/reference/models.md                      |   8 -
+ docs/topics/pages.md                          |   2 -
+ wagtail/models/pages.py                       |  56 ---
+ wagtail/test/routablepage/models.py           |   4 -
+ wagtail/test/testapp/models.py                |  14 -
+ .../testapp/templates/tests/event_index.md    |   3 -
+ wagtail/tests/test_page_response_variants.py  | 414 ------------------
+ wagtail/views.py                              |   8 +-
+ 10 files changed, 1 insertion(+), 631 deletions(-)
+ delete mode 100644 docs/advanced_topics/varying_page_responses.md
+ delete mode 100644 wagtail/test/testapp/templates/tests/event_index.md
+ delete mode 100644 wagtail/tests/test_page_response_variants.py
+
+diff --git a/docs/advanced_topics/index.md b/docs/advanced_topics/index.md
+index 6996dfc36c..058e22d818 100644
+--- a/docs/advanced_topics/index.md
++++ b/docs/advanced_topics/index.md
+@@ -28,5 +28,4 @@ streamfield_validation
+ reference_index
+ headless
+ content_personalization
+-varying_page_responses
+ ```
+diff --git a/docs/advanced_topics/varying_page_responses.md b/docs/advanced_topics/varying_page_responses.md
+deleted file mode 100644
+index e45d4b2d18..0000000000
+--- a/docs/advanced_topics/varying_page_responses.md
++++ /dev/null
+@@ -1,122 +0,0 @@
+-(varying_page_responses)=
+-
+-# How to vary page responses
+-
+-For [content negotiation](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Content_negotiation) and other similar needs, pages can return different responses at the same URL depending on the request. For example HTML for browsers and Markdown for AI agents. When response content varies, the response must say which request headers it depends on, using the [`Vary` HTTP response header](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Vary). Without it, a cache can store one version of the page and serve it to every client.
+-
+-Wagtail chooses between the formats a page offers, and adds the `Vary` header for you. You decide how each format is rendered, and how your cache is configured.
+-
+-## Serving more than one format
+-
+-List the formats a page type can respond with in {attr}`~wagtail.models.AbstractPage.response_media_types`, then use {meth}`~wagtail.models.AbstractPage.get_response_media_type` in {meth}`~wagtail.models.AbstractPage.serve` to pick the response:
+-
+-```python
+-from django.template.response import TemplateResponse
+-
+-from wagtail.models import Page
+-
+-
+-class BlogPage(Page):
+-    response_media_types = ["text/html", "text/markdown"]
+-
+-    def serve(self, request, *args, **kwargs):
+-        if self.get_response_media_type(request) == "text/markdown":
+-            return TemplateResponse(
+-                request,
+-                "blog/blog_page.md",
+-                self.get_context(request, *args, **kwargs),
+-                content_type="text/markdown; charset=utf-8",
+-            )
+-        return super().serve(request, *args, **kwargs)
+-```
+-
+-Django templates, and Jinja2 templates rendered through Django, escape their output for HTML whatever the file extension. Turn this off in Markdown templates with `{% autoescape off %}` in Django templates, or `{% autoescape false %}` in Jinja2.
+-
+-`get_response_media_type()` compares the request's `Accept` header with `response_media_types`:
+-
+--   The first item is the default. It is used when the client has no preference between the available types, as with `Accept: */*`, `Accept: text/*`, a typical browser `Accept` header, or no `Accept` header at all.
+--   A client that prefers another item gets it: `Accept: text/markdown` returns `"text/markdown"`.
+--   When the client accepts none of the available types, the default is used rather than returning an error.
+-
+-Wagtail adds `Vary: Accept` to every response from a page with more than one item in `response_media_types`, including its HTML responses. Pages with a single media type, which is the default, are not affected.
+-
+-Other parts of your site can add to the `Vary` header too. For example, Django adds `Vary: Cookie` when a template uses the session, which the Wagtail user bar does. If that happens in your HTML template but not your Markdown one, the two formats vary on different headers, which is unsafe with some caches. See [](varying_page_responses_caching).
+-
+-## Varying on other request headers
+-
+-Wagtail adds the headers returned by {meth}`~wagtail.models.AbstractPage.get_vary_headers` to the `Vary` header of the page's responses. By default, this includes `Accept` for pages with more than one media type, and `X-Requested-With` for pages with an `ajax_template`.
+-
+-If your page changes its response based on anything else in the request, override `get_vary_headers()` to include it:
+-
+-```python
+-class MemberPage(Page):
+-    def get_vary_headers(self, request):
+-        return [*super().get_vary_headers(request), "Cookie"]
+-```
+-
+-## Routable pages
+-
+-On a page using [`RoutablePageMixin`](routable_page_mixin), choose the format inside each route that offers more than one, the same way as in `serve()` above. `Vary: Accept` is added to the responses of all routes. To leave it out for routes that only respond with one format, check the name of the matched route:
+-
+-```python
+-class BlogIndexPage(RoutablePageMixin, Page):
+-    response_media_types = ["text/html", "text/markdown"]
+-
+-    def get_vary_headers(self, request):
+-        headers = super().get_vary_headers(request)
+-        # Only set when the page is served through Wagtail's routing
+-        match = getattr(request, "routable_resolver_match", None)
+-        if match and match.url_name != "index_route" and "Accept" in headers:
+-            headers.remove("Accept")
+-        return headers
+-```
+-
+-## Responses that Wagtail doesn't add the headers to
+-
+-Wagtail adds the `Vary` header in the view that serves pages, after `serve()` and any [`on_serve_page`](on_serve_page) hooks have run. It doesn't add it to:
+-
+--   Responses returned by [`before_serve_page`](before_serve_page) hooks. The password prompt and the login redirect for private pages are returned by an `on_serve_page` hook, so they do get the headers.
+--   Previews in the admin.
+--   Your own views that call `page.serve()` directly. Use Django's {func}`~django.utils.cache.patch_vary_headers` there.
+--   Error pages, such as the 404 page, which are rendered by Django's error handlers rather than by a page. See [](varying_error_pages).
+-
+-(varying_error_pages)=
+-
+-## Error pages
+-
+-To return a 404 page in other formats too, set a custom {data}`~django.conf.urls.handler404` view that makes the same choice, with {meth}`request.get_preferred_type() <django.http.HttpRequest.get_preferred_type>`:
+-
+-```python
+-# myproject/views.py
+-from django.http import HttpResponseNotFound
+-from django.template.loader import render_to_string
+-from django.utils.cache import patch_vary_headers
+-from django.views.defaults import page_not_found as default_page_not_found
+-
+-
+-def page_not_found(request, exception):
+-    if request.get_preferred_type(["text/html", "text/markdown"]) == "text/markdown":
+-        response = HttpResponseNotFound(
+-            render_to_string("404.md", request=request),
+-            content_type="text/markdown; charset=utf-8",
+-        )
+-    else:
+-        response = default_page_not_found(request, exception)
+-    patch_vary_headers(response, ["Accept"])
+-    return response
+-```
+-
+-```python
+-# myproject/urls.py
+-handler404 = "myproject.views.page_not_found"
+-```
+-
+-Django only uses `handler404` when `DEBUG` is `False`.
+-
+-(varying_page_responses_caching)=
+-
+-## Caching
+-
+-The `Vary` header only protects your pages if the caches in front of them take it into account. Some CDNs can ignore `Vary: Accept` by default, so check how yours handles it. If it doesn't use the header, either configure the CDN to include the `Accept` header in its cache key, or keep the other formats out of shared caches with {func}`~django.utils.cache.patch_cache_control`, for example `patch_cache_control(response, private=True)`.
+-
+-If you use Django's cache middleware, make every variant of a page vary on the same headers. This applies to each format, and to the full and partial responses of a page with an `ajax_template`. The middleware stores a single list of headers for each URL, and replaces it with the list from each response it caches. If only one variant varies on a header, for example because only the HTML template accesses the session and adds `Vary: Cookie`, the cache stops checking that header after caching another variant. A page cached for an anonymous visitor can then be served to a logged-in user. To avoid this, add the header in `get_vary_headers()`.
+diff --git a/docs/reference/models.md b/docs/reference/models.md
+index 086b3b54b7..f2666b62ad 100644
+--- a/docs/reference/models.md
++++ b/docs/reference/models.md
+@@ -265,14 +265,6 @@ See also [django-treebeard](inv:treebeard:std:doc#index)'s [node API](inv:treebe
+ 
+     .. automethod:: handle_options_request
+ 
+-    .. autoattribute:: response_media_types
+-
+-        The media types that instances of this page type can respond with, such as ``["text/html", "text/markdown"]``. The first item is the default. When there is more than one, :meth:`get_response_media_type` picks one for each request according to its ``Accept`` header, and ``Accept`` is added to the ``Vary`` header of the response. See :ref:`varying_page_responses`.
+-
+-    .. automethod:: get_response_media_type
+-
+-    .. automethod:: get_vary_headers
+-
+     .. autoattribute:: preview_modes
+ 
+     .. autoattribute:: default_preview_mode
+diff --git a/docs/topics/pages.md b/docs/topics/pages.md
+index 86e659b7f5..4a71aa9512 100644
+--- a/docs/topics/pages.md
++++ b/docs/topics/pages.md
+@@ -323,8 +323,6 @@ class BlogPage(Page):
+         )
+ ```
+ 
+-To serve more than one format from the same URL, such as HTML to browsers and Markdown to clients that ask for it, see [](varying_page_responses).
+-
+ (inline_models)=
+ 
+ ## Inline models
+diff --git a/wagtail/models/pages.py b/wagtail/models/pages.py
+index 6d8a9b62ae..6fb5c7ea7c 100644
+--- a/wagtail/models/pages.py
++++ b/wagtail/models/pages.py
+@@ -542,11 +542,6 @@ class AbstractPage(
+         HTTPMethod.PUT,
+     ]
+ 
+-    # Allows page types to specify the media types that page instances can respond
+-    # with, chosen per request according to the Accept header. The first item is the
+-    # default, used when the client has no preference between the available types.
+-    response_media_types = ["text/html"]
+-
+     @staticmethod
+     def route_for_request(request: HttpRequest, path: str) -> RouteResult | None:
+         """
+@@ -947,26 +942,6 @@ class AbstractPage(
+                 )
+             )
+ 
+-        media_types = cls.response_media_types
+-        if (
+-            not isinstance(media_types, (list, tuple))
+-            or not media_types
+-            or not all(
+-                isinstance(media_type, str)
+-                and "/" in media_type
+-                and "*" not in media_type
+-                for media_type in media_types
+-            )
+-        ):
+-            errors.append(
+-                checks.Error(
+-                    "Invalid response_media_types setting for %s" % cls,
+-                    hint="response_media_types must be a non-empty list of media types without wildcards, such as ['text/html', 'text/markdown'].",
+-                    obj=cls,
+-                    id="wagtailcore.E008",
+-                )
+-            )
+-
+         return errors
+ 
+     def _update_descendant_url_paths(self, old_url_path, new_url_path):
+@@ -1352,37 +1327,6 @@ class AbstractPage(
+     def get_preview_template(self, request, mode_name):
+         return self.get_template(request)
+ 
+-    def get_response_media_type(self, request):
+-        """
+-        Returns the item of :attr:`response_media_types` that best matches the
+-        request's ``Accept`` header.
+-
+-        The first item of :attr:`response_media_types` is returned when the
+-        client has no preference between the available types (for example,
+-        ``Accept: */*`` or no ``Accept`` header), or accepts none of them.
+-        """
+-        media_types = self.response_media_types
+-        if len(media_types) == 1:
+-            return media_types[0]
+-        return request.get_preferred_type(media_types) or media_types[0]
+-
+-    def get_vary_headers(self, request):
+-        """
+-        Returns the names of the request headers that this page's responses may
+-        depend on. Wagtail adds them to the ``Vary`` header of the response,
+-        so that caches store a separate response for each variant.
+-
+-        By default, this includes ``X-Requested-With`` when the page has an
+-        ``ajax_template``, and ``Accept`` when the page has more than one item
+-        in :attr:`response_media_types`.
+-        """
+-        headers = []
+-        if self.ajax_template:
+-            headers.append("X-Requested-With")
+-        if len(self.response_media_types) > 1:
+-            headers.append("Accept")
+-        return headers
+-
+     def serve(self, request, *args, **kwargs):
+         request.is_preview = False
+ 
+diff --git a/wagtail/test/routablepage/models.py b/wagtail/test/routablepage/models.py
+index 881a5af89a..146dec15e6 100644
+--- a/wagtail/test/routablepage/models.py
++++ b/wagtail/test/routablepage/models.py
+@@ -16,10 +16,6 @@ def routable_page_external_view(request, arg="ARG NOT SET"):
+ 
+ 
+ class RoutablePageTest(RoutablePageMixin, Page):
+-    # Serves HTML by default, or Markdown when the client asks for it, so that
+-    # Vary behaviour can be exercised for routable pages.
+-    response_media_types = ["text/html", "text/markdown"]
+-
+     @route(r"^archive/year/1984/$")
+     def archive_for_1984(self, request):
+         # check that routes are tested in order (and thus this takes precedence over archive_by_year)
+diff --git a/wagtail/test/testapp/models.py b/wagtail/test/testapp/models.py
+index 52ff4a78a6..666becc4c7 100644
+--- a/wagtail/test/testapp/models.py
++++ b/wagtail/test/testapp/models.py
+@@ -612,20 +612,6 @@ class EventIndex(Page):
+     # NOTE: Using a mix of enum and string values to test handling of both
+     allowed_http_methods = [HTTPMethod.GET, "OPTIONS"]
+ 
+-    # Serve HTML by default, or Markdown when the client asks for it, as
+-    # described in docs/advanced_topics/varying_page_responses.md.
+-    response_media_types = ["text/html", "text/markdown"]
+-
+-    def serve(self, request, *args, **kwargs):
+-        if self.get_response_media_type(request) == "text/markdown":
+-            return TemplateResponse(
+-                request,
+-                "tests/event_index.md",
+-                self.get_context(request, *args, **kwargs),
+-                content_type="text/markdown; charset=utf-8",
+-            )
+-        return super().serve(request, *args, **kwargs)
+-
+     def get_events(self):
+         return self.get_children().live().type(EventPage)
+ 
+diff --git a/wagtail/test/testapp/templates/tests/event_index.md b/wagtail/test/testapp/templates/tests/event_index.md
+deleted file mode 100644
+index 2748561626..0000000000
+--- a/wagtail/test/testapp/templates/tests/event_index.md
++++ /dev/null
+@@ -1,3 +0,0 @@
+-# {{ page.title }}
+-
+-{{ page.intro }}
+\ No newline at end of file
+diff --git a/wagtail/tests/test_page_response_variants.py b/wagtail/tests/test_page_response_variants.py
+deleted file mode 100644
+index de1febf267..0000000000
+--- a/wagtail/tests/test_page_response_variants.py
++++ /dev/null
+@@ -1,414 +0,0 @@
+-from unittest import mock
+-
+-from django.http import HttpResponse
+-from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
+-from django.urls import reverse
+-from django.utils.cache import has_vary_header, patch_vary_headers
+-
+-from wagtail import hooks
+-from wagtail.models import PageViewRestriction, Site
+-from wagtail.test.routablepage.models import RoutablePageTest
+-from wagtail.test.testapp.models import EventIndex, EventPage, SimplePage
+-from wagtail.test.utils import Page, PageFixturesMixin
+-
+-MARKDOWN_TYPES = ["text/html", "text/markdown"]
+-
+-
+-def vary_values(response):
+-    return [
+-        header.strip()
+-        for header in response.get("Vary", "").split(",")
+-        if header.strip()
+-    ]
+-
+-
+-class TestGetResponseMediaType(TestCase):
+-    """
+-    Exercised against ``EventIndex``, which declares two media types. The
+-    varying lists below patch ``response_media_types``, because they cover
+-    inputs that no test model declares.
+-    """
+-
+-    def setUp(self):
+-        self.factory = RequestFactory()
+-        self.page = EventIndex(title="Test")
+-
+-    def get_media_type(self, accept, page=None):
+-        headers = {"accept": accept} if accept is not None else {}
+-        request = self.factory.get("/", headers=headers)
+-        return (page or self.page).get_response_media_type(request)
+-
+-    def test_default_is_html(self):
+-        self.assertEqual(Page.response_media_types, ["text/html"])
+-
+-    def test_event_index_varies(self):
+-        self.assertEqual(EventIndex.response_media_types, MARKDOWN_TYPES)
+-
+-    def test_single_media_type_ignores_accept(self):
+-        page = SimplePage(title="Test")
+-        for accept in (None, "text/markdown", "application/json"):
+-            with self.subTest(accept=accept):
+-                self.assertEqual(self.get_media_type(accept, page), "text/html")
+-
+-    def test_prefers_markdown(self):
+-        for accept in (
+-            "text/markdown",
+-            "text/markdown, text/html;q=0.9",
+-            "text/html;q=0.5, text/markdown",
+-            # The client's order breaks quality ties.
+-            "text/markdown, text/html",
+-            "text/markdown, */*;q=0.1",
+-        ):
+-            with self.subTest(accept=accept):
+-                self.assertEqual(self.get_media_type(accept), "text/markdown")
+-
+-    def test_prefers_html(self):
+-        for accept in (
+-            None,
+-            "",
+-            "*/*",
+-            "text/*",
+-            # A typical browser Accept header.
+-            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+-            "text/html, text/markdown;q=0.5",
+-            "text/markdown;q=0, */*",
+-        ):
+-            with self.subTest(accept=accept):
+-                self.assertEqual(self.get_media_type(accept), "text/html")
+-
+-    def test_falls_back_to_default_when_nothing_matches(self):
+-        for accept in ("application/json", "image/*", "text/markdown;q=0"):
+-            with self.subTest(accept=accept):
+-                self.assertEqual(self.get_media_type(accept), "text/html")
+-
+-    def test_first_media_type_is_the_default(self):
+-        with mock.patch.object(
+-            EventIndex, "response_media_types", ["text/markdown", "text/html"]
+-        ):
+-            for accept in (None, "*/*", "text/*", "application/json"):
+-                with self.subTest(accept=accept):
+-                    self.assertEqual(self.get_media_type(accept), "text/markdown")
+-            self.assertEqual(self.get_media_type("text/html"), "text/html")
+-
+-    def test_more_than_two_media_types(self):
+-        with mock.patch.object(
+-            EventIndex,
+-            "response_media_types",
+-            ["text/html", "text/markdown", "application/json"],
+-        ):
+-            self.assertEqual(
+-                self.get_media_type("application/json"), "application/json"
+-            )
+-            self.assertEqual(
+-                self.get_media_type("application/json;q=0.5, text/markdown"),
+-                "text/markdown",
+-            )
+-
+-
+-class TestGetVaryHeaders(TestCase):
+-    def setUp(self):
+-        self.request = RequestFactory().get("/")
+-
+-    def test_default(self):
+-        self.assertEqual(SimplePage().get_vary_headers(self.request), [])
+-
+-    def test_ajax_template_and_media_types(self):
+-        # EventIndex has both an ajax_template and two media types.
+-        self.assertEqual(
+-            EventIndex().get_vary_headers(self.request),
+-            ["X-Requested-With", "Accept"],
+-        )
+-
+-    def test_media_types_without_ajax_template(self):
+-        self.assertEqual(RoutablePageTest().get_vary_headers(self.request), ["Accept"])
+-
+-
+-class TestServeVaryHeaders(PageFixturesMixin, TestCase):
+-    fixtures = ["test.json"]
+-
+-    def setUp(self):
+-        Site.clear_site_root_paths_cache()
+-
+-    def test_default_page_has_no_extra_vary_headers(self):
+-        response = self.client.get("/events/christmas/")
+-        self.assertEqual(response.status_code, 200)
+-        self.assertFalse(has_vary_header(response, "Accept"))
+-        self.assertFalse(has_vary_header(response, "X-Requested-With"))
+-
+-    def test_default_page_ignores_accept(self):
+-        response = self.client.get(
+-            "/events/christmas/", headers={"accept": "text/markdown"}
+-        )
+-        self.assertEqual(response.status_code, 200)
+-        self.assertTrue(response["Content-Type"].startswith("text/html"))
+-        self.assertFalse(has_vary_header(response, "Accept"))
+-
+-    def test_negotiated_markdown(self):
+-        response = self.client.get("/events/", headers={"accept": "text/markdown"})
+-        self.assertEqual(response.status_code, 200)
+-        self.assertEqual(response["Content-Type"], "text/markdown; charset=utf-8")
+-        self.assertEqual(response.content, b"# Events\n\nLook at our lovely events.")
+-        self.assertTrue(has_vary_header(response, "Accept"))
+-        self.assertTrue(has_vary_header(response, "X-Requested-With"))
+-
+-    def test_negotiated_html(self):
+-        for accept in (None, "*/*", "text/html"):
+-            with self.subTest(accept=accept):
+-                headers = {"accept": accept} if accept else {}
+-                response = self.client.get("/events/", headers=headers)
+-                self.assertEqual(response.status_code, 200)
+-                self.assertTrue(response["Content-Type"].startswith("text/html"))
+-                self.assertContains(response, "<h1>Events</h1>")
+-                # The HTML variant must vary too, or a cache would serve it
+-                # to clients that asked for Markdown.
+-                self.assertTrue(has_vary_header(response, "Accept"))
+-                self.assertTrue(has_vary_header(response, "X-Requested-With"))
+-
+-    def test_ajax_fragment_varies(self):
+-        response = self.client.get(
+-            "/events/", headers={"x-requested-with": "XMLHttpRequest"}
+-        )
+-        self.assertEqual(response.status_code, 200)
+-        # The fragment template, not the full page.
+-        self.assertNotContains(response, "<h1>Events</h1>")
+-        self.assertTrue(has_vary_header(response, "X-Requested-With"))
+-        self.assertTrue(has_vary_header(response, "Accept"))
+-
+-    def test_existing_vary_headers_are_kept(self):
+-        # LocaleMiddleware adds Accept-Language in the test settings.
+-        response = self.client.get("/events/")
+-        self.assertTrue(has_vary_header(response, "Accept-Language"))
+-        self.assertTrue(has_vary_header(response, "X-Requested-With"))
+-
+-    def test_headers_are_not_duplicated(self):
+-        def serve(page, request, *args, **kwargs):
+-            response = HttpResponse("custom")
+-            patch_vary_headers(response, ["Accept", "X-Requested-With"])
+-            return response
+-
+-        with mock.patch.object(EventIndex, "serve", serve):
+-            response = self.client.get("/events/")
+-        self.assertEqual(response.content, b"custom")
+-        values = [value.lower() for value in vary_values(response)]
+-        self.assertEqual(values.count("accept"), 1)
+-        self.assertEqual(values.count("x-requested-with"), 1)
+-
+-    def test_get_vary_headers_receives_the_request(self):
+-        with mock.patch.object(
+-            EventIndex, "get_vary_headers", autospec=True, return_value=[]
+-        ) as get_vary_headers:
+-            self.client.get("/events/", headers={"accept": "text/markdown"})
+-        get_vary_headers.assert_called_once()
+-        page, request = get_vary_headers.call_args.args
+-        self.assertEqual(page.url_path, "/home/events/")
+-        self.assertEqual(request.headers["accept"], "text/markdown")
+-
+-    def test_vary_added_to_on_serve_page_response(self):
+-        def on_serve_page(next_serve_page):
+-            def wrapper(page, request, args, kwargs):
+-                return HttpResponse("from hook")
+-
+-            return wrapper
+-
+-        with hooks.register_temporarily("on_serve_page", on_serve_page):
+-            response = self.client.get("/events/")
+-        self.assertEqual(response.content, b"from hook")
+-        self.assertTrue(has_vary_header(response, "Accept"))
+-
+-    def test_before_serve_page_response_is_left_alone(self):
+-        # Responses from before_serve_page hooks are not the page's own response.
+-        def before_serve_page(page, request, args, kwargs):
+-            return HttpResponse("from hook")
+-
+-        with hooks.register_temporarily("before_serve_page", before_serve_page):
+-            response = self.client.get("/events/")
+-        self.assertEqual(response.content, b"from hook")
+-        self.assertFalse(has_vary_header(response, "Accept"))
+-
+-    def test_private_page(self):
+-        # View restrictions are checked in an on_serve_page hook, so the
+-        # password prompt goes through the serve chain and varies too.
+-        page = EventIndex.objects.get(url_path="/home/events/")
+-        PageViewRestriction.objects.create(
+-            page=page, restriction_type="password", password="secret"
+-        )
+-
+-        prompt = self.client.get("/events/", headers={"accept": "text/markdown"})
+-        self.assertEqual(prompt.status_code, 200)
+-        self.assertTrue(prompt["Content-Type"].startswith("text/html"))
+-        self.assertContains(prompt, 'name="password"')
+-        self.assertTrue(has_vary_header(prompt, "Accept"))
+-        self.assertIn("no-cache", prompt["Cache-Control"])
+-
+-        restriction = PageViewRestriction.objects.get(page=page)
+-        self.client.post(
+-            reverse(
+-                "wagtailcore_authenticate_with_password",
+-                args=[restriction.id, page.id],
+-            ),
+-            {"password": "secret", "return_url": "/events/"},
+-        )
+-        markdown = self.client.get("/events/", headers={"accept": "text/markdown"})
+-        self.assertEqual(markdown["Content-Type"], "text/markdown; charset=utf-8")
+-        self.assertTrue(has_vary_header(markdown, "Accept"))
+-
+-    def test_status_code_from_serve_still_varies(self):
+-        def serve(page, request, *args, **kwargs):
+-            return HttpResponse(status=410)
+-
+-        with mock.patch.object(EventPage, "serve", serve):
+-            response = self.client.get("/events/christmas/")
+-        self.assertEqual(response.status_code, 410)
+-        # EventPage declares a single media type, so no Accept here.
+-        self.assertFalse(has_vary_header(response, "Accept"))
+-
+-    def test_unknown_page_is_unaffected(self):
+-        response = self.client.get(
+-            "/events/quinquagesima/", headers={"accept": "text/markdown"}
+-        )
+-        self.assertEqual(response.status_code, 404)
+-        self.assertFalse(has_vary_header(response, "Accept"))
+-
+-
+-@override_settings(
+-    CACHES={
+-        "default": {
+-            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+-            "LOCATION": "wagtail-page-response-variants",
+-        }
+-    },
+-    CACHE_MIDDLEWARE_SECONDS=60,
+-)
+-class TestServeVaryHeadersWithCacheMiddleware(PageFixturesMixin, TestCase):
+-    """
+-    End-to-end check that a shared cache honouring Vary keeps the variants of
+-    a page apart. Without the Vary headers, the first response to be cached
+-    would be served to every client.
+-    """
+-
+-    fixtures = ["test.json"]
+-
+-    def setUp(self):
+-        Site.clear_site_root_paths_cache()
+-        from django.core.cache import cache
+-
+-        cache.clear()
+-        self.addCleanup(cache.clear)
+-
+-    def cached_client_get(self, path, **kwargs):
+-        with self.modify_settings(
+-            MIDDLEWARE={
+-                "prepend": "django.middleware.cache.UpdateCacheMiddleware",
+-                "append": "django.middleware.cache.FetchFromCacheMiddleware",
+-            }
+-        ):
+-            return self.client.get(path, **kwargs)
+-
+-    def test_markdown_is_not_served_to_browsers(self):
+-        markdown = self.cached_client_get(
+-            "/events/", headers={"accept": "text/markdown"}
+-        )
+-        self.assertEqual(markdown["Content-Type"], "text/markdown; charset=utf-8")
+-
+-        html = self.cached_client_get(
+-            "/events/", headers={"accept": "text/html,*/*;q=0.8"}
+-        )
+-        self.assertTrue(html["Content-Type"].startswith("text/html"))
+-        self.assertContains(html, "<h1>Events</h1>")
+-
+-        markdown_again = self.cached_client_get(
+-            "/events/", headers={"accept": "text/markdown"}
+-        )
+-        self.assertEqual(markdown_again["Content-Type"], "text/markdown; charset=utf-8")
+-        self.assertEqual(
+-            markdown_again.content, b"# Events\n\nLook at our lovely events."
+-        )
+-
+-    def test_cache_is_active(self):
+-        # Guards against the tests above passing because nothing was cached.
+-        self.cached_client_get("/events/", headers={"accept": "text/html"})
+-        with self.assertNumQueries(0):
+-            response = self.cached_client_get(
+-                "/events/", headers={"accept": "text/html"}
+-            )
+-        self.assertContains(response, "<h1>Events</h1>")
+-
+-    def test_ajax_fragment_is_not_served_as_the_full_page(self):
+-        fragment = self.cached_client_get(
+-            "/events/", headers={"x-requested-with": "XMLHttpRequest"}
+-        )
+-        self.assertNotContains(fragment, "<h1>Events</h1>")
+-
+-        full_page = self.cached_client_get("/events/")
+-        self.assertContains(full_page, "<h1>Events</h1>")
+-
+-
+-class TestRoutablePageVaryHeaders(TestCase):
+-    def setUp(self):
+-        home_page = Page.objects.get(id=2)
+-        self.routable_page = home_page.add_child(
+-            instance=RoutablePageTest(title="Routable Page", live=True)
+-        )
+-        self.url = self.routable_page.url
+-
+-    def test_index_route_and_subroutes_vary(self):
+-        for path in ("", "archive/year/2014/", "render-method-test/"):
+-            with self.subTest(path=path):
+-                response = self.client.get(self.url + path)
+-                self.assertEqual(response.status_code, 200)
+-                self.assertTrue(has_vary_header(response, "Accept"))
+-
+-    def test_opt_out_for_a_route(self):
+-        # The pattern documented for routes that always serve one format.
+-        def get_vary_headers(page, request):
+-            headers = Page.get_vary_headers(page, request)
+-            match = getattr(request, "routable_resolver_match", None)
+-            if match and match.url_name != "index_route" and "Accept" in headers:
+-                headers.remove("Accept")
+-            return headers
+-
+-        with mock.patch.object(RoutablePageTest, "get_vary_headers", get_vary_headers):
+-            index = self.client.get(self.url)
+-            archive = self.client.get(self.url + "archive/year/2014/")
+-        self.assertTrue(has_vary_header(index, "Accept"))
+-        self.assertFalse(has_vary_header(archive, "Accept"))
+-
+-
+-class TestResponseMediaTypesCheck(SimpleTestCase):
+-    """
+-    The system check is validated against ``EventIndex``, patching the
+-    attribute to cover invalid values that no model can declare.
+-    """
+-
+-    def get_errors(self, media_types):
+-        with mock.patch.object(EventIndex, "response_media_types", media_types):
+-            return [
+-                error
+-                for error in EventIndex.check()
+-                if "response_media_types" in error.msg
+-            ]
+-
+-    def test_valid(self):
+-        for media_types in (
+-            ["text/html"],
+-            ["text/html", "text/markdown"],
+-            ("text/markdown", "text/html"),
+-        ):
+-            with self.subTest(media_types=media_types):
+-                self.assertEqual(self.get_errors(media_types), [])
+-
+-    def test_invalid(self):
+-        for media_types in (
+-            [],
+-            "text/html",
+-            ["text/*"],
+-            ["*/*", "text/html"],
+-            None,
+-            ["html"],
+-            [None],
+-            [b"text/html"],
+-        ):
+-            with self.subTest(media_types=media_types):
+-                errors = self.get_errors(media_types)
+-                self.assertEqual(len(errors), 1)
+-                self.assertEqual(errors[0].id, "wagtailcore.E008")
+diff --git a/wagtail/views.py b/wagtail/views.py
+index 9b3f90a9c0..afd4e5c339 100644
+--- a/wagtail/views.py
++++ b/wagtail/views.py
+@@ -3,7 +3,6 @@ from django.conf import settings
+ from django.http import Http404, HttpResponse
+ from django.shortcuts import get_object_or_404, redirect
+ from django.urls import reverse
+-from django.utils.cache import patch_vary_headers
+ from django.utils.http import url_has_allowed_host_and_scheme
+ 
+ from wagtail import hooks
+@@ -33,12 +32,7 @@ def serve(request, path):
+         if isinstance(result, HttpResponse):
+             return result
+ 
+-    response = on_serve_chain(page, request, args, kwargs)
+-    # Applied here rather than in Page.serve(), so that the headers are set even
+-    # when serve() is overridden or replaced by an on_serve_page hook.
+-    if vary_headers := page.get_vary_headers(request):
+-        patch_vary_headers(response, vary_headers)
+-    return response
++    return on_serve_chain(page, request, args, kwargs)
+ 
+ 
+ def authenticate_with_password(request, page_view_restriction_id, page_id):
+-- 
+2.56.0
+

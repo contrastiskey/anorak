@@ -1,0 +1,117 @@
+From 8b8bf5e10c5d7738cbbae192570feb141ad68161 Mon Sep 17 00:00:00 2001
+From: contrastiskey <einfach.jung1@gmail.com>
+Date: Tue, 27 Oct 2026 21:59:53 +0100
+Subject: [PATCH 8/8] Remove release notes of reverted PRs
+
+---
+ CHANGELOG.txt          |  7 -------
+ docs/releases/8.0.1.md |  1 -
+ docs/releases/8.1.md   | 19 -------------------
+ 3 files changed, 27 deletions(-)
+
+diff --git a/CHANGELOG.txt b/CHANGELOG.txt
+index ea68f3550d..ecf88f570a 100644
+--- a/CHANGELOG.txt
++++ b/CHANGELOG.txt
+@@ -16,9 +16,7 @@ Changelog
+  * Show allowed file types as part of document upload form help text (Bhavesh Sharma)
+  * Purge frontend cache when a page is moved or its slug is changed (Jake Howard)
+  * Add alternate links to sitemap for translated pages (Julie Rymer)
+- * Include pages from all locales in the sitemap when internationalisation is enabled, including pages with no live, public version in the site root page's locale (Albina Starykova)
+  * Add `PURGE_BATCH_SIZE` parameter to Cloudflare backend to control number of URLs sent per purge request (Kevin Howbrook)
+- * Add `response_media_types` to serve pages in more than one format based on the `Accept` header, with a matching `Vary` header (Albina Starykova)
+  * Add support for TypedTableBlock in API v3 write requests (Sage Abdullah)
+  * Add support for nested inline relations in API v3 write requests (Sage Abdullah)
+  * Add `ImageRenditionField` for API v3 (Sage Abdullah)
+@@ -36,15 +34,11 @@ Changelog
+  * Fix: Use `add_unredirected_header` to pass authorization headers to Facebook/Instagram embed APIs (Matt Westcott)
+  * Fix: Prevent failures when instantiating form pages within migrations (Satyam Laheri)
+  * Fix: Fix audit log actions for copy, copy-for-translation and create-alias to log the page being copied rather than its parent (Waqas Ahmed)
+- * Fix: Prevent bulk deletion of automatically-created redirects when a slug change does not change the page URL (Sage Abdullah)
+  * Fix: Respect EXIF orientation on avatar uploads (Damien Meur)
+  * Fix: Improve performance of `instances_user_has_any_permission_for` and `explorable_instances` in `PagePermissionPolicy` (Ayush Kumar)
+  * Fix: Make `ancestor_of`, `child_of`, `descendant_of` and `translation_of` filters in V3 API correctly handle reference pages outside of the result set criteria (Satyam Laheri)
+  * Fix: Ensure signature check failure on redirect import raises `SuspiciousOperation` rather than `AttributeError` (Matt Westcott)
+  * Fix: Prevent syntax errors from crashing a dev server with a `RuntimeError` when using jinja2 (Sage Abdullah, Matt Westcott)
+- * Fix: Add `Vary: X-Requested-With` to responses from pages with an `ajax_template` (Albina Starykova)
+- * Fix: Protect workflow action buttons against multiple submissions that could cause a crash or an overwrite (Nick Moreton, Jakub Mastalerz, Sage Abdullah)
+- * Fix: Reject workflow actions if the current task state does not match what the user submitted (Sage Abdullah)
+  * Fix: Produce valid Markdown in V3 API `markdown` rich text output for styled text around links, line breaks, multi-paragraph quotes and nested lists (Albina Starykova)
+  * Fix: Prevent N+1 queries in `Site.get_site_root_paths()` when internationalization is enabled (Andy Babic)
+  * Fix: Skip API v3 setup and schema generation on startup when `wagtail.api.v3` is not installed (Sage Abdullah)
+@@ -72,7 +66,6 @@ Changelog
+  * Security fix: Improper restriction handling on API v3 pages endpoint (Longwei Wang, Cerebrovinny, Anass Bali, Muted Cybersecurity S.L., Dexx-tech, Matt Westcott)
+  * Fix: Prevent duplicate meta schemas for models used in foreign keys (Sage Abdullah)
+  * Fix: Generate best-effort schema for API v3 `APIField`s with a custom serializer that has type hints on `to_representation` (Sage Abdullah)
+- * Fix: Prevent API v3 PATCH requests from discarding unpublished draft changes of live pages and snippets (Sage Abdullah)
+  * Fix: Correctly handle tags passed as a list of names in API v3 write requests (Sage Abdullah)
+  * Fix: Respect submitted order of child relation items in API v3 write requests (Sage Abdullah)
+  * Fix: Respect custom primary keys in API v3 write schema for inline panels (Sage Abdullah)
+diff --git a/docs/releases/8.0.1.md b/docs/releases/8.0.1.md
+index 830d428f4d..2028a7ac9a 100644
+--- a/docs/releases/8.0.1.md
++++ b/docs/releases/8.0.1.md
+@@ -51,7 +51,6 @@ Many thanks to Longwei Wang, Cerebrovinny, Anass Bali, Muted Cybersecurity S.L.
+ 
+  * Prevent duplicate meta schemas for models used in foreign keys (Sage Abdullah)
+  * Generate best-effort schema for API v3 `APIField`s with a custom serializer that has type hints on `to_representation` (Sage Abdullah)
+- * Prevent API v3 PATCH requests from discarding unpublished draft changes of live pages and snippets (Sage Abdullah)
+  * Correctly handle tags passed as a list of names in API v3 write requests (Sage Abdullah)
+  * Respect submitted order of child relation items in API v3 write requests (Sage Abdullah)
+  * Respect custom primary keys in API v3 write schema for inline panels (Sage Abdullah)
+diff --git a/docs/releases/8.1.md b/docs/releases/8.1.md
+index e0f423f3cb..29f18cf630 100644
+--- a/docs/releases/8.1.md
++++ b/docs/releases/8.1.md
+@@ -19,12 +19,6 @@ Our flagship [Wagtail Space](https://wagtail.org/wagtail-space-2026/) conference
+ 
+ This release adds formal support for [Python 3.15](https://docs.python.org/3/whatsnew/3.15.html). See the list of [compatible versions of Python](compatible_django_python_versions).
+ 
+-### Varying page responses
+-
+-Wagtail can now serve more than one representation of a page at the same URL, chosen per request from the `Accept` header. This general-purpose capability can be used to render JSON responses for API clients, Markdown for AI agents as a form of agent readiness. This can also be set up with any other format.
+-
+-See [](varying_page_responses) for full details. This feature was developed by Albina Starykova.
+-
+ ### API v3 improvements
+ 
+ We have made several improvements to the [v3 API](api_v3) preview, including support for:
+@@ -68,7 +62,6 @@ This feature was developed by Thibaud Colas, with SEO guidance from Beth Parnell
+ This release improves the handling of sitemaps for multilingual sites, and documents how to set up caching for sitemaps.
+ 
+  * Add alternate links to sitemap for translated pages
+- * Include pages from all locales in the sitemap when internationalisation is enabled, including pages with no live, public version in the site root page's locale
+  * Document how to cache the sitemap
+  * Prevent error when accessing the sitemap via an unknown host and no default site is configured
+ 
+@@ -95,12 +88,8 @@ Thank you to contributors Julie Rymer, Jawad Khan, and Albina Starykova for impl
+  * Fix audit log actions for copy, copy-for-translation and create-alias to log the page being copied rather than its parent (Waqas Ahmed)
+  * Respect EXIF orientation on avatar uploads (Damien Meur)
+  * Improve performance of `instances_user_has_any_permission_for` and `explorable_instances` in [`PagePermissionPolicy`](permissions_reference) (Ayush Kumar)
+- * Prevent bulk deletion of automatically-created redirects when a slug change does not change the page URL (Sage Abdullah)
+  * Ensure signature check failure on redirect import raises `SuspiciousOperation` rather than `AttributeError` (Matt Westcott)
+  * Prevent syntax errors from crashing a dev server with a `RuntimeError` when using [Jinja2](jinja2) (Sage Abdullah, Matt Westcott)
+- * Add `Vary: X-Requested-With` to responses from pages with an `ajax_template` (Albina Starykova)
+- * Protect workflow action buttons against multiple submissions that could cause a crash or an overwrite (Nick Moreton, Jakub Mastalerz, Sage Abdullah)
+- * Reject workflow actions if the current task state does not match what the user submitted (Sage Abdullah)
+  * Prevent N+1 queries in `Site.get_site_root_paths()` when internationalization is enabled (Andy Babic)
+ 
+ ### Documentation
+@@ -122,14 +111,6 @@ Thank you to contributors Julie Rymer, Jawad Khan, and Albina Starykova for impl
+ 
+ ## Upgrade considerations - changes affecting all projects
+ 
+-### Pages with an `ajax_template` now vary on `X-Requested-With`
+-
+-Responses from a page that defines an `ajax_template` now include `Vary: X-Requested-With`, so that caches store the AJAX fragment and the full page separately. Previously the two could be cached under the same key, and a cache could serve the fragment to a normal browser request (or the full page to an AJAX request). Shared caches that honour `Vary` will now hold one extra entry per such page, so cache size and hit ratios may change. See [](varying_page_responses) for details.
+-
+-### Sitemaps include pages from all locales
+-
+-When `WAGTAIL_I18N_ENABLED` is `True`, the sitemap now includes pages from the page trees of all locales of the site. Previously, only pages in the site root page's locale were listed. Sitemaps of multilingual sites may now contain more entries. See [](sitemap_multi_language_support) for details.
+-
+ ## Upgrade considerations - deprecation of old functionality
+ 
+ ### Removed support for Python 3.10
+-- 
+2.56.0
+

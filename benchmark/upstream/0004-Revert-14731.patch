@@ -1,0 +1,557 @@
+From 718a91e01dbfb55e31fe55f46f659950478fa6ec Mon Sep 17 00:00:00 2001
+From: contrastiskey <einfach.jung1@gmail.com>
+Date: Tue, 27 Oct 2026 21:54:47 +0100
+Subject: [PATCH 4/8] Revert #14731
+
+---
+ docs/advanced_topics/api/v3/migration.md      |  3 +-
+ docs/contributing/api_development.md          |  8 --
+ docs/reference/settings.md                    |  2 +-
+ wagtail/api/v3/apps.py                        |  8 --
+ wagtail/api/v3/signal_handlers.py             | 49 ----------
+ wagtail/api/v3/tests/test_frontend_cache.py   | 92 -------------------
+ .../contrib/frontend_cache/backends/dummy.py  | 12 +--
+ .../redirects/api/v3/signal_handlers.py       | 19 ----
+ wagtail/contrib/redirects/apps.py             |  7 --
+ .../redirects/tests/test_v3_frontend_cache.py | 55 -----------
+ wagtail/documents/api/v3/signal_handlers.py   | 21 -----
+ wagtail/documents/apps.py                     |  7 --
+ .../tests/test_api_v3/test_frontend_cache.py  | 43 ---------
+ wagtail/images/api/v3/signal_handlers.py      | 21 -----
+ wagtail/images/apps.py                        |  7 --
+ .../tests/test_api_v3/test_frontend_cache.py  | 43 ---------
+ 16 files changed, 8 insertions(+), 389 deletions(-)
+ delete mode 100644 wagtail/api/v3/signal_handlers.py
+ delete mode 100644 wagtail/api/v3/tests/test_frontend_cache.py
+ delete mode 100644 wagtail/contrib/redirects/api/v3/signal_handlers.py
+ delete mode 100644 wagtail/contrib/redirects/tests/test_v3_frontend_cache.py
+ delete mode 100644 wagtail/documents/api/v3/signal_handlers.py
+ delete mode 100644 wagtail/documents/tests/test_api_v3/test_frontend_cache.py
+ delete mode 100644 wagtail/images/api/v3/signal_handlers.py
+ delete mode 100644 wagtail/images/tests/test_api_v3/test_frontend_cache.py
+
+diff --git a/docs/advanced_topics/api/v3/migration.md b/docs/advanced_topics/api/v3/migration.md
+index 42bdb201b7..063f8b7c91 100644
+--- a/docs/advanced_topics/api/v3/migration.md
++++ b/docs/advanced_topics/api/v3/migration.md
+@@ -27,7 +27,7 @@ Here is a comparison of the two versions across high-level areas relevant for co
+ | StreamField | Read representation | Read and full-field write |
+ | Errors | DRF message dictionaries | Problem Details |
+ | OpenAPI / discovery | No schema support | OpenAPI 3.1 and authenticated schema discovery |
+-| Frontend cache | Pages, images, documents | Pages, images, documents, redirects |
++| Frontend cache | v2-specific signal handlers and URL names | Not supported |
+ 
+ See [the v3 reference](api_v3_reference) for the definitive per-endpoint details, and the [schema discovery guide](api_v3_schema) for how v3 fields and write schemas are generated.
+ 
+@@ -40,4 +40,5 @@ Some v2 capabilities have no direct v3 equivalent, or behave differently enough
+ -   **Different error responses**. DRF messages vs. Problem Details. Different HTTP status codes for some errors.
+ -   **Different list envelope**. v2 returns `{"meta": {"total_count": ...}, ...}`; v3 returns `{"count": ..., "items": [...]}` and rejects a `limit` of `0`.
+ -   **Authenticated page visibility differs**. v2 defaulted to the public live queryset. A v3 bearer-authenticated request sees the pages the user has change or publish permission for, including draft-only pages.
++-   **Lack of v2 frontend-cache invalidation support**.
+ -   **Custom v2 endpoints**. They may be replace-able with v3's generic endpoints, or require creation of new custom endpoints.
+diff --git a/docs/contributing/api_development.md b/docs/contributing/api_development.md
+index e330c957c1..13534d3c17 100644
+--- a/docs/contributing/api_development.md
++++ b/docs/contributing/api_development.md
+@@ -27,11 +27,3 @@ List endpoints use `@paginate` with `WagtailLimitOffsetPagination`, defined in `
+ ## RFC 7807 errors
+ 
+ Register handlers via `register_exception_handlers(api)` in `wagtail/api/v3/errors.py`. Tests should use `assert_problem_response` from `wagtail.api.v3.tests.base`.
+-
+-## Contrib app endpoints
+-
+-Endpoints for models owned by a separate app (images, documents, snippets, locales, redirects) live in that app's `api/v3` package, and the app registers its router from its own `AppConfig.ready()`. This keeps `wagtail.api.v3` free of imports from apps a project might not install.
+-
+-## Tests and the swappable page model
+-
+-To support custom base page models, make sure to import `Page` from `wagtail.test.utils` rather than `wagtail.models`, and add `PageFixturesMixin` to any test case that loads page fixtures such as `demosite.json`.
+diff --git a/docs/reference/settings.md b/docs/reference/settings.md
+index 008551f1d9..b51c5c3a5a 100644
+--- a/docs/reference/settings.md
++++ b/docs/reference/settings.md
+@@ -896,7 +896,7 @@ Applies to the v2 and v3 APIs. Default is true, setting this to false will disab
+ WAGTAILAPI_USE_FRONTENDCACHE = True
+ ```
+ 
+-Applies to the v2 and v3 APIs. Requires `wagtail.contrib.frontend_cache` app to be installed, indicates the API should use the frontend cache. When enabled, the detail endpoints for pages, images, and documents are purged when the object is published, unpublished, saved, or deleted. On v3, the redirects detail endpoint is also purged. Requires `WAGTAILAPI_BASE_URL` to be set.
++Applies to the v2 API only. v3 does not yet invalidate the frontend cache. Requires `wagtailfrontendcache` app to be installed, indicates the API should use the frontend cache.
+ 
+ ### `WAGTAILAPI_RICH_TEXT_FORMAT`
+ 
+diff --git a/wagtail/api/v3/apps.py b/wagtail/api/v3/apps.py
+index c84c9300a6..06361479c4 100644
+--- a/wagtail/api/v3/apps.py
++++ b/wagtail/api/v3/apps.py
+@@ -11,11 +11,3 @@ class WagtailAPIV3AppConfig(AppConfig):
+         from wagtail.api.rich_text import APIRichText
+ 
+         APIRichText.check_setting()
+-
+-        from wagtail.api.v3.signal_handlers import (
+-            register_signal_handlers,
+-            use_frontend_cache,
+-        )
+-
+-        if use_frontend_cache():
+-            register_signal_handlers()
+diff --git a/wagtail/api/v3/signal_handlers.py b/wagtail/api/v3/signal_handlers.py
+deleted file mode 100644
+index 736ef668be..0000000000
+--- a/wagtail/api/v3/signal_handlers.py
++++ /dev/null
+@@ -1,49 +0,0 @@
+-from django.apps import apps
+-from django.conf import settings
+-from django.core.exceptions import ImproperlyConfigured
+-from django.urls import NoReverseMatch, reverse
+-
+-from wagtail.api.utils import get_base_url
+-from wagtail.models import get_page_models
+-from wagtail.signals import page_published, page_unpublished
+-
+-
+-def use_frontend_cache():
+-    if not (
+-        getattr(settings, "WAGTAILAPI_USE_FRONTENDCACHE", False)
+-        and apps.is_installed("wagtail.api.v3")
+-    ):
+-        return False
+-    if not apps.is_installed("wagtail.contrib.frontend_cache"):
+-        raise ImproperlyConfigured(
+-            "The setting 'WAGTAILAPI_USE_FRONTENDCACHE' is True but "
+-            "'wagtail.contrib.frontend_cache' is not in INSTALLED_APPS."
+-        )
+-    return True
+-
+-
+-def purge_api_url_from_cache(url_name, **kwargs):
+-    from wagtail.contrib.frontend_cache.utils import purge_url_from_cache
+-
+-    try:
+-        path = reverse(f"wagtailapi_v3:{url_name}", kwargs=kwargs)
+-    except NoReverseMatch:
+-        # The v3 API URLs are not mounted in this project
+-        return
+-    purge_url_from_cache(get_base_url() + path)
+-
+-
+-def purge_page_from_cache(instance, **kwargs):
+-    purge_api_url_from_cache("detail_page", page_id=instance.id)
+-
+-
+-def register_signal_handlers():
+-    for model in get_page_models():
+-        page_published.connect(purge_page_from_cache, sender=model)
+-        page_unpublished.connect(purge_page_from_cache, sender=model)
+-
+-
+-def unregister_signal_handlers():
+-    for model in get_page_models():
+-        page_published.disconnect(purge_page_from_cache, sender=model)
+-        page_unpublished.disconnect(purge_page_from_cache, sender=model)
+diff --git a/wagtail/api/v3/tests/test_frontend_cache.py b/wagtail/api/v3/tests/test_frontend_cache.py
+deleted file mode 100644
+index 54f4bbeb91..0000000000
+--- a/wagtail/api/v3/tests/test_frontend_cache.py
++++ /dev/null
+@@ -1,92 +0,0 @@
+-from unittest import mock
+-
+-from django.core.exceptions import ImproperlyConfigured
+-from django.test import SimpleTestCase, TestCase, override_settings
+-from django.urls import NoReverseMatch
+-
+-from wagtail.api.v3 import signal_handlers
+-from wagtail.contrib.frontend_cache.backends.dummy import DummyBackend
+-from wagtail.test.utils import Page, PageFixturesMixin
+-
+-
+-@override_settings(
+-    WAGTAILFRONTENDCACHE={
+-        "dummy": {
+-            "BACKEND": "wagtail.contrib.frontend_cache.backends.dummy.DummyBackend",
+-        },
+-    },
+-    WAGTAILAPI_BASE_URL="http://api.example.com",
+-)
+-class TestPageCacheInvalidation(PageFixturesMixin, TestCase):
+-    fixtures = ["demosite.json"]
+-
+-    @classmethod
+-    def setUpClass(cls):
+-        super().setUpClass()
+-        signal_handlers.register_signal_handlers()
+-
+-    @classmethod
+-    def tearDownClass(cls):
+-        super().tearDownClass()
+-        signal_handlers.unregister_signal_handlers()
+-
+-    def setUp(self):
+-        DummyBackend.reset()
+-
+-    def test_republish_page_purges(self):
+-        with self.captureOnCommitCallbacks(execute=True):
+-            Page.objects.get(id=2).specific.save_revision().publish()
+-
+-        self.assertIn("http://api.example.com/api/v3/pages/2/", DummyBackend.urls)
+-
+-    def test_unpublish_page_purges(self):
+-        with self.captureOnCommitCallbacks(execute=True):
+-            Page.objects.get(id=2).unpublish()
+-
+-        self.assertIn("http://api.example.com/api/v3/pages/2/", DummyBackend.urls)
+-
+-    def test_delete_page_purges(self):
+-        with self.captureOnCommitCallbacks(execute=True):
+-            Page.objects.get(id=16).delete()
+-
+-        self.assertIn("http://api.example.com/api/v3/pages/16/", DummyBackend.urls)
+-
+-    def test_save_draft_doesnt_purge(self):
+-        with self.captureOnCommitCallbacks(execute=True):
+-            Page.objects.get(id=2).specific.save_revision()
+-
+-        self.assertEqual(DummyBackend.urls, [])
+-
+-    @mock.patch("wagtail.api.v3.signal_handlers.reverse", side_effect=NoReverseMatch)
+-    def test_urls_not_mounted_doesnt_purge(self, reverse):
+-        with self.captureOnCommitCallbacks(execute=True):
+-            signal_handlers.purge_page_from_cache(Page.objects.get(id=2))
+-
+-        reverse.assert_called_once()
+-        self.assertEqual(DummyBackend.urls, [])
+-
+-
+-class TestUseFrontendCache(SimpleTestCase):
+-    def test_disabled_by_default(self):
+-        self.assertFalse(signal_handlers.use_frontend_cache())
+-
+-    @override_settings(WAGTAILAPI_USE_FRONTENDCACHE=True)
+-    def test_enabled(self):
+-        self.assertTrue(signal_handlers.use_frontend_cache())
+-
+-    @override_settings(WAGTAILAPI_USE_FRONTENDCACHE=True)
+-    @mock.patch(
+-        "wagtail.api.v3.signal_handlers.apps.is_installed",
+-        side_effect=lambda app_name: app_name != "wagtail.contrib.frontend_cache",
+-    )
+-    def test_frontend_cache_not_installed(self, is_installed):
+-        with self.assertRaises(ImproperlyConfigured):
+-            signal_handlers.use_frontend_cache()
+-
+-    @override_settings(WAGTAILAPI_USE_FRONTENDCACHE=True)
+-    @mock.patch(
+-        "wagtail.api.v3.signal_handlers.apps.is_installed",
+-        side_effect=lambda app_name: app_name != "wagtail.api.v3",
+-    )
+-    def test_api_v3_not_installed(self, is_installed):
+-        self.assertFalse(signal_handlers.use_frontend_cache())
+diff --git a/wagtail/contrib/frontend_cache/backends/dummy.py b/wagtail/contrib/frontend_cache/backends/dummy.py
+index 53d11eb8be..e28889a292 100644
+--- a/wagtail/contrib/frontend_cache/backends/dummy.py
++++ b/wagtail/contrib/frontend_cache/backends/dummy.py
+@@ -2,12 +2,10 @@ from .base import BaseBackend
+ 
+ 
+ class DummyBackend(BaseBackend):
+-    # Backends are instantiated on each purge, so store URLs on the class
+-    urls = []
++    def __init__(self):
++        super().__init__()
+ 
+-    def purge(self, url) -> None:
+-        DummyBackend.urls.append(url)
++        self.urls = []
+ 
+-    @classmethod
+-    def reset(cls) -> None:
+-        DummyBackend.urls.clear()
++    def purge(self, url) -> None:
++        self.urls.append(url)
+diff --git a/wagtail/contrib/redirects/api/v3/signal_handlers.py b/wagtail/contrib/redirects/api/v3/signal_handlers.py
+deleted file mode 100644
+index b4a95d68ae..0000000000
+--- a/wagtail/contrib/redirects/api/v3/signal_handlers.py
++++ /dev/null
+@@ -1,19 +0,0 @@
+-from django.db.models.signals import post_delete, post_save
+-
+-from wagtail.api.v3.signal_handlers import purge_api_url_from_cache
+-from wagtail.contrib.redirects.models import Redirect
+-
+-
+-def purge_redirect_from_cache(instance, **kwargs):
+-    if not kwargs.get("created", False):
+-        purge_api_url_from_cache("detail_redirect", redirect_id=instance.id)
+-
+-
+-def register_signal_handlers():
+-    post_save.connect(purge_redirect_from_cache, sender=Redirect)
+-    post_delete.connect(purge_redirect_from_cache, sender=Redirect)
+-
+-
+-def unregister_signal_handlers():
+-    post_save.disconnect(purge_redirect_from_cache, sender=Redirect)
+-    post_delete.disconnect(purge_redirect_from_cache, sender=Redirect)
+diff --git a/wagtail/contrib/redirects/apps.py b/wagtail/contrib/redirects/apps.py
+index 9ed360b16e..a5615a360a 100644
+--- a/wagtail/contrib/redirects/apps.py
++++ b/wagtail/contrib/redirects/apps.py
+@@ -31,10 +31,3 @@ class WagtailRedirectsAppConfig(AppConfig):
+             from .api.v3 import router
+ 
+             api.add_router("/redirects/", router)
+-
+-            from wagtail.api.v3.signal_handlers import use_frontend_cache
+-
+-            from .api.v3.signal_handlers import register_signal_handlers
+-
+-            if use_frontend_cache():
+-                register_signal_handlers()
+diff --git a/wagtail/contrib/redirects/tests/test_v3_frontend_cache.py b/wagtail/contrib/redirects/tests/test_v3_frontend_cache.py
+deleted file mode 100644
+index 458402e7a6..0000000000
+--- a/wagtail/contrib/redirects/tests/test_v3_frontend_cache.py
++++ /dev/null
+@@ -1,55 +0,0 @@
+-from django.test import TestCase, override_settings
+-
+-from wagtail.contrib.frontend_cache.backends.dummy import DummyBackend
+-from wagtail.contrib.redirects.api.v3 import signal_handlers
+-from wagtail.contrib.redirects.models import Redirect
+-
+-
+-@override_settings(
+-    WAGTAILFRONTENDCACHE={
+-        "dummy": {
+-            "BACKEND": "wagtail.contrib.frontend_cache.backends.dummy.DummyBackend",
+-        },
+-    },
+-    WAGTAILAPI_BASE_URL="http://api.example.com",
+-)
+-class TestRedirectCacheInvalidation(TestCase):
+-    @classmethod
+-    def setUpClass(cls):
+-        super().setUpClass()
+-        signal_handlers.register_signal_handlers()
+-
+-    @classmethod
+-    def tearDownClass(cls):
+-        super().tearDownClass()
+-        signal_handlers.unregister_signal_handlers()
+-
+-    def setUp(self):
+-        DummyBackend.reset()
+-
+-    def test_create_redirect_doesnt_purge(self):
+-        with self.captureOnCommitCallbacks(execute=True):
+-            Redirect.objects.create(old_path="/old", redirect_link="/new")
+-
+-        self.assertEqual(DummyBackend.urls, [])
+-
+-    def test_resave_redirect_purges(self):
+-        redirect = Redirect.objects.create(old_path="/old", redirect_link="/new")
+-
+-        with self.captureOnCommitCallbacks(execute=True):
+-            redirect.save()
+-
+-        self.assertIn(
+-            f"http://api.example.com/api/v3/redirects/{redirect.id}/", DummyBackend.urls
+-        )
+-
+-    def test_delete_redirect_purges(self):
+-        redirect = Redirect.objects.create(old_path="/old", redirect_link="/new")
+-        redirect_id = redirect.id
+-
+-        with self.captureOnCommitCallbacks(execute=True):
+-            redirect.delete()
+-
+-        self.assertIn(
+-            f"http://api.example.com/api/v3/redirects/{redirect_id}/", DummyBackend.urls
+-        )
+diff --git a/wagtail/documents/api/v3/signal_handlers.py b/wagtail/documents/api/v3/signal_handlers.py
+deleted file mode 100644
+index ddefca904b..0000000000
+--- a/wagtail/documents/api/v3/signal_handlers.py
++++ /dev/null
+@@ -1,21 +0,0 @@
+-from django.db.models.signals import post_delete, post_save
+-
+-from wagtail.api.v3.signal_handlers import purge_api_url_from_cache
+-from wagtail.documents import get_document_model
+-
+-
+-def purge_document_from_cache(instance, **kwargs):
+-    if not kwargs.get("created", False):
+-        purge_api_url_from_cache("detail_document", document_id=instance.id)
+-
+-
+-def register_signal_handlers():
+-    Document = get_document_model()
+-    post_save.connect(purge_document_from_cache, sender=Document)
+-    post_delete.connect(purge_document_from_cache, sender=Document)
+-
+-
+-def unregister_signal_handlers():
+-    Document = get_document_model()
+-    post_save.disconnect(purge_document_from_cache, sender=Document)
+-    post_delete.disconnect(purge_document_from_cache, sender=Document)
+diff --git a/wagtail/documents/apps.py b/wagtail/documents/apps.py
+index f7099d7522..8b8a54d813 100644
+--- a/wagtail/documents/apps.py
++++ b/wagtail/documents/apps.py
+@@ -39,10 +39,3 @@ class WagtailDocsAppConfig(AppConfig):
+             from .api.v3.router import router
+ 
+             api.add_router("/documents/", router)
+-
+-            from wagtail.api.v3.signal_handlers import use_frontend_cache
+-
+-            from .api.v3.signal_handlers import register_signal_handlers
+-
+-            if use_frontend_cache():
+-                register_signal_handlers()
+diff --git a/wagtail/documents/tests/test_api_v3/test_frontend_cache.py b/wagtail/documents/tests/test_api_v3/test_frontend_cache.py
+deleted file mode 100644
+index 407d0dc44f..0000000000
+--- a/wagtail/documents/tests/test_api_v3/test_frontend_cache.py
++++ /dev/null
+@@ -1,43 +0,0 @@
+-from django.test import TestCase, override_settings
+-
+-from wagtail.contrib.frontend_cache.backends.dummy import DummyBackend
+-from wagtail.documents import get_document_model
+-from wagtail.documents.api.v3 import signal_handlers
+-from wagtail.test.utils import PageFixturesMixin
+-
+-
+-@override_settings(
+-    WAGTAILFRONTENDCACHE={
+-        "dummy": {
+-            "BACKEND": "wagtail.contrib.frontend_cache.backends.dummy.DummyBackend",
+-        },
+-    },
+-    WAGTAILAPI_BASE_URL="http://api.example.com",
+-)
+-class TestDocumentCacheInvalidation(PageFixturesMixin, TestCase):
+-    fixtures = ["demosite.json"]
+-
+-    @classmethod
+-    def setUpClass(cls):
+-        super().setUpClass()
+-        signal_handlers.register_signal_handlers()
+-
+-    @classmethod
+-    def tearDownClass(cls):
+-        super().tearDownClass()
+-        signal_handlers.unregister_signal_handlers()
+-
+-    def setUp(self):
+-        DummyBackend.reset()
+-
+-    def test_resave_document_purges(self):
+-        with self.captureOnCommitCallbacks(execute=True):
+-            get_document_model().objects.get(id=5).save()
+-
+-        self.assertIn("http://api.example.com/api/v3/documents/5/", DummyBackend.urls)
+-
+-    def test_delete_document_purges(self):
+-        with self.captureOnCommitCallbacks(execute=True):
+-            get_document_model().objects.get(id=5).delete()
+-
+-        self.assertIn("http://api.example.com/api/v3/documents/5/", DummyBackend.urls)
+diff --git a/wagtail/images/api/v3/signal_handlers.py b/wagtail/images/api/v3/signal_handlers.py
+deleted file mode 100644
+index 491f07359d..0000000000
+--- a/wagtail/images/api/v3/signal_handlers.py
++++ /dev/null
+@@ -1,21 +0,0 @@
+-from django.db.models.signals import post_delete, post_save
+-
+-from wagtail.api.v3.signal_handlers import purge_api_url_from_cache
+-from wagtail.images import get_image_model
+-
+-
+-def purge_image_from_cache(instance, **kwargs):
+-    if not kwargs.get("created", False):
+-        purge_api_url_from_cache("detail_image", image_id=instance.id)
+-
+-
+-def register_signal_handlers():
+-    Image = get_image_model()
+-    post_save.connect(purge_image_from_cache, sender=Image)
+-    post_delete.connect(purge_image_from_cache, sender=Image)
+-
+-
+-def unregister_signal_handlers():
+-    Image = get_image_model()
+-    post_save.disconnect(purge_image_from_cache, sender=Image)
+-    post_delete.disconnect(purge_image_from_cache, sender=Image)
+diff --git a/wagtail/images/apps.py b/wagtail/images/apps.py
+index 747a98e3b6..19699ecba8 100644
+--- a/wagtail/images/apps.py
++++ b/wagtail/images/apps.py
+@@ -70,10 +70,3 @@ class WagtailImagesAppConfig(AppConfig):
+             # Its value is represented as a plain StructBlock value
+             for builder in (read.block_schema_builder, write.block_schema_builder):
+                 builder.register_block_schema(ImageBlock, struct_block_schema)
+-
+-            from wagtail.api.v3.signal_handlers import use_frontend_cache
+-
+-            from .api.v3.signal_handlers import register_signal_handlers
+-
+-            if use_frontend_cache():
+-                register_signal_handlers()
+diff --git a/wagtail/images/tests/test_api_v3/test_frontend_cache.py b/wagtail/images/tests/test_api_v3/test_frontend_cache.py
+deleted file mode 100644
+index cad4e8ac60..0000000000
+--- a/wagtail/images/tests/test_api_v3/test_frontend_cache.py
++++ /dev/null
+@@ -1,43 +0,0 @@
+-from django.test import TestCase, override_settings
+-
+-from wagtail.contrib.frontend_cache.backends.dummy import DummyBackend
+-from wagtail.images import get_image_model
+-from wagtail.images.api.v3 import signal_handlers
+-from wagtail.test.utils import PageFixturesMixin
+-
+-
+-@override_settings(
+-    WAGTAILFRONTENDCACHE={
+-        "dummy": {
+-            "BACKEND": "wagtail.contrib.frontend_cache.backends.dummy.DummyBackend",
+-        },
+-    },
+-    WAGTAILAPI_BASE_URL="http://api.example.com",
+-)
+-class TestImageCacheInvalidation(PageFixturesMixin, TestCase):
+-    fixtures = ["demosite.json"]
+-
+-    @classmethod
+-    def setUpClass(cls):
+-        super().setUpClass()
+-        signal_handlers.register_signal_handlers()
+-
+-    @classmethod
+-    def tearDownClass(cls):
+-        super().tearDownClass()
+-        signal_handlers.unregister_signal_handlers()
+-
+-    def setUp(self):
+-        DummyBackend.reset()
+-
+-    def test_resave_image_purges(self):
+-        with self.captureOnCommitCallbacks(execute=True):
+-            get_image_model().objects.get(id=5).save()
+-
+-        self.assertIn("http://api.example.com/api/v3/images/5/", DummyBackend.urls)
+-
+-    def test_delete_image_purges(self):
+-        with self.captureOnCommitCallbacks(execute=True):
+-            get_image_model().objects.get(id=5).delete()
+-
+-        self.assertIn("http://api.example.com/api/v3/images/5/", DummyBackend.urls)
+-- 
+2.56.0
+

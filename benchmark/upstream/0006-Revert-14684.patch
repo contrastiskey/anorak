@@ -1,0 +1,173 @@
+From d703101e0638a12499cb9f293f26d11ec12913cf Mon Sep 17 00:00:00 2001
+From: contrastiskey <einfach.jung1@gmail.com>
+Date: Tue, 27 Oct 2026 21:55:15 +0100
+Subject: [PATCH 6/8] Revert #14684
+
+---
+ wagtail/api/v3/routers/pages.py               |  1 -
+ wagtail/api/v3/tests/test_page_update.py      | 87 -------------------
+ wagtail/snippets/api/v3/router.py             |  2 -
+ .../snippets/tests/test_api_v3/test_update.py | 24 -----
+ 4 files changed, 114 deletions(-)
+
+diff --git a/wagtail/api/v3/routers/pages.py b/wagtail/api/v3/routers/pages.py
+index 421215247e..0114f2fb71 100644
+--- a/wagtail/api/v3/routers/pages.py
++++ b/wagtail/api/v3/routers/pages.py
+@@ -349,7 +349,6 @@ def update_page(
+ ):
+     model = resolve_model_string(data.meta.type)
+     page = get_object_or_404(model, pk=page_id)
+-    page = page.get_latest_revision_as_object()
+     form = build_page_update_form(page, data, request.user)
+     action_class = action_registry.get_action_class(model, "edit")
+     action = action_class(
+diff --git a/wagtail/api/v3/tests/test_page_update.py b/wagtail/api/v3/tests/test_page_update.py
+index 541d0ac617..97cb52cce5 100644
+--- a/wagtail/api/v3/tests/test_page_update.py
++++ b/wagtail/api/v3/tests/test_page_update.py
+@@ -984,93 +984,6 @@ class TestV3PageUpdate(TestV3Base, WagtailTestUtils, TestCase):
+         page.refresh_from_db()
+         self.assertEqual(page.title, "New title")
+ 
+-    def create_live_home_page_with_draft(self):
+-        page = self.root_page.add_child(
+-            instance=HomePage(title="Home", slug="home-with-draft", body="<p>Live</p>")
+-        )
+-        page.carousel_items.create(
+-            caption="Live item", link_external="http://example.com/live"
+-        )
+-        page.save_revision().publish()
+-
+-        draft = HomePage.objects.get(pk=page.pk)
+-        draft.body = "<p>Draft</p>"
+-        draft.carousel_items.create(
+-            caption="Draft item", link_external="http://example.com/draft"
+-        )
+-        draft.save_revision()
+-        return HomePage.objects.get(pk=page.pk)
+-
+-    def test_update_live_page_with_draft_keeps_draft_changes(self):
+-        page = self.create_live_home_page_with_draft()
+-        response = self.patch(
+-            page,
+-            {"meta": {"type": "demosite.HomePage"}, "title": "New title"},
+-        )
+-        self.assertEqual(response.status_code, 200, response.content)
+-
+-        page = HomePage.objects.get(pk=page.pk)
+-        self.assertEqual(page.title, "Home")
+-        self.assertEqual(page.body, "<p>Live</p>")
+-        latest = page.get_latest_revision_as_object()
+-        self.assertEqual(latest.title, "New title")
+-        self.assertEqual(latest.body, "<p>Draft</p>")
+-        self.assertEqual(
+-            [item.caption for item in latest.carousel_items.all()],
+-            ["Live item", "Draft item"],
+-        )
+-        self.assertEqual(response.json()["body"], "<p>Draft</p>")
+-
+-    def test_update_and_publish_live_page_with_draft_keeps_draft_changes(self):
+-        page = self.create_live_home_page_with_draft()
+-        response = self.patch(
+-            page,
+-            {
+-                "meta": {"type": "demosite.HomePage", "action": "publish"},
+-                "title": "New title",
+-            },
+-        )
+-        self.assertEqual(response.status_code, 200, response.content)
+-
+-        page = HomePage.objects.get(pk=page.pk)
+-        self.assertEqual(page.title, "New title")
+-        self.assertEqual(page.body, "<p>Draft</p>")
+-        self.assertEqual(
+-            list(
+-                page.carousel_items.order_by("sort_order").values_list(
+-                    "caption", flat=True
+-                )
+-            ),
+-            ["Live item", "Draft item"],
+-        )
+-
+-    def test_update_child_relation_of_live_page_with_draft(self):
+-        page = self.create_live_home_page_with_draft()
+-        live_item = page.carousel_items.get()
+-        response = self.patch(
+-            page,
+-            {
+-                "meta": {"type": "demosite.HomePage"},
+-                "carousel_items": [
+-                    {
+-                        "id": live_item.pk,
+-                        "caption": "Live item (updated)",
+-                        "link_external": "http://example.com/live",
+-                    },
+-                    {"caption": "New item", "link_external": "http://example.com/new"},
+-                ],
+-            },
+-        )
+-        self.assertEqual(response.status_code, 200, response.content)
+-
+-        latest = HomePage.objects.get(pk=page.pk).get_latest_revision_as_object()
+-        self.assertEqual(latest.body, "<p>Draft</p>")
+-        items = list(latest.carousel_items.all())
+-        self.assertEqual(
+-            [(item.pk, item.caption) for item in items],
+-            [(live_item.pk, "Live item (updated)"), (None, "New item")],
+-        )
+-
+     def test_update_page_tags_replaces_them(self):
+         page = self.root_page.add_child(
+             instance=BlogEntryPage(
+diff --git a/wagtail/snippets/api/v3/router.py b/wagtail/snippets/api/v3/router.py
+index b17204580b..2411eef060 100644
+--- a/wagtail/snippets/api/v3/router.py
++++ b/wagtail/snippets/api/v3/router.py
+@@ -242,8 +242,6 @@ def update_snippet(
+ ):
+     model = resolve_model_string(type)
+     instance = get_object_or_404(model, pk=unquote(pk))
+-    if isinstance(instance, DraftStateMixin):
+-        instance = instance.get_latest_revision_as_object()
+     form = build_model_update_form(instance, data, user=request.user)
+     action_class = action_registry.get_action_class(model, "edit")
+     action = action_class(
+diff --git a/wagtail/snippets/tests/test_api_v3/test_update.py b/wagtail/snippets/tests/test_api_v3/test_update.py
+index 1fbf023a91..cffebd877f 100644
+--- a/wagtail/snippets/tests/test_api_v3/test_update.py
++++ b/wagtail/snippets/tests/test_api_v3/test_update.py
+@@ -860,30 +860,6 @@ class TestV3SnippetUpdateWithDraftState(TestV3SnippetUpdateBase):
+         snippet.refresh_from_db()
+         self.assertEqual(snippet.text, "New Draft Text")
+ 
+-    def test_update_of_live_snippet_with_draft_keeps_draft_changes(self):
+-        self.snippet.live = True
+-        self.snippet.save()
+-        self.snippet.save_revision().publish()
+-        draft = FullFeaturedSnippet.objects.get(pk=self.snippet.pk)
+-        draft.some_number = 2
+-        draft.save_revision()
+-
+-        response = self.patch(self.snippet.pk, {"text": "New Draft Text"})
+-        self.assertEqual(response.status_code, 200, response.content)
+-        self.assertEqual(response.json()["some_number"], 2)
+-
+-        snippet = FullFeaturedSnippet.objects.get(pk=self.snippet.pk)
+-        self.assertEqual((snippet.text, snippet.some_number), ("Original", 1))
+-        latest = snippet.get_latest_revision_as_object()
+-        self.assertEqual((latest.text, latest.some_number), ("New Draft Text", 2))
+-
+-        response = self.patch(
+-            self.snippet.pk, {"meta": {"action": "publish"}, "text": "Published"}
+-        )
+-        self.assertEqual(response.status_code, 200, response.content)
+-        snippet.refresh_from_db()
+-        self.assertEqual((snippet.text, snippet.some_number), ("Published", 2))
+-
+ 
+ class TestV3SnippetUpdateWhenLocked(TestV3SnippetUpdateBase):
+     model = FullFeaturedSnippet
+-- 
+2.56.0
+
