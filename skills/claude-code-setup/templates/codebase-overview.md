@@ -12,6 +12,9 @@ description: >
 <One paragraph: what the system does end to end, its main inputs and outputs,
 and where it runs.>
 
+This overview is a map, not a full list. If a task names something that isn't
+where this map points, search the whole repo before concluding it doesn't exist.
+
 ## Architecture
 
 ```
