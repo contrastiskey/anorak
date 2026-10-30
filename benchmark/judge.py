@@ -8,7 +8,7 @@ randomly named temp folder, then reviewed there by a clean Claude Code session: 
 plugins, no settings, read-only tools. Several samples per run average out the
 judge's own variance.
 
-  python3 benchmark/judge.py                          # every run under ~/wagtail-bench
+  python3 benchmark/judge.py                          # every run under ~/wagtail-runs
   python3 benchmark/judge.py --samples 3 --only plugin-1,baseline-1
 
 Writes <runs-dir>/results/judge/<run>.json; re-run score.py to add the scores to the summary.
@@ -23,7 +23,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from run import REQUESTS, clean_env
+from run import clean_env
 from score import CRITERIA, SETUP_FILES, checkout, run
 
 BENCH = Path(__file__).resolve().parent
@@ -78,10 +78,10 @@ def export(workspace, tag, dest):
     (dest / "changes.diff").write_text(FINGERPRINTS.sub("", diff))
 
 
-def prompt(done):
-    """The rubric plus the requests this run actually got."""
-    requests = [p for p in sorted(REQUESTS.glob("[0-9][0-9]-*.md")) if int(p.name[:2]) in done]
-    given = "\n\n".join(p.read_text() for p in [REQUESTS / "preamble.md", *requests])
+def prompt(sent, done):
+    """The rubric plus the requests this run actually got, as they were sent."""
+    requests = [p for p in sorted(sent.glob("[0-9][0-9]-*.md")) if int(p.name[:2]) in done]
+    given = "\n\n".join(p.read_text() for p in [sent / "preamble.md", *requests])
     return (
         f"{(BENCH / 'rubric.md').read_text()}\n\n"
         f"## The requirements the developer was given\n\n{given}\n\n"
@@ -104,7 +104,10 @@ def review(folder, model, text):
     try:
         result = json.loads(done.stdout)
     except ValueError:
-        return None, 0
+        result = {}
+    if not result.get("structured_output"):
+        detail = result.get("subtype") or (done.stderr or done.stdout)[-500:]
+        print(f"  review failed: {detail}", flush=True)
     return result.get("structured_output"), result.get("total_cost_usd") or 0
 
 
@@ -112,7 +115,7 @@ def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--runs-dir", type=Path, default=Path.home() / "wagtail-bench")
+    parser.add_argument("--runs-dir", type=Path, default=Path.home() / "wagtail-runs")
     parser.add_argument("--only", help="comma-separated run names, e.g. plugin-1,baseline-1")
     parser.add_argument("--model", default="opus")
     parser.add_argument("--samples", type=int, default=3)
@@ -127,7 +130,7 @@ def main():
         done = [i for i in state["done"] if i]  # 0 is the plugin arm's setup step
         if (only and name not in only) or not done:
             continue
-        text = prompt(done)
+        text = prompt(state_file.parent / "requests", done)
         tag = f"m{max(done):02d}"
         samples = []
         for i in range(args.samples):
@@ -140,6 +143,9 @@ def main():
                 shutil.rmtree(folder)
             if output:
                 samples.append(output | {"cost_usd": cost})
+        if not samples:
+            print(f"{name}: no review succeeded, nothing saved (a usage limit? re-run later)", flush=True)
+            continue
         scores = {c: [s["scores"][c]["score"] for s in samples] for c in CRITERIA}
         result = {
             "run": name,

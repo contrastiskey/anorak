@@ -10,9 +10,12 @@ Add to pages:
 - `Page.response_media_types`: the media types a page type can respond with.
   The default is `["text/html"]`. The first item is the default type.
 - `Page.get_response_media_type(request)`: the item of `response_media_types`
-  that best matches the request's `Accept` header. When the client has no
-  preference between the available types (for example `Accept: */*`, or no
-  `Accept` header) or accepts none of them, return the first item.
+  that the request's `Accept` header prefers, the way Django's
+  `HttpRequest.get_preferred_type()` decides: the highest quality value wins,
+  and between equal quality values the type listed first in the `Accept` header
+  wins. When nothing in the header singles out one of the types (for example
+  `Accept: */*`, or no `Accept` header), or it accepts none of them, return the
+  first item of `response_media_types`.
 - `Page.get_vary_headers(request)`: the list of request header names the page's
   responses depend on. By default this is `"X-Requested-With"` when the page
   has an `ajax_template`, plus `"Accept"` when it has more than one item in

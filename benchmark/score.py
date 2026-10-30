@@ -2,7 +2,7 @@
 """Scores benchmark runs offline: no API calls, and the runs aren't changed, so re-run
 it whenever you like.
 
-  python3 benchmark/score.py                        # every run under ~/wagtail-bench
+  python3 benchmark/score.py                        # every run under ~/wagtail-runs
   python3 benchmark/score.py --only plugin-1,baseline-1 --force
 
 Per run:
@@ -489,6 +489,7 @@ def score_run(run_dir, results, force, repo, tests):
         "eetc_commit": state.get("eetc_commit"),
         "setup_files": state.get("setup_files"),
         "requests_done": done,
+        "fresh_sessions": state.get("fresh_sessions", False),
         "metrics": flat_metrics(state, session, checkpoints, changes, code, judge, tests),
         "curve": curve(session, checkpoints),
         "session": session,
@@ -528,7 +529,7 @@ def summarize(results, folder):
     broken = {arm: avg("suite_regressions", arm) for arm in arms}
     scorecard = {
         "Features delivered": {a: avg("features_pct", a) and avg("features_pct", a) / 10 for a in arms},
-        "Long-session stability": {a: avg("stability", a) for a in arms},
+        "Stability across tasks": {a: avg("stability", a) for a in arms},
         "Existing tests kept passing": {a: None if broken[a] is None else max(1, 10 - broken[a]) for a in arms},
         "Token efficiency": {a: efficiency[a] and best and 10 * best / efficiency[a] for a in arms},
     }
@@ -561,6 +562,11 @@ def summarize(results, folder):
         + f" · model {', '.join(models)} · {', '.join(versions)}",
         "",
     ]
+    modes = {r["fresh_sessions"] for r in results}
+    if len(modes) > 1:
+        lines += ["> **Mixed modes:** some runs used a fresh session per request, others one long session. Score them in separate runs folders.", ""]
+    else:
+        lines += ["Sessions: " + ("a fresh one per request." if modes.pop() else "one long session for all requests."), ""]
     if any(len(runs) < 3 for runs in by_arm.values()):
         lines += ["> Fewer than 3 runs per arm: treat differences as anecdotes, not evidence.", ""]
     leaked = [r["run"] for r in results if not r["isolation_ok"]]
@@ -620,7 +626,7 @@ def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--runs-dir", type=Path, default=Path.home() / "wagtail-bench")
+    parser.add_argument("--runs-dir", type=Path, default=Path.home() / "wagtail-runs")
     parser.add_argument("--only", help="comma-separated run names, e.g. plugin-1,baseline-1")
     parser.add_argument("--force", action="store_true", help="re-measure even if nothing changed")
     args = parser.parse_args()

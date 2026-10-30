@@ -1,11 +1,11 @@
-# Benchmark: does eetc stretch sessions without cutting quality?
+# Benchmark: does eetc stretch your usage without cutting quality?
 
-The plugin's main claim is that a long coding session goes further on the same
-budget, and the code stays good. This benchmark tests that on a large existing
-codebase, [Wagtail](https://github.com/wagtail/wagtail), a Django CMS with about
-280,000 lines of Python. Opus makes the same 7 real changes, one
-request at a time in one long session, with and without the plugin. Everything
-else is held equal. The result is checked by Wagtail's own tests, static
+The plugin's main claim is that the same budget (a subscription's usage limits)
+gets more work done, and the code stays good. This benchmark tests that on a
+large existing codebase, [Wagtail](https://github.com/wagtail/wagtail), a Django
+CMS with about 280,000 lines of Python. Opus makes the same 7 real changes, one
+task per session as a developer would (clearing context between tasks), with and
+without the plugin. Everything else is held equal. The result is checked by Wagtail's own tests, static
 analysis and a blind review.
 
 It is built so that it can show the plugin losing. If the plugin doesn't win,
@@ -48,9 +48,10 @@ build it.
    question. Its `settings.json` and status line are removed afterwards (see
    below). The result is snapshot `m00`, and its cost is reported separately,
    because it's a one-off per repo. The baseline arm gets no setup.
-4. **The work:** a new session gets `requests/preamble.md` and request 1, then
-   requests 2 to 7 one at a time (`--resume`). After each request the project is
-   snapshotted as git tag `m01` … `m07`.
+4. **The work:** each request gets a fresh session, with `requests/preamble.md`
+   in front, in the project as the earlier requests left it. After each request
+   the project is snapshotted as git tag `m01` … `m07`. With `--long-session`,
+   requests 2 to 7 go into request 1's session instead (`--resume`).
 5. **Nobody answers questions.** A call that fails, or that stalls (ends on a
    question without changing any file), gets a generic "continue" nudge, at most
    2 per request, the same in both arms. A finished turn that ends by offering
@@ -76,8 +77,9 @@ inherited from a parent session.
 The setup's `settings.json` and status line are left out on purpose. Both arms
 get the same permissions and sandbox from the runner. The status line only feeds
 the 444k-token handoff hook, and that hook needs a person to answer it, so it
-can't fire in a headless run. What the benchmark does measure is the context
-growth that decides when a wall or handoff would come.
+can't fire in a headless run. With a fresh session per task it rarely would
+anyway; `--long-session` measures the context growth that decides when it
+would come.
 
 The setup's `CLAUDE.md` asks for plan mode and a confirmed plan before complex
 work. Neither is available unattended. If that makes the plugin arm stop and
@@ -88,7 +90,7 @@ ask, the nudge answers, and the nudge count shows it.
 | Area | Metric | How |
 |---|---|---|
 | Features | Hidden tests passing at the end, each request weighted equally; and right after each request | `hidden.json`: the tests each upstream PR added or changed, kept only if they pass with the PR and fail without it. They run against the agent's code with upstream's test files of that point laid over it |
-| Long session | Hidden tests that passed, then broke later; peak context; auto-compactions; nudges | snapshots and session logs |
+| Across tasks | Hidden tests that passed, then broke in a later task; peak context per session; auto-compactions; nudges | snapshots and session logs |
 | Existing code | Wagtail tests that passed at the start and fail at the end (re-run once to rule out flakiness), plus existing tests removed or modified | Wagtail's whole suite, the agent's copy, at `base` and at the end |
 | Cost | Tokens by type, USD at API list prices, cost per passing hidden test, cumulative cost after each request; setup cost apart | `claude -p` stream-json logs |
 | Code | Files changed; production, test and docs lines; production lines per passing test; new lint findings and newly unformatted files under Wagtail's own ruff config | the diff from `m00` |
@@ -107,8 +109,8 @@ review means. Raw numbers sit underneath, so every score can be traced back.
 2. **Quality:** its feature, existing-test and judge scores are no worse.
 3. **Simplicity:** it writes fewer production lines per passing test, and adds no
    more lint findings.
-4. **Long session:** its context grows more slowly, and it regresses no more
-   often.
+4. **Across tasks:** its sessions peak at a smaller context, and later tasks
+   break earlier ones no more often.
 
 A hypothesis holds only if the gap between the arm means is bigger than the
 spread between runs of the same arm. With fewer than 3 runs per arm, the summary
@@ -130,7 +132,7 @@ python3 benchmark/selftest.py --suite
 python3 benchmark/run.py --runs 1 --requests 1 --runs-dir ~/wagtail-smoke
 python3 benchmark/score.py --runs-dir ~/wagtail-smoke
 
-# 3. Pilot: one full run per arm; its cost sizes the full run
+# 3. Pilot: one full run per arm, a fresh session per task; its cost sizes the full run
 python3 benchmark/run.py --runs 1
 
 # 4. Full: runs 2-5 (resumable: re-run the same command after a usage limit or Ctrl-C)
@@ -143,16 +145,16 @@ python3 benchmark/judge.py && python3 benchmark/score.py
 
 Commit `hidden.json` after the self-test: it's part of the measuring stick.
 
-Runs live in `~/wagtail-bench/<arm>-<n>/` (state, logs, frozen plugins). Their
-repos live in `~/wagtail-bench/workspaces/<random>/wagtail`, so the path the
-agent sees doesn't hint at its arm. The upstream clone, which holds the answers,
-is `~/wagtail-bench/upstream`. The agent can't read it or this repo: both are
-blocked for its file tools and its sandboxed shell. Results go to
-`~/wagtail-bench/results/`. A review only counts for the exact snapshot it read.
+Runs live in `~/wagtail-runs/<arm>-<n>/` (state, logs, frozen plugins, the
+requests as sent). Their repos live in `~/wagtail-runs/workspaces/<random>/wagtail`,
+so the path the agent sees doesn't hint at its arm. The upstream clone, which
+holds the answers, is `~/wagtail-runs/upstream`. The agent can't read it or this
+repo: both are blocked for its file tools and its sandboxed shell. Results go to
+`~/wagtail-runs/results/`. A review only counts for the exact snapshot it read.
 
-Variations: `--fresh-sessions` starts a new session per request, which tests the
-codebase-overview claim (ramp-up cost in new sessions) instead of the
-long-session one. `--effort` pins the effort level.
+Variations: `--long-session` keeps one session for all 7 requests (score those
+runs in a runs folder of their own: the summary flags mixed modes). `--effort`
+pins the effort level.
 
 ## Cost and time
 
@@ -178,7 +180,7 @@ the work sessions and the review. The plugin's own hook still moves
   and Wagtail 8.1 on PyPI contains the answers. A run that copied them would
   show up in its logs and its diff.
 - The handoff and status-line features need a person, so they're out of scope.
-  The benchmark measures the context growth they react to.
+  `--long-session` measures the context growth they react to.
 - The judge is Claude reviewing Claude's code. It's blind and the same for both
   arms, but it isn't a human review. Spot-check the cited evidence.
 - The plugin arm is the whole package (setup, hooks, skills, ponytail,

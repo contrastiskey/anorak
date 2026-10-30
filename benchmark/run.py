@@ -2,8 +2,9 @@
 """Runs the eetc plugin benchmark on the Wagtail codebase.
 
 Each run takes Wagtail with 7 recently merged PRs removed (upstream/*.patch) and asks
-one long headless Claude Code session to make those changes again, one request at a
-time (requests/NN-*.md). The "plugin" arm first runs /eetc:claude-code-setup on the
+headless Claude Code to make those changes again, one request at a time
+(requests/NN-*.md), each in a fresh session, as a developer clears context between
+tasks (--long-session keeps one session for all of them). The "plugin" arm first runs /eetc:claude-code-setup on the
 repo, in a session of its own, and works with the eetc plugin; the "baseline" arm
 gets neither. After each request the project is snapshotted as git tag mNN, which
 score.py tests and measures offline.
@@ -318,8 +319,11 @@ def run_one(arm, number, args, repo):
     if arm == "plugin":
         for plugin in sorted((run_dir / "plugins").iterdir()):
             plugin_flags += ["--plugin-dir", str(plugin)]
-    preamble = (REQUESTS / "preamble.md").read_text()
-    specs = {int(p.name[:2]): p for p in REQUESTS.glob("[0-9][0-9]-*.md")}
+    sent = run_dir / "requests"  # kept as sent, for the review
+    if not sent.exists():
+        shutil.copytree(REQUESTS, sent)
+    preamble = (sent / "preamble.md").read_text()
+    specs = {int(p.name[:2]): p for p in sent.glob("[0-9][0-9]-*.md")}
     # request 0 is the plugin arm's setup step
     todo = ([0] if arm == "plugin" else []) + [i for i in args.requests if i in specs]
 
@@ -340,6 +344,7 @@ def run_one(arm, number, args, repo):
             prompt, resume = specs[i].read_text(), state["session_id"]
         else:
             prompt, resume = f"{preamble}\n{specs[i].read_text()}", None
+            state["session_id"] = None  # so a cut-off start doesn't resume the previous one
         state["pending"] = i
         save()
         say(name, "claude-code-setup" if i == 0 else f"request {i}")
@@ -401,17 +406,18 @@ def main():
     parser.add_argument("--requests", type=numbers, help="N (1..N) or A-B; default: all")
     parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"])
     parser.add_argument(
-        "--fresh-sessions",
+        "--long-session",
         action="store_true",
-        help="a new session per request instead of one long session",
+        help="one session for all requests instead of a fresh one per request",
     )
     parser.add_argument("--max-nudges", type=int, default=2)
     parser.add_argument("--timeout-minutes", type=int, default=120, help="per claude call")
     parser.add_argument("--limit-wait-minutes", type=int, default=20)
-    parser.add_argument("--runs-dir", type=Path, default=Path.home() / "wagtail-bench")
+    parser.add_argument("--runs-dir", type=Path, default=Path.home() / "wagtail-runs")
     args = parser.parse_args()
     args.runs_dir = args.runs_dir.expanduser().resolve()
     args.requests = args.requests or numbers(str(len(PRS)))
+    args.fresh_sessions = not args.long_session
     print("Preparing the upstream clone (first time only: a few minutes)", flush=True)
     repo = upstream(args.runs_dir)
     arms = [args.arm] if args.arm else ["plugin", "baseline"]

@@ -49,7 +49,7 @@ def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--runs-dir", type=Path, default=Path.home() / "wagtail-bench")
+    parser.add_argument("--runs-dir", type=Path, default=Path.home() / "wagtail-runs")
     parser.add_argument("--suite", action="store_true", help="also run the whole suite once")
     args = parser.parse_args()
     runs_dir = args.runs_dir.expanduser().resolve()
