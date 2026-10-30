@@ -66,11 +66,14 @@ Skill: `eetc:django-patterns`
 
 <!-- ALWAYS: the last three rules, renumbered to follow the ones above. -->
 
-**N. YOU MUST run /simplify after changes of 100+ lines and before running tests**
-When an implementation adds or changes 100 or more lines in total (check with
-`git diff --stat`), invoke the `/simplify` skill to review the changed code
-for reuse, quality, and efficiency — and fix any issues found — before
-proceeding to run tests. Skip it for smaller changes.
+**N. YOU MUST run /simplify once per task when it changes 100+ lines of production code**
+Count only production code: source files, templates and front-end code, new
+files included, but not tests, docs, migrations, lockfiles or generated files
+(check with `git diff --numstat` plus untracked files). Once the implementation
+works and reaches 100 lines, invoke the `/simplify` skill to review the
+changed code for reuse, quality, and efficiency, fix any issues found, then
+re-run the affected tests. Run it once per task, and skip it for smaller
+changes.
 
 **N. YOU MUST check and update the codebase-overview skill if needed after any major code change**
 Once you finish editing code in a way that adds, removes, or reshapes a layer,
