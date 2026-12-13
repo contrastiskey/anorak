@@ -3,3 +3,4 @@
 evals/results/
 .claude/handoff.md*
 benchmark/.venv-tools/
+__pycache__/
