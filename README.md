@@ -49,6 +49,7 @@ work instead of on noise.
 | skill | `eetc:rust-code-style`, `eetc:rust-tests` | Rust |
 | skill | `eetc:go-code-style`, `eetc:go-tests` | Go |
 | skill | `eetc:typescript-code-style` | TypeScript / JavaScript |
+| skill | `eetc:security-audit`, or `/eetc:security-audit <request>` | any repo: security questions, a diff/branch review, a threat model, or a full audit. Vendored unchanged from [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) @ `b76cf16` (MIT) |
 | skill | `/eetc:claude-code-setup` (user-invoked) | any repo: creates or re-standardizes `.claude/settings.json`, `CLAUDE.md` and the `codebase-overview` skill from the templates in `skills/claude-code-setup/templates/` |
 | skill | `/eetc:socratic-tutor` (user-invoked) | Structured Socratic tutoring when the user explicitly asks to be taught, quizzed, or drilled to mastery on a topic: diagnostic placement, a skill map with levels 0-5, spaced review, and a final assessment. Trigger phrases: 'teach me', 'tutor me', 'quiz me', 'drill me', 'help me master'. Not for one-off 'explain X' or 'what is X' questions. |
 | hook | `hooks/filter-test-output.sh` | trims `pytest`, `python manage.py test`, `mvn test` / `mvn verify` and `cargo test` / `cargo nextest run` output to failures and the summary |
@@ -94,6 +95,13 @@ usage, so the project's `.claude/statusline.sh` writes it to
 the hook never fires. Projects set up before plugin 0.11.0 need
 `/eetc:claude-code-setup` re-run to get it. The status line refreshes on its
 own schedule, so the question can come one turn late.
+
+The security-audit skill loads on its own for security questions, or run it
+yourself, e.g. `/eetc:security-audit review this branch against main`. A full
+audit starts many agents: upstream measures 1-2.5 hours and $17-51 for a
+medium repo. The skill asks before it starts agents or fetches anything, and
+its dependency check calls OSV, outside the setup's sandbox network allowlist,
+so that call prompts too. Its scripts need Node.js 18+ and git.
 
 Project-specific knowledge (architecture, fixtures, clients to mock, tooling
 commands, permissions, statusline) stays in each project's CLAUDE.md,
@@ -164,6 +172,10 @@ installs and enables both. Disabling either one disables `eetc`.
 2. Commit and push to `master`.
 3. In Claude Code: `/plugin marketplace update eetc-claude-code`, then restart
    (or run `claude plugin update eetc@eetc-claude-code`).
+
+To update `security-audit`, replace `skills/security-audit/` with upstream's
+`skills/security-audit/` (`cp -RL`, keep `LICENSE`) and update the commit in
+the Contents table.
 
 ## Local testing
 
