@@ -42,6 +42,8 @@ work instead of on noise.
 | Component | Name | Applies to |
 |-----------|------|------------|
 | skill | `eetc:git-conventions` | every repo |
+| skill | `eetc:create-github-issue` | any GitHub repo: turns a request into a spec issue (Problem, Constraints, Acceptance criteria, Suggested approach) with `file:line` references; creates it only after you approve |
+| skill | `eetc:spec-github-issue` | any GitHub repo: rewrites a vague existing issue into the same format, keeping every requirement and challenging a prescribed approach; edits it only after you approve |
 | skill | `eetc:python-code-style`, `eetc:python-tests` | Python |
 | skill | `eetc:fastapi-patterns` | FastAPI projects |
 | skill | `eetc:django-patterns` | Django / DRF projects |
@@ -199,13 +201,14 @@ formatter config, and when the handoff hooks ask, stay quiet or load the note. R
 Skill trigger evals (`evals/`, run with `claude plugin eval`):
 
 ```bash
-evals/run.sh                                   # all 11 cases × 3 runs
+evals/run.sh                                   # all 13 cases × 3 runs
 evals/run.sh --case rust-code-style --runs 1   # one case, one run
 ```
 
 Each language skill has a case that must load it and must not load the other
 languages' skills (e.g. a Rust task never loads `python-code-style`). Another
-case, an unrelated question, must load no eetc skill. Every run is a real
+case, an unrelated question, must load no eetc skill. The two issue skills
+each have a case that loads one and not the other. Every run is a real
 Claude session on your account: one case-run costs about $0.05 to $0.20, so a
 full run is roughly $2 to $7. The script evaluates a temp copy of the plugin
 without `dependencies`, because the isolated eval session can't install
