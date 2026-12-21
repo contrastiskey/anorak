@@ -11,6 +11,8 @@ description: >
   TRIGGER when: writing, editing, or reviewing Go test code (_test.go files).
   DO NOT TRIGGER when: working in a non-Go language, or only on production
   code.
+metadata:
+  version: "1.0.0"
 ---
 
 # Go Test Conventions

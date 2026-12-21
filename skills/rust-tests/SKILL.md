@@ -8,6 +8,8 @@ description: >
   TRIGGER when: writing, editing, or reviewing Rust test code.
   DO NOT TRIGGER when: working in a non-Rust language, or only on production
   code.
+metadata:
+  version: "1.0.0"
 ---
 
 # Rust Test Conventions

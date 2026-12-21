@@ -8,6 +8,8 @@ description: >
   schemas, dependencies, services, or migrations, or adding an endpoint or a
   new domain.
   DO NOT TRIGGER when: the project does not use FastAPI.
+metadata:
+  version: "1.0.0"
 ---
 
 # FastAPI Patterns

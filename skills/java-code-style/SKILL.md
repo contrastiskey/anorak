@@ -10,6 +10,8 @@ description: >
   asked to "fix style" / "check code quality" in a Java project.
   DO NOT TRIGGER when: working in a non-Java language, or only reading code
   without making changes.
+metadata:
+  version: "1.0.0"
 ---
 
 # Java Code Style

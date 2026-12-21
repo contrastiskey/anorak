@@ -12,6 +12,8 @@ description: >
   "fix style" / "check code quality" in a TS/JS project.
   DO NOT TRIGGER when: working in another language, or only reading code
   without making changes.
+metadata:
+  version: "1.0.0"
 ---
 
 # TypeScript Code Style

@@ -10,6 +10,8 @@ description: >
   it ready for an agent.
   DO NOT TRIGGER when: creating a new issue (use create-github-issue), or
   implementing, triaging or only reading an issue.
+metadata:
+  version: "1.0.0"
 ---
 
 # Spec GitHub Issue

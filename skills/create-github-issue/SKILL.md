@@ -9,6 +9,8 @@ description: >
   or ticket, or to turn a bug, idea or TODO into an issue.
   DO NOT TRIGGER when: rewriting or speccing an existing issue (use
   spec-github-issue), or only reading or implementing issues.
+metadata:
+  version: "1.0.0"
 ---
 
 # Create GitHub Issue

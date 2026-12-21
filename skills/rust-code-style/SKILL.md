@@ -10,6 +10,8 @@ description: >
   asked to "fix style" / "check code quality" in a Rust project.
   DO NOT TRIGGER when: working in a non-Rust language, or only reading code
   without making changes.
+metadata:
+  version: "1.0.0"
 ---
 
 # Rust Code Style

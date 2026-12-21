@@ -10,6 +10,8 @@ description: >
   TRIGGER when: writing or reviewing Javadoc on Java code, or asked to
   "document" / "add javadoc".
   DO NOT TRIGGER when: working in a non-Java language.
+metadata:
+  version: "1.0.0"
 ---
 
 # Javadoc

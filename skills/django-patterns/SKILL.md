@@ -7,6 +7,8 @@ description: >
   TRIGGER when: designing or modifying Django models, DRF serializers, views,
   permissions, or the service layer, or integrating a new data source.
   DO NOT TRIGGER when: the project does not use Django.
+metadata:
+  version: "1.0.0"
 ---
 
 # Django Patterns

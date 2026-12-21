@@ -7,6 +7,8 @@ description: >
   or PR title, naming a branch, or reviewing/suggesting a commit message —
   including small or fixup commits.
   DO NOT TRIGGER when: only reading git history or diffs.
+metadata:
+  version: "1.0.0"
 ---
 
 # Git Conventions

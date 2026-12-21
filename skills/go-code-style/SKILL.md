@@ -11,6 +11,8 @@ description: >
   files), or asked to "fix style" / "check code quality" in a Go project.
   DO NOT TRIGGER when: working in a non-Go language, or only reading code
   without making changes.
+metadata:
+  version: "1.0.0"
 ---
 
 # Go Code Style

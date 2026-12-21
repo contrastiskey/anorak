@@ -7,6 +7,8 @@ description: >
   codebase, and migrates legacy per-repo copies of eetc skills.
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
+metadata:
+  version: "1.0.0"
 ---
 
 # Claude Code Setup

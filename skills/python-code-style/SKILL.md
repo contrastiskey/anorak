@@ -10,6 +10,8 @@ description: >
   DO NOT TRIGGER when: only reading or analyzing code without making changes,
   or working in a non-Python language.
 user-invocable: false
+metadata:
+  version: "1.0.0"
 ---
 
 # Python Code Style

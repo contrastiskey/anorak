@@ -7,6 +7,8 @@ description: >
   TRIGGER when: writing, editing, or reviewing Java test code.
   DO NOT TRIGGER when: working in a non-Java language, or only on production
   code.
+metadata:
+  version: "1.0.0"
 ---
 
 # Java Test Conventions
