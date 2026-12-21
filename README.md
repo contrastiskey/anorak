@@ -170,47 +170,5 @@ installs and enables both. Disabling either one disables `eetc`.
 
 ## Update
 
-1. Change skills/hooks here, bump `version` in `.claude-plugin/plugin.json`.
-2. Commit and push to `master`.
-3. In Claude Code: `/plugin marketplace update eetc-claude-code`, then restart
-   (or run `claude plugin update eetc@eetc-claude-code`).
-
-To update `security-audit`, replace `skills/security-audit/` with upstream's
-`skills/security-audit/` (`cp -RL`, keep `LICENSE`) and update the commit in
-the Contents table.
-
-## Local testing
-
-```bash
-claude plugin validate .
-cd ~/PycharmProjects/eetc_data_hub
-claude --plugin-dir ~/IdeaProjects/eetc-claude-code   # eetc:* skills appear next to the project's own
-```
-
-Hook tests (Python 3 stdlib, plus `bash` and `jq` like the hooks themselves):
-
-```bash
-python3 tests/test_hooks.py
-```
-
-They feed JSON to each hook and check what it prints: which test commands the
-test hook rewrites and approves (and which must pass through), what the trim
-hook cuts or leaves alone, that the format hook is a no-op without a
-formatter config, and when the handoff hooks ask, stay quiet or load the note. Run them after every hook change.
-
-Skill trigger evals (`evals/`, run with `claude plugin eval`):
-
-```bash
-evals/run.sh                                   # all 13 cases × 3 runs
-evals/run.sh --case rust-code-style --runs 1   # one case, one run
-```
-
-Each language skill has a case that must load it and must not load the other
-languages' skills (e.g. a Rust task never loads `python-code-style`). Another
-case, an unrelated question, must load no eetc skill. The two issue skills
-each have a case that loads one and not the other. Every run is a real
-Claude session on your account: one case-run costs about $0.05 to $0.20, so a
-full run is roughly $2 to $7. The script evaluates a temp copy of the plugin
-without `dependencies`, because the isolated eval session can't install
-ponytail or typesafe and would silently skip the plugin. Reports go to
-`evals/results/` (git-ignored).
+To get the latest release: `/plugin marketplace update eetc-claude-code`, then
+restart (or run `claude plugin update eetc@eetc-claude-code`).
