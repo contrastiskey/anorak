@@ -143,7 +143,7 @@ who trusts the repo is prompted to install it:
 {
   "extraKnownMarketplaces": {
     "eetc-claude-code": {
-      "source": { "source": "github", "repo": "contrastiskey/eetc-claude-code" }
+      "source": { "source": "github", "repo": "east-empire-trading-company/eetc-claude-code" }
     },
     "ponytail": {
       "source": { "source": "github", "repo": "DietrichGebert/ponytail" }
@@ -161,7 +161,7 @@ Or manually, inside Claude Code:
 ```
 /plugin marketplace add DietrichGebert/ponytail
 /plugin marketplace add typesafe-ai/skills
-/plugin marketplace add contrastiskey/eetc-claude-code
+/plugin marketplace add east-empire-trading-company/eetc-claude-code
 /plugin install eetc@eetc-claude-code
 ```
 
