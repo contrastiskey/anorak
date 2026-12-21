@@ -1,5 +1,5 @@
 {
-  "description": "Trim test runs, successful installs/builds and lockfile diffs to what matters; run /simplify's review agents on Sonnet;format edited files with the project's configured formatter; offer a handoff note and /clear when a session's context reaches 444k tokens, and load the note after /clear",
+  "description": "Trim test runs, successful installs/builds and lockfile diffs to what matters; run /simplify's review agents on Sonnet; format edited files with the project's configured formatter; offer a handoff note and /clear when a session's context reaches 444k tokens, and load the note after /clear; at the end of each turn, ask Claude to fix the codebase-overview File Index when it no longer matches the repo",
   "hooks": {
     "PreToolUse": [
       {
@@ -47,6 +47,10 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/context-handoff.sh\""
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/check-overview-index.sh\""
           }
         ]
       }

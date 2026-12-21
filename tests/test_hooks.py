@@ -415,5 +415,94 @@ class ReviewAgentsOnSonnet(unittest.TestCase):
         self.assertIsNone(self.model(description="Reuse review", model="opus"))
 
 
+class CheckOverviewIndex(unittest.TestCase):
+    """The setup template's check-index.sh and the Stop hook that runs it, in a temp git repo."""
+
+    TEMPLATES = ROOT / "skills/claude-code-setup/templates"
+    INDEX = "## Architecture\n\n- `NotAPath` — a bullet outside the index\n\n## File Index\n\n"
+
+    def setUp(self):
+        self.repo = Path(tempfile.mkdtemp())
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.repo), self.tmp])
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        self.skill = self.repo / ".claude/skills/codebase-overview"
+        self.skill.mkdir(parents=True)
+        (self.skill / "check-index.sh").write_bytes((self.TEMPLATES / "check-index.sh").read_bytes())
+        (self.skill / "index-ignore").write_bytes((self.TEMPLATES / "index-ignore").read_bytes())
+        for path in ["app/main.py", "app/models.py", "app/__init__.py", "app/migrations/0001_initial.py",
+                     "tests/test_main.py", "tests/test_models.py", "uv.lock", "logo.png"]:
+            self.write(path)
+        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+
+    def write(self, path, text="x\n"):
+        (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / path).write_text(text)
+
+    def index(self, *entries, file="SKILL.md", heading="## File Index\n\n"):
+        body = self.INDEX if file == "SKILL.md" else ""
+        (self.skill / file).write_text(body + heading + "".join(f"- `{e}` — about it\n" for e in entries))
+
+    def check(self):
+        result = subprocess.run(["bash", str(self.skill / "check-index.sh")], cwd=self.repo / "app",
+                                capture_output=True, text=True)
+        return result.returncode, result.stdout
+
+    def test_complete_index_passes_and_skips_ignored_files(self):
+        self.index("app/main.py", "app/models.py", "tests/test_main.py", "tests/test_models.py")
+        self.assertEqual(self.check(), (0, "index OK (4 files)\n"))
+
+    def test_missing_and_untracked_new_files_are_reported(self):
+        self.index("app/main.py", "tests/")
+        self.write("app/new.py")
+        code, out = self.check()
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "missing from index: app/models.py\nmissing from index: app/new.py\n")
+
+    def test_stale_paths_and_empty_directory_entries_are_reported(self):
+        self.index("app/", "tests/", "app/gone.py", "docs/")
+        code, out = self.check()
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "listed but not in repo: app/gone.py\nlisted but not in repo: docs/\n")
+
+    def test_directory_entry_covers_its_subtree(self):
+        self.index("app/main.py", "app/models.py", "tests/")
+        self.assertEqual(self.check()[0], 0)
+
+    def test_split_index_files_are_read(self):
+        self.index("app/main.py", "app/models.py")
+        self.index("tests/", file="index-tests.md", heading="## File Index: tests/\n\n")
+        self.assertEqual(self.check(), (0, "index OK (4 files)\n"))
+
+    def stop(self, session="s1", active=False):
+        payload = {"session_id": session, "hook_event_name": "Stop", "stop_hook_active": active}
+        return run_hook("check-overview-index.sh", payload, env={"TMPDIR": self.tmp, "CLAUDE_PROJECT_DIR": str(self.repo)})
+
+    def test_hook_is_silent_when_the_index_matches(self):
+        self.index("app/", "tests/")
+        self.assertEqual(self.stop(), "")
+
+    def test_hook_blocks_once_per_report_and_session(self):
+        self.index("app/main.py", "tests/")
+        out = json.loads(self.stop())
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("missing from index: app/models.py", out["reason"])
+        self.assertIn("index-ignore", out["reason"])
+        self.assertEqual(self.stop(), "")
+        self.assertEqual(self.stop(session="s2", active=True), "")
+        self.assertIn("block", self.stop(session="s2"))
+        # a new mismatch is reported again in the same session
+        self.write("app/new.py")
+        self.assertIn("app/new.py", json.loads(self.stop())["reason"])
+
+    def test_hook_is_silent_without_a_check_script(self):
+        (self.skill / "check-index.sh").unlink()
+        self.assertEqual(self.stop(), "")
+
+    def test_registered_on_stop(self):
+        hooks = json.loads((HOOKS / "hooks.json").read_text())["hooks"]
+        self.assertIn("check-overview-index.sh", hooks["Stop"][0]["hooks"][1]["command"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,7 @@ description: >
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "1.0.1"
+  version: "2.0.0"
 ---
 
 # Claude Code Setup
@@ -24,12 +24,19 @@ These notes describe what the config should say (e.g. the branching policy to
 write into CLAUDE.md). They are never instructions to commit, push or run
 anything.
 
-Templates (read all four before writing anything):
+Templates (read all six before writing anything):
 
 - `${CLAUDE_SKILL_DIR}/templates/settings.json` — base `.claude/settings.json`
 - `${CLAUDE_SKILL_DIR}/templates/CLAUDE.md` — CLAUDE.md structure
 - `${CLAUDE_SKILL_DIR}/templates/codebase-overview.md` — `.claude/skills/codebase-overview/SKILL.md` structure
+- `${CLAUDE_SKILL_DIR}/templates/check-index.sh` — `.claude/skills/codebase-overview/check-index.sh`, copied verbatim
+- `${CLAUDE_SKILL_DIR}/templates/index-ignore` — start of `.claude/skills/codebase-overview/index-ignore`
 - `${CLAUDE_SKILL_DIR}/templates/statusline.sh` — `.claude/statusline.sh`, copied verbatim
+
+**The overview says WHAT, CLAUDE.md says HOW.** The overview is a complete
+file index plus structure, responsibilities, data flows and dependencies.
+Every instruction (steps, commands, rules, checklists, "to add X, do Y") goes
+in CLAUDE.md.
 
 ## Hard rules
 
@@ -87,8 +94,15 @@ Read `CLAUDE.md`, `.claude/settings.json`, `.claude/skills/*`,
   `tests`, `git-conventions`, `fastapi-patterns`, `django-patterns`,
   `java-docs`, `simplify`, a `code-reviewer` agent, a test-output filter hook
   (`filter-test-output.sh` + its `PreToolUse` entry). Propose deleting them;
-  anything project-specific inside (class names, fixtures, fakes, clients to
-  mock, framework specifics, run commands) moves into `codebase-overview`.
+  anything project-specific inside moves: what exists (class names, fixtures,
+  fakes, framework specifics) into `codebase-overview`, how to do things
+  (clients to mock, run commands, rules) into CLAUDE.md.
+- **Migrate** — an existing `codebase-overview` with HOW content: "Adding a
+  New <Thing>" or other procedures, run commands, a review checklist, "To add
+  a new variable" steps, "Rule:" lines or other instructions inside WHAT
+  sections, and no complete File Index. Each piece of HOW content moves to
+  the matching CLAUDE.md section (Project-Specific Commands, Testing,
+  Procedures, Review Checklist); the File Index is added.
 - **Keep** — other project skills (e.g. `implement-research-paper`),
   `model`, `effortLevel`, other plugins/marketplaces, existing permissions
   and sandbox settings. List broad existing allow rules (`Bash(git *)`,
@@ -107,9 +121,16 @@ Read-only. Gather what the templates need: entry points, layers and their
 directories, main data flows, external clients, env var *names* (from settings
 modules, `Settings` classes, deploy manifests — not from `.env` files),
 deployment, the common "add a new X" path, test layout / fixtures / fakes /
-what gets mocked, and the everyday commands (Makefile, README). For a large
-repo, use an Explore subagent. Prefer what the code says over what the README
-says; note disagreements.
+what gets mocked, and the everyday commands (Makefile, README). Prefer what
+the code says over what the README says; note disagreements.
+
+For the File Index, list the files the check expects: write `index-ignore`
+from the template plus this repo's generated, vendored or binary paths, then
+`git ls-files -c -o --exclude-standard` minus
+`git ls-files -c -o -i --exclude-from=<that file>`. Read enough of each file
+for a one-line description and its key classes or functions; never open a
+secrets file (describe it by name). For a large repo, use one Explore
+subagent per top-level directory.
 
 ## Step 4 — Propose, then wait
 
@@ -134,14 +155,16 @@ standard will change the files below.** Then, for every existing file:
 
 | File | What happens | What is kept |
 |------|--------------|--------------|
-| `CLAUDE.md` | restructured into the standard sections | every rule, key file and command (rules the template lacks become extra numbered rules; architecture moves to `codebase-overview`) |
+| `CLAUDE.md` | restructured into the standard sections; receives the overview's HOW content | every rule, key file and command (rules the template lacks become extra numbered rules; architecture moves to `codebase-overview`) |
 | `.claude/settings.json` | merged | every existing key, permission, sandbox setting, hook, plugin and marketplace; only superseded hook entries are removed, missing `sandbox` entries are added and `statusLine` is set to the standard one |
 | `.claude/statusline.sh` | replaced with the template | nothing (show the diff) |
-| `.claude/skills/codebase-overview/SKILL.md` | reordered into the standard sections | all content, plus leftovers from deleted skills |
+| `.claude/skills/codebase-overview/SKILL.md` | reordered into the standard sections; HOW sections moved to CLAUDE.md; File Index added; `check-index.sh` and `index-ignore` added next to it | all content (WHAT here, HOW in CLAUDE.md), plus leftovers from deleted skills |
 | `.gitignore` | `.claude/handoff.md*` appended (skipped if already there) | everything else |
-| superseded skills / agent / hook script | **deleted** | their project-specific content, moved into `codebase-overview` |
+| superseded skills / agent / hook script | **deleted** | their project-specific content, moved into `codebase-overview` (WHAT) or CLAUDE.md (HOW) |
 
-List deletions separately and by path — they are the destructive part. Add a
+For a **migrate** overview, list each HOW section or line that moves and the
+CLAUDE.md section it lands in. List deletions separately and by path — they
+are the destructive part. Add a
 second warning when git can't restore the originals: files with uncommitted
 changes or untracked, or a project that isn't a git repo. Suggest committing
 or stashing first, and offer to copy the originals to
@@ -247,16 +270,34 @@ cover become extra numbered rules; architecture detail moves to
 `codebase-overview` instead of staying in CLAUDE.md. Replace skill paths like
 `.claude/skills/code-style/SKILL.md` with namespaced names (`eetc:python-code-style`).
 Python commands in the file are prefixed with `source .venv/bin/activate &&`
-when the repo has a `.venv`.
+when the repo has a `.venv`. All HOW content lands here: run commands
+(including tests) in Project-Specific Commands, test-writing rules such as
+what to mock in Testing, multi-step tasks in Procedures, review rules and
+invariants in Review Checklist. Drop the optional sections that stay empty.
 
 ### `.claude/skills/codebase-overview/SKILL.md`
 
 Follow the template's section order. Required sections: Architecture (with
 Layers), Data Flow, External Dependencies, Environment & Configuration,
-Testing, Review Checklist. Optional (omit if empty): project-specific
-sections, Deployment, Adding a New <Thing>. When the skill exists, restructure
-it into this order without dropping content, and merge in the project-specific
-leftovers from superseded skills (Step 2).
+Testing, File Index. Optional (omit if empty): project-specific sections,
+Deployment. WHAT only: no steps, commands, rules or checklists. When the skill
+exists, restructure it into this order, move its HOW content to CLAUDE.md
+without dropping any of it, and merge in the WHAT leftovers from superseded
+skills (Step 2).
+
+File Index: every file from Step 3, grouped under `###` headings by directory
+or module, one line each: `` - `full/repo/path` — what it holds; `KeyClass`
+does X ``. An entry ending in `/` covers all files under it; use one only for
+uniform files (tests mirroring the source, fixture data). Above about 300
+entries, split: SKILL.md's File Index keeps one link line per top-level module
+and each module's entries go in `index-<module>.md` next to it, under a
+`## File Index: <module>/` heading.
+
+Copy `${CLAUDE_SKILL_DIR}/templates/check-index.sh` to
+`.claude/skills/codebase-overview/check-index.sh` byte for byte (`cp`), and
+write `index-ignore` next to it (Step 3). Keep an existing `index-ignore`'s
+patterns. In a project that isn't a git repo, skip both files and build the
+index from the files you found.
 
 ## Step 6 — Verify and report
 
@@ -265,9 +306,16 @@ leftovers from superseded skills (Step 2).
   succeeds, and `echo '{}' | bash .claude/statusline.sh` prints two lines.
 - `grep -qxF '.claude/handoff.md*' .gitignore` succeeds (unless the user left
   an existing `.gitignore` as it was).
-- `grep -rn '<[A-Za-z]' CLAUDE.md .claude/skills/codebase-overview/SKILL.md`
+- `cmp ${CLAUDE_SKILL_DIR}/templates/check-index.sh .claude/skills/codebase-overview/check-index.sh`
+  succeeds, and `bash .claude/skills/codebase-overview/check-index.sh` prints
+  `index OK`. Fix every entry it reports until it does (git repos only).
+- `grep -rn '<[A-Za-z]' CLAUDE.md .claude/skills/codebase-overview/*.md`
   shows no leftover template placeholders (real generics like `List<String>`
   are fine).
+- The overview has no HOW left (no steps, commands, rules or checklists).
+  After a migration, compare the old overview (`git show HEAD:.claude/skills/codebase-overview/SKILL.md`,
+  or the backup) with the new overview plus CLAUDE.md: every fact is in one
+  of them.
 - Every `eetc:*` skill named in CLAUDE.md exists in the plugin
   (`python-code-style`, `python-tests`, `java-code-style`, `java-docs`,
   `java-tests`, `rust-code-style`, `rust-tests`, `go-code-style`, `go-tests`,

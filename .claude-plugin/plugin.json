@@ -1,6 +1,6 @@
 {
   "name": "eetc",
-  "version": "0.18.1",
+  "version": "0.19.0",
   "description": "Shared Claude Code conventions, skills and hooks for EETC projects",
   "author": {
     "name": "contrastiskey"

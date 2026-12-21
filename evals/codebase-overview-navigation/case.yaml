@@ -1,0 +1,8 @@
+schema_version: "1.0"
+name: codebase-overview-navigation
+description: >
+  A project with a setup-generated codebase-overview (File Index format).
+  Told to read it, as the setup's CLAUDE.md does, Claude finds the file
+  for a task through its index, without Glob or Grep.
+context:
+  scaffold_script: scaffold.sh

@@ -26,7 +26,7 @@ cd ~/PycharmProjects/eetc_data_hub
 claude --plugin-dir ~/IdeaProjects/eetc-claude-code   # eetc:* skills appear next to the project's own
 ```
 
-Hook tests (Python 3 stdlib, plus `bash` and `jq` like the hooks themselves).
+Hook tests (Python 3 stdlib, plus `bash`, `jq` and `git` like the hooks themselves).
 Run them after every hook change:
 
 ```bash
@@ -36,19 +36,26 @@ python3 tests/test_hooks.py
 They feed JSON to each hook and check what it prints: which test commands the
 test hook rewrites and approves (and which must pass through), what the trim
 hook cuts or leaves alone, that the format hook is a no-op without a
-formatter config, and when the handoff hooks ask, stay quiet or load the note.
+formatter config, when the handoff hooks ask, stay quiet or load the note, and
+what the setup's `check-index.sh` reports in a temp git repo and when the Stop
+hook that runs it blocks.
 
 Skill trigger evals (`evals/`, run with `claude plugin eval`):
 
 ```bash
-evals/run.sh                                   # all 13 cases × 3 runs
+evals/run.sh                                   # all 14 cases × 3 runs
 evals/run.sh --case rust-code-style --runs 1   # one case, one run
 ```
 
 Each language skill has a case that must load it and must not load the other
 languages' skills (e.g. a Rust task never loads `python-code-style`). Another
 case, an unrelated question, must load no eetc skill. The two issue skills
-each have a case that loads one and not the other. Every run is a real
+each have a case that loads one and not the other. `codebase-overview-navigation`
+scaffolds a small project with an overview in the setup template's format
+and checks that Claude finds a file through its File Index, without Glob or
+Grep. Eval sessions don't load project skills or CLAUDE.md, so the case
+points Claude at the overview with `append_system_prompt`, and `run.sh`
+passes `--scaffold`. Every run is a real
 Claude session on the user's account: one case-run costs about $0.05 to
 $0.20, so a full run is roughly $2 to $7 — ask before running the full set.
 The script evaluates a temp copy of the plugin without `dependencies`,

@@ -20,9 +20,12 @@ work instead of on noise.
   Claude to the simplest solution that works: reuse what's there, standard
   library before new dependencies, no speculative abstractions. Less code to
   review and maintain, and fewer tokens spent writing it.
-- **A map of the codebase.** Setup writes a `codebase-overview` skill with the
-  architecture, data flows, external services and conventions, so Claude reads
-  one file instead of re-exploring dozens.
+- **A map of the codebase.** Setup writes a `codebase-overview` skill: a
+  complete file index (one line per file, with its key classes) plus the
+  architecture, data flows and external services, so Claude opens the right
+  file instead of exploring. A script checks that the index matches the repo,
+  and a hook asks Claude to fix it when it drifts. How-to content (commands,
+  procedures, review rules) goes in `CLAUDE.md`.
 - **Same standards everywhere.** Industry-standard style for Python, Java, Rust,
   Go and TypeScript (PEP 8, Google style guides, Effective Java, Rust API
   Guidelines, Effective Go), plus FastAPI, Django and git conventions. Change
@@ -60,6 +63,7 @@ work instead of on noise.
 | hook | `hooks/review-agents-on-sonnet.sh` | runs `/simplify`'s review agents (reuse, simplification, efficiency, altitude) on Sonnet instead of the session's model; other agents, and calls that already pick a model, are untouched |
 | hook | `hooks/context-handoff.sh` | `Stop`: once a session's current context reaches 444,000 tokens, Claude asks whether to write a handoff note and `/clear`, or continue (once per session) |
 | hook | `hooks/load-handoff.sh` | `SessionStart` after `/clear`: loads that handoff note into the new session |
+| hook | `hooks/check-overview-index.sh` | `Stop`: in a project set up by `/eetc:claude-code-setup`, runs `.claude/skills/codebase-overview/check-index.sh`; when files are missing from the File Index or listed but gone, Claude fixes the index (once per session for the same report) |
 
 The trim hook runs after the command (`PostToolUse`), so commands run
 unchanged under the normal permission rules. Failed commands aren't trimmed,

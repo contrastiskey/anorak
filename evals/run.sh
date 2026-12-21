@@ -15,6 +15,7 @@ rm -rf "$tmp/eetc/evals/results"
 jq 'del(.dependencies)' "$root/.claude-plugin/plugin.json" >"$tmp/eetc/.claude-plugin/plugin.json"
 
 # --ablation none: Skill graders only count toward the score without the
-# no-plugin baseline arm. --trust-plugin: the copy is this repo's own code.
-claude plugin eval "$tmp/eetc" --ablation none --trust-plugin \
+# no-plugin baseline arm. --trust-plugin and --scaffold: the copy and its cases'
+# scaffold scripts are this repo's own code.
+claude plugin eval "$tmp/eetc" --ablation none --trust-plugin --scaffold \
   --output-dir "$root/evals/results/$(date +%Y%m%d-%H%M%S)" "$@"

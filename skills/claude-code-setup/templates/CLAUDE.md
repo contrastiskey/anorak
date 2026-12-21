@@ -75,12 +75,14 @@ changed code for reuse, quality, and efficiency, fix any issues found, then
 re-run the affected tests. Run it once per task, and skip it for smaller
 changes.
 
-**N. YOU MUST check and update the codebase-overview skill if needed after any major code change**
-Once you finish editing code in a way that adds, removes, or reshapes a layer,
-module, data flow, external dependency, environment variable, or test setup,
-check `.claude/skills/codebase-overview/SKILL.md`. If it now gets
-something wrong or leaves something out, update it; if it is still accurate,
-leave it as is.
+**N. YOU MUST keep the codebase-overview skill accurate**
+Its File Index lists every file: when you add, remove, or rename one, update
+its entry. `bash .claude/skills/codebase-overview/check-index.sh` reports what
+is missing or stale (the eetc plugin also runs it when you finish a turn).
+When a change reshapes a layer, module, data flow, external dependency,
+environment variable, or test setup, update the overview's other sections too.
+The overview says only what exists and where; procedures, commands and rules
+go in this file.
 
 **N. YOU MUST load and apply the git-conventions skill before creating commits or PRs**
 Skill: `eetc:git-conventions`
@@ -101,5 +103,28 @@ Stripe skills before touching billing code".>
 ## Project-Specific Commands
 
 ```bash
-<command>        # <what it does>
+<command>        # <what it does, e.g. run all tests, run one test file>
 ```
+
+## Testing
+
+<Optional: rules for writing tests in this repo, beyond `eetc:<language>-tests`.>
+
+- Mock: <every external client tests must never call>
+
+## Procedures
+
+<Optional: the repo's multi-step tasks, one `###` each, e.g. "Add a new data
+source", "Add an environment variable", "Deploy migrations".>
+
+### <Add a new Thing>
+
+1. <step>
+2. <step>
+
+## Review Checklist
+
+<Optional: what to check when reviewing changes, beyond the eetc skills:
+architecture rules, invariants, and pitfalls specific to this codebase.>
+
+- <rule>
