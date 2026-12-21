@@ -32,7 +32,8 @@ work instead of on noise.
   them here once and every project gets the update.
 - **One-command, safe setup.** `/eetc:claude-code-setup` writes a sandboxed
   `.claude/settings.json`, `CLAUDE.md`, the overview and a status line once you
-  approve them. Secrets stay out of reach, and safe commands skip the prompt.
+  approve them, committed for the team or kept local and git-ignored. Secrets
+  stay out of reach, and safe commands skip the prompt.
 - **Auto-formatting.** Every file Claude edits goes through the project's own
   formatter (`ruff`, `rustfmt`, `google-java-format`, `gofmt`).
 - **No context wall.** Before a long session fills its context, Claude offers
@@ -119,7 +120,14 @@ permissions or a statusline.
 Run `/eetc:claude-code-setup` in the project (optionally with notes, e.g.
 `/eetc:claude-code-setup branching: commit on master`). It detects the stack,
 explores the codebase, proposes the files and waits for your OK, then writes
-them. It never reads secrets files and never commits. To try it before the
+them. It never reads secrets files and never commits.
+
+It first asks for the mode. **Committed** writes `CLAUDE.md`,
+`.claude/settings.json`, the status line and the overview for you to commit
+and share. **Local** writes `CLAUDE.local.md`, `.claude/settings.local.json`,
+the status line and the overview, and git-ignores them all: the only change
+to commit is `.gitignore`. Local mode leaves a team's committed config as it
+is; Claude Code loads your local files on top of it. To try it before the
 plugin is enabled in that repo, start the session with
 `claude --plugin-dir ~/IdeaProjects/eetc-claude-code`.
 

@@ -3,12 +3,13 @@ name: claude-code-setup
 description: >
   Set up or re-standardize a project's Claude Code config: .claude/settings.json,
   CLAUDE.md and the codebase-overview skill, in the standard EETC format, with
-  the eetc plugin enabled. Detects the stack, fills contents from the actual
+  the eetc plugin enabled. Committed (shared with the team) or local (only
+  .gitignore changes). Detects the stack, fills contents from the actual
   codebase, and migrates legacy per-repo copies of eetc skills.
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Claude Code Setup
@@ -33,6 +34,33 @@ Templates (read all six before writing anything):
 - `${CLAUDE_SKILL_DIR}/templates/index-ignore` — start of `.claude/skills/codebase-overview/index-ignore`
 - `${CLAUDE_SKILL_DIR}/templates/statusline.sh` — `.claude/statusline.sh`, copied verbatim
 
+## Step 0 — Choose the mode
+
+Ask with AskUserQuestion, unless `$ARGUMENTS` names the mode:
+
+- **Committed** — the config is part of the repo and shared with everyone who
+  clones it. The user commits it.
+- **Local** — the config stays on this machine. The only change to commit is
+  the new `.gitignore` lines.
+
+Recommend the mode the project already uses: local if `CLAUDE.local.md` exists
+or `.claude/skills/codebase-overview/` is git-ignored, else committed.
+Without AskUserQuestion (e.g. a headless run), use committed.
+
+| Committed | Local |
+|-----------|-------|
+| `CLAUDE.md` | `CLAUDE.local.md` |
+| `.claude/settings.json` | `.claude/settings.local.json` |
+| `.claude/statusline.sh`, `.claude/skills/codebase-overview/` | same paths, git-ignored |
+
+From here on, `CLAUDE.md` and `.claude/settings.json` mean the chosen mode's
+file. In local mode, the committed `CLAUDE.md` and `.claude/settings.json`
+(the team's, if any) are read for context but never changed; Claude Code
+loads the local files on top of them. Local mode never changes a file git
+tracks, except `.gitignore`: if `.claude/statusline.sh` or anything under
+`.claude/skills/codebase-overview/` is tracked, say that local mode can't own
+it, suggest committed mode, and leave it as it is.
+
 **The overview says WHAT, CLAUDE.md says HOW.** The overview is a complete
 file index plus structure, responsibilities, data flows and dependencies.
 Every instruction (steps, commands, rules, checklists, "to add X, do Y") goes
@@ -45,9 +73,11 @@ in CLAUDE.md.
   any file whose name suggests secrets. Listing their *names* is fine;
   document them in Key Files as "secrets — DO NOT READ".
 - Environment variable tables list names and purposes, never values.
-- Touch only `CLAUDE.md`, `.claude/`, one line in `.gitignore` and, when the
-  user asks for a backup, `.claude-setup-backup/` in the project. Never touch `~/.claude/`, and never
-  `.claude/settings.local.json` (personal).
+- Touch only the mode's files (Step 0), `.claude/`, the `.gitignore` lines in
+  Step 5 and, when the user asks for a backup, `.claude-setup-backup/` in the
+  project. Never touch `~/.claude/`. In committed mode, never touch
+  `.claude/settings.local.json` or `CLAUDE.local.md` (personal); in local
+  mode, they are merged like any existing file.
 - **Never alter an existing setup without explicit consent.** Any change to
   an existing `CLAUDE.md` or to anything already under `.claude/` (edit,
   restructure, merge or delete) needs the user's yes from Step 4b. No answer,
@@ -81,7 +111,7 @@ present (names only).
 ## Step 2 — Inventory existing config
 
 The project has an **existing setup** if `CLAUDE.md` exists, or `.claude/`
-holds anything other than `settings.local.json`. If so, also run
+holds anything other than the other mode's settings file. If so, also run
 `git status --porcelain -- CLAUDE.md .claude` and `git ls-files -- CLAUDE.md .claude`
 (or note that the project isn't a git repo): uncommitted or untracked config
 can't be restored with git after it's changed.
@@ -93,7 +123,8 @@ Read `CLAUDE.md`, `.claude/settings.json`, `.claude/skills/*`,
 - **Superseded or dropped by the eetc plugin** — per-repo copies of `code-style`,
   `tests`, `git-conventions`, `fastapi-patterns`, `django-patterns`,
   `java-docs`, `simplify`, a `code-reviewer` agent, a test-output filter hook
-  (`filter-test-output.sh` + its `PreToolUse` entry). Propose deleting them;
+  (`filter-test-output.sh` + its `PreToolUse` entry). Propose deleting them
+(in local mode, only untracked ones; list tracked ones as left for the team);
   anything project-specific inside moves: what exists (class names, fixtures,
   fakes, framework specifics) into `codebase-overview`, how to do things
   (clients to mock, run commands, rules) into CLAUDE.md.
@@ -159,7 +190,7 @@ standard will change the files below.** Then, for every existing file:
 | `.claude/settings.json` | merged | every existing key, permission, sandbox setting, hook, plugin and marketplace; only superseded hook entries are removed, missing `sandbox` entries are added and `statusLine` is set to the standard one |
 | `.claude/statusline.sh` | replaced with the template | nothing (show the diff) |
 | `.claude/skills/codebase-overview/SKILL.md` | reordered into the standard sections; HOW sections moved to CLAUDE.md; File Index added; `check-index.sh` and `index-ignore` added next to it | all content (WHAT here, HOW in CLAUDE.md), plus leftovers from deleted skills |
-| `.gitignore` | `.claude/handoff.md*` appended (skipped if already there) | everything else |
+| `.gitignore` | the Step 5 lines appended (each skipped if already there) | everything else |
 | superseded skills / agent / hook script | **deleted** | their project-specific content, moved into `codebase-overview` (WHAT) or CLAUDE.md (HOW) |
 
 For a **migrate** overview, list each HOW section or line that moves and the
@@ -256,9 +287,17 @@ a rewrite). The `statusLine` entry from the settings template points at it.
 
 ### `.gitignore`
 
-Append `.claude/handoff.md*` unless the file already has that line (create
-the file if the project has none). It keeps the eetc context-handoff note
-(`handoff.md`, then `handoff.md.used`) out of git.
+Append each line it doesn't already have (create the file if the project has
+none). `.claude/handoff.md*` keeps the eetc context-handoff note
+(`handoff.md`, then `handoff.md.used`) out of git. In local mode, also append
+the local files:
+
+```gitignore
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/statusline.sh
+.claude/skills/codebase-overview/
+```
 
 ### `CLAUDE.md`
 
@@ -305,7 +344,9 @@ index from the files you found.
 - `cmp ${CLAUDE_SKILL_DIR}/templates/statusline.sh .claude/statusline.sh`
   succeeds, and `echo '{}' | bash .claude/statusline.sh` prints two lines.
 - `grep -qxF '.claude/handoff.md*' .gitignore` succeeds (unless the user left
-  an existing `.gitignore` as it was).
+  an existing `.gitignore` as it was). In local mode, `git status --porcelain`
+  shows no change from this run except `.gitignore`, and
+  `git check-ignore` matches each local file.
 - `cmp ${CLAUDE_SKILL_DIR}/templates/check-index.sh .claude/skills/codebase-overview/check-index.sh`
   succeeds, and `bash .claude/skills/codebase-overview/check-index.sh` prints
   `index OK`. Fix every entry it reports until it does (git repos only).
@@ -323,7 +364,7 @@ index from the files you found.
   `git-conventions`).
 - No secrets file was read, and no value from one appears in any written file.
 
-Finish with a short summary: files created / changed / deleted, existing
+Finish with a short summary: the mode, files created / changed / deleted, existing
 files left as they were at the user's choice, the backup location if one was
 made, and that a new
 session is needed for the settings and skills to load (the user is prompted to
