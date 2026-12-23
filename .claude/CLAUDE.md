@@ -27,6 +27,22 @@ README Contents table.
 [janestreet/agent_skills](https://github.com/janestreet/agent_skills); its
 `LICENSE` is upstream's `LICENSE.md`.
 
+## Submitting to the plugin directory
+
+Not submitted yet; the repo is ready for it. Submissions go through
+<https://claude.ai/directory/manage> (**Submit new** → **Plugin bundle**, a paid
+claude.ai plan): repository `contrastiskey/anorak`, plugin path empty (the plugin
+is the repo root), branch empty so it follows `master`.
+
+Pre-check with `claude plugin validate . --profile directory --strict`, which
+needs Claude Code 2.1.305+. The portal's own **Validate** is authoritative and
+additionally checks the README, the licence and name availability.
+
+One thing to settle when submitting: `dependencies` names `ponytail@ponytail`,
+in another marketplace, and a directory install ships only this plugin folder.
+If the portal can't resolve it, drop the hard dependency and make ponytail a
+documented companion install.
+
 ## Local testing
 
 ```bash
