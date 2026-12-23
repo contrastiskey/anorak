@@ -1,30 +1,34 @@
 ---
 name: go-tests
 description: >
-  Go testing conventions that follow established industry standards: the Go
-  wiki's Test Comments, the test sections of the Google Go Style Guide, and
-  the testing package. Covers where tests live, naming, useful failure
-  messages (got before want, function and input named), cmp diffs, t.Error
-  vs t.Fatal, table-driven tests and subtests, test helpers, fakes and real
-  transports, examples, benchmarks, fuzz tests, and what to avoid
-  (assertion libraries, sleeps, shared global state).
+  Go testing conventions from the Uber Go Style Guide, plus the Go wiki's
+  Test Comments and the testing package for what it doesn't cover. Covers
+  where tests live, running them, naming, testify's require and assert,
+  table tests (tests, tt, give and want), when to split a table, parallel
+  subtests, gomock mocks, injected dependencies, goroutine leak checks,
+  helpers, examples, benchmarks, fuzz tests, and what to avoid.
   TRIGGER when: writing, editing, or reviewing Go test code (_test.go files).
   DO NOT TRIGGER when: working in a non-Go language, or only on production
   code.
 metadata:
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 # Go Test Conventions
 
-Sources: [Go Test Comments](https://go.dev/wiki/TestComments), the test
-sections of the Google Go Style Guide
-([decisions](https://google.github.io/styleguide/go/decisions#useful-test-failures),
-[best practices](https://google.github.io/styleguide/go/best-practices#tests)),
-and the [`testing`](https://pkg.go.dev/testing) package.
+Sources. Earlier ones win a disagreement:
 
-General Go style (naming, errors, docs) lives in `eetc:go-code-style`.
-Project-specific test commands, fixtures and fakes live in the repo's
+1. The [Uber Go Style Guide](https://github.com/uber-go/guide/blob/master/style.md):
+   its [Test Tables](https://github.com/uber-go/guide/blob/master/style.md#test-tables)
+   pattern and the test rules and examples in its other sections.
+2. For what Uber doesn't cover: [Go Test Comments](https://go.dev/wiki/TestComments)
+   and the [`testing`](https://pkg.go.dev/testing) package.
+
+General Go style (naming, errors, interfaces) lives in `eetc:go-code-style`,
+including its "Be consistent" rule: in a package whose tests already do
+something differently (plain `if` checks instead of testify, hand-written
+fakes instead of gomock), match them rather than mix two styles.
+Project-specific test commands, fixtures and mocks live in the repo's
 CLAUDE.md or `codebase-overview` skill.
 
 ## Where tests live
@@ -36,8 +40,8 @@ CLAUDE.md or `codebase-overview` skill.
 | Example | `example_test.go` | `package foo_test`, so examples show the `foo.` qualifier users write |
 | Fixtures | `testdata/` | ignored by the go tool |
 
-- Test doubles that other packages' tests need go in a `footest` package
-  next to `foo` (`creditcardtest.Stub`), never in `foo` itself.
+- Generated mocks go in their own package next to the code that owns the
+  interface: `foomock` (`xmock.NewMockX` in Uber's examples).
 - Tests that need real infrastructure skip under `-short`
   (`if testing.Short() { t.Skip("needs postgres") }`), or use the build tag
   the repo already has.
@@ -49,7 +53,7 @@ CLAUDE.md or `codebase-overview` skill.
 | `go test ./...` | Every package in the module |
 | `go test ./internal/orders` | One package |
 | `go test -run 'TestParse$' ./parser` | Tests matching the regexp |
-| `go test -run 'TestParse/empty_input' ./parser` | One subtest |
+| `go test -run 'TestParse/90s' ./parser` | One subtest |
 | `go test -race ./...` | With the race detector; always for concurrent code |
 | `go test -count=1 ./...` | Without the test result cache |
 | `go test -short ./...` | Skips long tests |
@@ -61,186 +65,201 @@ CLAUDE.md or `codebase-overview` skill.
 ## Naming
 
 - `func TestXxx(t *testing.T)` names what it tests: `TestParse`,
-  `TestClient_Do` for a method. A suffix splits a function's tests by kind:
-  `TestParse_Errors`.
-- Subtest names are short identifiers, readable in the output and easy to
-  pass to `-run`. No spaces (they become `_`) and no slashes (they split
-  the `-run` pattern): `t.Run("empty_input", ...)`, not
-  `t.Run("returns an error when the input is empty", ...)`. A longer
-  description goes in a separate field and the failure message.
-- `got` holds the result, `want` the expectation.
+  `TestClient_Do` for a method. An underscore may group a function's tests
+  by what they check: `TestMyFunction_WhatIsBeingTested`,
+  `TestDoComplexThing_CallsX`.
+- Subtest names show in the output and are passed to `-run`, so keep them
+  short. Spaces become `_` and slashes split the `-run` pattern.
 
-## Failure messages
+## Assertions
 
-A failure must be diagnosable without reading the test.
+Use [testify](https://github.com/stretchr/testify), as Uber's examples do.
+Add it to `go.mod` if it's missing, unless the package's tests already use
+plain `if` checks.
 
-- Name the function and its input, then got before want:
+- `require` stops the test (it calls `t.FailNow`). Use it for anything the
+  rest of the test depends on: setup, an error that leaves no result to
+  check. `assert` records the failure and goes on. Use it for the checks
+  themselves, so one run shows every mismatch.
+- Expected value first, then actual: `assert.Equal(t, tt.want, got)`.
+  Reversed arguments make the failure message lie.
+- Errors: `require.NoError(t, err)` before using the result;
+  `assert.ErrorIs` / `assert.ErrorAs` for the exported error variables and
+  types a function returns, which Uber says to test as part of its
+  contract; `assert.EqualError(t, err, "Y failed")` to check a message.
+- Compare whole values: one `assert.Equal` on the expected struct, slice or
+  map, not one per field. testify prints a diff. Several return values each
+  get their own check.
+- Inside a subtest the subtest name identifies the case. Add a message
+  argument only when the call alone wouldn't:
+  `assert.Equal(t, want, got, "Parse(%q)", in)`.
+- `t.Fatal` or `require`, never `panic`, so the test is marked failed.
 
-  ```go
-  if got != want {
-  	t.Errorf("Parse(%q) = %v, want %v", in, got, want)
-  }
-  ```
+## Table tests
 
-  Not `t.Errorf("got %v, want %v", got, want)`, and never "expected X,
-  got Y".
-- `%q` for strings, `%+v` for small structs. If the input is large, name
-  the case and print the name instead.
-- Large values: print a diff, say which direction it goes, and start it on
-  a new line:
-
-  ```go
-  if diff := cmp.Diff(want, got); diff != "" {
-  	t.Errorf("Parse(%q) mismatch (-want +got):\n%s", in, diff)
-  }
-  ```
-- Setup failures need less detail: `t.Fatalf("setup: create table: %v", err)`.
-- Never identify a table row by its index. Print the input or the case
-  name.
-
-## Comparisons
-
-- `==` / `!=` for comparable values. For slices, maps and structs use
-  `cmp.Diff` / `cmp.Equal` from `github.com/google/go-cmp/cmp`, which the Go
-  team maintains; add it to `go.mod` if it's missing.
-- Compare whole values: build the expected struct, slice or map and compare
-  once, not field by field. Shape the comparison with `cmpopts`
-  (`IgnoreFields`, `EquateEmpty`, `EquateApprox` for floats, `SortSlices`)
-  and `protocmp.Transform()` for protobuf messages.
-- Several return values: compare each one; don't wrap them in a struct.
-- Not `reflect.DeepEqual`: it depends on unexported fields and other
-  implementation details.
-- Compare stable, meaningful results. Unmarshal JSON and compare the data;
-  don't compare the bytes of `json.Marshal` or other output you don't own.
-- Errors: check what they mean, never their text. `errors.Is(err,
-  ErrNotFound)`, `errors.As`, or `cmpopts.EquateErrors()`. When the test only
-  cares that it failed, a `wantErr bool` and `(err != nil) != tt.wantErr`
-  are enough. Text checks are fine only for properties of your own
-  package's messages (it names the bad field).
-
-## t.Error vs t.Fatal
-
-- Keep going: report mismatches with `t.Error`, so one run shows every
-  failure.
-- `t.Fatal` when nothing after it makes sense: setup failed, an unexpected
-  error leaves no result to check, or the next check depends on this one.
-- In a table loop without subtests: `t.Error`, then `continue`. Inside
-  `t.Run`: `t.Fatal`, which ends only that subtest.
-- Never call `t.Fatal`, `t.FailNow` or `t.SkipNow` from a goroutine the test
-  started; call `t.Error` and return.
-
-## Table-driven tests
-
-Use a table when many cases run the same logic:
+Use a table with subtests when the same logic runs against several inputs
+and outputs. Name the slice `tests` and each case `tt`, and prefix inputs
+with `give` and outputs with `want`:
 
 ```go
-func TestParseDuration(t *testing.T) {
+func TestSplitHostPort(t *testing.T) {
 	tests := []struct {
-		name string
-		in   string
-		want time.Duration
+		give     string
+		wantHost string
+		wantPort string
 	}{
-		{name: "seconds", in: "90s", want: 90 * time.Second},
-		{name: "hours", in: "2h", want: 2 * time.Hour},
+		{
+			give:     "192.0.2.0:8000",
+			wantHost: "192.0.2.0",
+			wantPort: "8000",
+		},
+		{
+			give:     ":8000",
+			wantHost: "",
+			wantPort: "8000",
+		},
 	}
+
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := ParseDuration(tt.in)
-			if err != nil {
-				t.Fatalf("ParseDuration(%q) returned unexpected error: %v", tt.in, err)
-			}
-			if got != tt.want {
-				t.Errorf("ParseDuration(%q) = %v, want %v", tt.in, got, tt.want)
-			}
+		t.Run(tt.give, func(t *testing.T) {
+			host, port, err := net.SplitHostPort(tt.give)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantHost, host)
+			assert.Equal(t, tt.wantPort, port)
 		})
 	}
 }
 ```
 
-- Field names in the case literals; leave out zero-value fields that don't
-  matter to a case.
-- Cases that need different checks get their own test: a table for valid
-  input and one for errors (`TestParse`, `TestParse_Errors`), not `if`
-  branches on row fields. No row field that picks the setup (fake or real);
-  write two tests.
-- Subtests don't depend on each other: each one runs alone under `-run`.
+- Name subtests after `tt.give` when it's a short string; otherwise give
+  the cases a short `desc` field.
+- Name the fields in case literals. A table with three or fewer fields may
+  omit them: `{"90s", 90 * time.Second}`.
+- Leave out zero-value fields, except where the name adds meaning
+  (`{give: "0", want: 0}`).
+
+### Keep tables simple
+
+A table only works when every case runs the same logic. Never put complex
+or conditional logic inside the subtest loop; split the table into several
+tables or separate `Test...` functions when it needs:
+
+- several branching pathways: `shouldError`, `expectCall`, `shouldCallX`;
+- `if` statements that set mock expectations per case;
+- functions in the table: `setupMocks func(*FooMock)`;
+- fields that some cases don't use, or logic that some cases skip.
+
+Aim for the narrowest unit of behavior and shallow test depth: few
+assertions that need an earlier one to hold, and none that are conditional.
+One exception: a short, straightforward test body may branch once, success
+versus failure, on a field like `shouldErr`. Cases that differ only in input
+and output stay together in one table, so they're easy to compare.
+
+### Parallel subtests
+
+- Call `t.Parallel()` at the start of a subtest only when cases share no
+  mutable state, and not with `t.Setenv` or `t.Chdir`.
 - Before Go 1.22 (the `go` line in `go.mod`), copy the loop variable
-  (`tt := tt`) before `t.Run` with `t.Parallel()`; from 1.22 on, don't.
-- `t.Parallel()` only when cases share no mutable state.
+  (`tt := tt`) before a parallel `t.Run`, or every subtest sees the last
+  case. From 1.22 on, each iteration has its own variable; don't copy.
 
-## Test helpers
+## Mocks and dependencies
 
-- A helper sets up or cleans up. It takes `t` (after `ctx`, if any), calls
-  `t.Helper()` first, and calls `t.Fatalf` with a description when setup
-  fails. `mustXxx` suits a helper that returns a value or stops the test:
+- Never call a real external service from a unit test.
+- Mock interface dependencies with gomock from
+  [go.uber.org/mock](https://github.com/uber-go/mock), the maintained
+  fork; `github.com/golang/mock` is archived. Generate mocks with `mockgen`
+  the way the repo already does (a build rule, a Makefile target); in a repo
+  with no setup, from a `//go:generate` line:
+  `//go:generate mockgen -source=store.go -destination=storemock/store.go -package=storemock`.
+- Each test sets up its own mocks and expectations, unconditionally. A case
+  that needs different calls is a different test:
 
   ```go
-  func mustReadFile(t *testing.T, name string) []byte {
+  func TestDoComplexThing_CallsX(t *testing.T) {
+  	ctrl := gomock.NewController(t)
+  	xMock := xmock.NewMockX(ctrl)
+  	xMock.EXPECT().Call().Return("XResponse", nil)
+  	yMock := ymock.NewMockY(ctrl)
+
+  	got, err := DoComplexThing("inputX", xMock, yMock)
+
+  	require.NoError(t, err)
+  	assert.Equal(t, "want", got)
+  }
+  ```
+
+  `gomock.NewController(t)` checks missing calls when the test ends; no
+  `defer ctrl.Finish()`.
+- Don't swap package-level variables in tests (`_timeNow = ...` with a
+  deferred restore). Production code takes the dependency as a field or
+  parameter, and the test sets it:
+
+  ```go
+  s := newSigner()
+  s.now = func() time.Time { return someFixedTime }
+  assert.Equal(t, want, s.Sign(give))
+  ```
+- Test an HTTP client against `httptest.NewServer`, not a mock of its
+  transport.
+- Time: inject a clock or `now func() time.Time`, or run the test inside
+  `testing/synctest` (Go 1.25) so sleeps and timers use fake time. Random
+  input: inject a seeded source.
+
+## Goroutines
+
+- Packages that start goroutines check for leaks with
+  [go.uber.org/goleak](https://pkg.go.dev/go.uber.org/goleak): once per
+  package with `func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }`,
+  or per test with `defer goleak.VerifyNone(t)`.
+- Never call `require`, `t.Fatal` or `t.FailNow` from a goroutine the test
+  started: they must run on the test's goroutine. Use `assert` or `t.Error`
+  there and return.
+- Wait for goroutines with a channel or `sync.WaitGroup`, never
+  `time.Sleep`.
+
+## Helpers and setup
+
+- A helper sets up or cleans up. It takes `t` (after `ctx`, if any), calls
+  `t.Helper()` first so failures point at the caller, and uses `require` to
+  stop the test when setup fails:
+
+  ```go
+  func readFixture(t *testing.T, name string) []byte {
   	t.Helper()
   	data, err := os.ReadFile(filepath.Join("testdata", name))
-  	if err != nil {
-  		t.Fatalf("read fixture %s: %v", name, err)
-  	}
+  	require.NoError(t, err, "read fixture %s", name)
   	return data
   }
   ```
-- No assertion helpers (`assertEqual(t, got, want)`) and no assertion
-  libraries (testify's `assert` / `require`, gomega). The check and the
-  failure stay in the `Test` function. Shared validation returns an `error`
-  or a `cmp.Option`, and the test decides how to fail. The Google guide
-  rejects "the package already uses them" as a reason; only a project rule
-  in CLAUDE.md overrides this.
-- Use the `testing` built-ins: `t.Cleanup`, `t.TempDir()`, `t.Setenv` (not
-  with `t.Parallel`), `t.Context()` and `t.Chdir` (Go 1.24).
+- Use the `testing` built-ins: `t.Cleanup`, `t.TempDir()`, `t.Setenv`,
+  `t.Context()` and `t.Chdir` (Go 1.24).
 - Set up only what each test needs, in that test. No shared setup in
-  `init`. `TestMain` only when every test in the package needs an expensive
-  resource that must be torn down; a `sync.Once` helper for expensive setup
-  without teardown that only some tests use.
-
-## Test doubles and external services
-
-- Never call a real external service from a unit test.
-- Hand-written fakes over generated mocks. Implement the small interface
-  the consumer defines (see `eetc:go-code-style` → Interfaces) and name
-  the double by its behavior: `AlwaysCharges`, `AlwaysDeclines`, or `Stub`,
-  `Fake`, `Spy` inside a `footest` package. Use gomock or mockery only if
-  the repo already does.
-- Use the real transport: test an HTTP client against `httptest.NewServer`
-  and a gRPC client against a test server (`bufconn`), not a hand-written
-  fake client.
-- Don't add exported interfaces, hooks or setters to production code just
-  for tests.
-- Time: pass a clock or `now func() time.Time` in, or run the test inside
-  `testing/synctest` (Go 1.25) so sleeps and timers use fake time. Random
-  input: pass a seeded source in.
-- Files: `t.TempDir()`; fixtures under `testdata/`.
+  `init`. `TestMain` only when the whole package needs it (goleak, an
+  expensive resource that must be torn down).
 
 ## Other test types
 
 - **Examples** (`func ExampleParse()`, `func ExampleClient_Do()`) with an
-  `// Output:` comment are documentation that runs. Each new package gets
-  one for its main API.
+  `// Output:` comment are documentation that runs; use them for library
+  APIs.
 - **Benchmarks**: `for b.Loop() { Parse(input) }` (Go 1.24); before that,
   `b.ResetTimer()` after setup and `for range b.N`.
 - **Fuzz tests** (`func FuzzParse(f *testing.F)`, seeded with `f.Add`) for
-  parsers and round-trips like `Decode(Encode(x)) == x`. A failing input
-  is saved under `testdata/fuzz/`; commit it so it runs as a regular case.
-- **Golden files**: large expected output in `testdata/*.golden`,
-  regenerated with an `-update` flag, only if the repo already has that
-  pattern. Review every golden diff.
-- **Acceptance tests** for an interface other packages implement: a
-  `footest` function that exercises an implementation and returns an
-  `error`, like `fstest.TestFS`.
+  parsers and round-trips like `Decode(Encode(x)) == x`. A failing input is
+  saved under `testdata/fuzz/`; commit it so it runs as a regular case.
 
 ## What to avoid
 
-- Assertion libraries and assertion helpers.
+- `panic` in tests; `require` or `t.Fatal` from a goroutine the test
+  started.
+- `assert.Equal(t, got, want)`: expected comes first.
+- Table tests with `shouldCallX` flags, per-case mock setup, or functions
+  in the table.
+- Swapping package-level variables instead of injecting the dependency.
+- Goroutine-starting packages without a goleak check.
 - `time.Sleep` to wait for something; tests that pass only with the right
   timing.
-- Global state shared between tests, and tests that depend on running
-  order.
-- `reflect.DeepEqual`; comparing error text or serialized bytes.
-- `t.Fatal` from a goroutine the test started.
-- Table rows identified by index.
+- Shared state between tests, and tests that depend on running order.
 - Testing the standard library or third-party packages instead of your own
   code.

@@ -8,7 +8,7 @@ description: >
   including small or fixup commits.
   DO NOT TRIGGER when: only reading git history or diffs.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Git Conventions
@@ -96,12 +96,13 @@ refactor/order-fetching-service
 ## What
 <one sentence: what does this PR do>
 
-## Why
-<one sentence: why is this change needed>
-
 ## Changes
 - <key change 1>
 - <key change 2>
+
+## Additional Info
+- <additional note 1>
+- <additional note 2>
 ```
 
 Keep it short. If the PR title + diff are self-explanatory, a one-liner suffices.

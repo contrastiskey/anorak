@@ -11,7 +11,7 @@ description: >
   or working in a non-Python language.
 user-invocable: false
 metadata:
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 # Python Code Style
@@ -36,8 +36,7 @@ Project-specific commands live in the repo's CLAUDE.md.
   name doesn't:
   `x = lookup()  # type: ignore[no-untyped-call]  # vendored, no stubs`.
 - The formatter (ruff format, black, pyink) owns line length, quotes,
-  wrapping and trailing commas. Run it on the files you touch and don't
-  hand-format against it. With no formatter: 4-space indents, 80 columns,
+  wrapping and trailing commas. A hook runs them automatically, so don't run them yourself. With no formatter: 4-space indents, 80 character line limit,
   one quote character per file, and no backslash line continuations (wrap
   inside parentheses instead).
 - Check `requires-python` in `pyproject.toml` before using newer syntax:
@@ -144,7 +143,8 @@ Project-specific commands live in the repo's CLAUDE.md.
 - `def`, never `name = lambda ...`. Lambdas only for one-line expressions.
   `operator.mul` over `lambda x, y: x * y`, and a comprehension over
   `map` / `filter` with a lambda.
-- Prefer small, focused functions. Past about 40 lines, look for a split.
+- Prefer focused functions. Past about 40 lines, look for a split, but only if it makes sense logically.
+- Avoid over-abstraction and small functions that wrap only one statement.
 - Nest a function only to close over a local value. To hide a helper, make
   it a module-level `_private` function, so tests can still reach it.
 - No `@staticmethod`; write a module-level function. `@classmethod` only for
@@ -340,8 +340,7 @@ Project-specific commands live in the repo's CLAUDE.md.
 
 ## Comments
 
-- Comment why, and anything a reviewer would ask about. Never restate the
-  code.
+- Avoid comments unless absolutely necessary. Never restate the code.
 - Comments are sentences: capitalized and punctuated, unless the first word
   is a lowercase identifier. A short inline comment may be less formal.
 - Block comments are indented with the code, `# ` followed by text. Inline

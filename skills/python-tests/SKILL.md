@@ -1,14 +1,14 @@
 ---
 name: python-tests
 description: >
-  Python testing conventions: ai-generated marker, given/when/then sections,
+  Python testing conventions: conftest fixtures, given/when/then sections,
   comprehensive assertions, mocking external APIs.
   TRIGGER when: writing, editing, or generating Python test code.
   DO NOT TRIGGER when: only reading tests, working on non-test files, or
   working in a non-Python language.
 user-invocable: false
 metadata:
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 # Python Test Conventions
@@ -20,17 +20,16 @@ repo's CLAUDE.md or `codebase-overview` skill. Framework test patterns live in
 
 ## Rules
 
-- `# ai-generated` comment above each test function (below any decorator)
+- Reusable pytest fixtures go to conftest.py
 - Three sections, separated by comments: `# given` (setup), `# when` (execute
   the code under test), `# then` (assertions)
 - No docstrings on test functions — the name and body explain the test
 - Never call a real external API — mock or fake every external client
-- Test essential functionality: custom code and core business logic, not
+- Test essential functionality: custom code and core logic, not
   third-party libraries or framework behaviour
 - Comprehensive assertions (below)
 
 ```python
-# ai-generated
 def test_get_price_data_returns_dataframe(mock_client):
     # given
     symbol = "AAPL"

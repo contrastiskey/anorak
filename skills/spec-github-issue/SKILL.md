@@ -1,17 +1,18 @@
 ---
 name: spec-github-issue
 description: >
-  Rewrites an existing, vague GitHub issue as a spec an agent can implement:
-  keeps the author's intent and every requirement, challenges a prescribed
-  approach, adds file:line references, proposes a split when it's too big,
-  and edits the issue only after the user approves.
+  Rewrites an existing, vague GitHub issue as a clear problem statement an
+  agent can pick up: keeps the author's intent and every requirement, turns
+  a prescribed solution into the problem behind it, proposes a split when it
+  bundles several problems, labels it (including agent-ready when an AI
+  agent can take it), and edits the issue only after the user approves.
   TRIGGER when: the user asks to spec, flesh out, refine, rewrite, clarify
   or groom an existing GitHub issue or ticket (by number or URL), or to make
   it ready for an agent.
   DO NOT TRIGGER when: creating a new issue (use create-github-issue), or
   implementing, triaging or only reading an issue.
 metadata:
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 # Spec GitHub Issue
@@ -26,20 +27,17 @@ it also has the `gh api` commands.
    original body to a scratchpad file, so it stays recoverable.
 2. **List every requirement** in the original and its comments, including
    ones only implied. None may be dropped.
-3. **Research the code.** Load the repo's `codebase-overview` skill if it has
-   one, then read only the files that matter. Open every line you plan to
-   cite and check it says what you claim. Check open issues for overlaps to
-   link.
-4. **Challenge, don't just expand.** If the original prescribes an approach,
-   check whether it solves the problem, whether a simpler or safer option
-   exists, and what could go wrong. Say so. A prescribed approach goes under
-   Suggested approach, not Constraints, unless the author clearly meant it as
-   a requirement.
+3. **Confirm the problem.** Look at the code only enough to check the
+   problem is real and describe it accurately. Check open issues for
+   overlaps to link.
+4. **Find the problem behind a prescribed solution.** Write that problem.
+   Keep the solution only if the author clearly requires it, as a limit
+   under Notes; otherwise it stays in the original description below.
 5. **Resolve ambiguity.** Ask the user what only the author can decide. What
-   they can't answer goes under Open questions. Never guess an answer into
-   Constraints or Acceptance criteria.
-6. **Size it.** If it won't fit in one PR, propose a split: this issue
-   becomes the parent or the first part, with new issues for the rest.
+   they can't answer goes under Notes as an open question. Never guess an
+   answer into Done when.
+6. **One problem per issue.** If the original bundles several, propose a
+   split: this issue keeps one, new issues take the rest.
 7. **Draft the new body** in the format, keeping the author's wording where
    it is already clear. End it with the original:
 
@@ -53,12 +51,16 @@ it also has the `gh api` commands.
 
 8. **Show the proposal** and ask for approval:
    - the new body (and any new issues from a split),
-   - a list of what moved or was reinterpreted (e.g. "the 'use Redis' line is
-     now a suggestion"), so the user can confirm nothing was lost,
-   - concerns about the prescribed approach, and alternatives.
+   - a list of what moved or was reinterpreted (e.g. "'use Redis' is now the
+     problem it solves: the reports page takes 8 s to load"), so the user
+     can confirm nothing was lost,
+   - any concern with the prescribed solution,
+   - labels to add, as the format's Labels section says, and whether it is
+     agent-ready (if not, which check fails).
 
    Editing an issue is visible to others: never edit, comment or create
    without an explicit yes.
-9. **Apply** with `gh api -X PATCH` (REST). Create any split issues and link
-   them. If Open questions remain and the user agrees, post them as a comment
-   that mentions the issue's author. Reply with the URLs.
+9. **Apply** the body with `gh api -X PATCH` (REST) and add the labels,
+   first creating `agent-ready` if the user approved it. Create any split
+   issues and link them. If open questions remain and the user agrees, post them as a
+   comment that mentions the issue's author. Reply with the URLs.

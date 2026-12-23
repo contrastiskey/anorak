@@ -17,8 +17,8 @@ files. Form a plan and confirm the approach before writing any code. Do NOT
 jump straight to implementation.
 
 <!-- LANGUAGE RULES: keep the block for the repo's language, delete the rest.
-     Python → python-code-style + python-tests. Java → java-code-style +
-     java-docs + java-tests. Rust → rust-code-style + rust-tests.
+     Python → python-code-style + python-tests. Rust → rust-code-style +
+     rust-tests.
      Go → go-code-style + go-tests. TypeScript / JavaScript →
      typescript-code-style. Several languages (e.g. a Python API with a TS
      frontend) → keep each one's blocks, numbered in sequence. No eetc skill
@@ -29,15 +29,6 @@ Skill: `eetc:python-code-style`
 
 **3. YOU MUST load and apply the python-tests skill before writing, editing, or generating tests**
 Skill: `eetc:python-tests`
-
-**2. YOU MUST load and apply the java-code-style skill before writing or modifying any Java class or method**
-Skill: `eetc:java-code-style`
-
-**3. YOU MUST load and apply the java-docs skill before adding or updating Javadoc on any public/protected member, record, sealed type, enum, or package**
-Skill: `eetc:java-docs`
-
-**4. YOU MUST load and apply the java-tests skill before writing or modifying any test class**
-Skill: `eetc:java-tests`
 
 **2. YOU MUST load and apply the rust-code-style skill before writing or modifying any Rust code**
 Skill: `eetc:rust-code-style`

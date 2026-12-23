@@ -48,9 +48,6 @@ class FilterTestOutput(unittest.TestCase):
             "cargo test",
             "cargo +nightly test -p core --all-features -- --nocapture",
             "cargo nextest run -E 'test(foo)'",
-            "mvn test",
-            "mvn -q verify -pl core -am",
-            "mvn test -Dtest=FooTest#bar -DfailIfNoTests=false",
         ]:
             with self.subTest(command=command):
                 new = self.decide(command)
@@ -59,25 +56,8 @@ class FilterTestOutput(unittest.TestCase):
                 # the rewrite must still parse as one valid shell command line
                 subprocess.run(["bash", "-n", "-c", new], check=True)
 
-    def test_mvn_gets_no_transfer_progress_once(self):
-        self.assertEqual(self.decide("mvn -q test"), "mvn --no-transfer-progress -q test")
-        self.assertEqual(self.decide("mvn -ntp test"), "mvn -ntp test")
-
     def test_unsafe_commands_pass_through(self):
         for command in [
-            # Maven: other phases, plugin goals, profiles, unknown properties
-            "mvn deploy -Dmaven.test.skip=true",
-            "mvn release:perform -Darguments=-Dmaven.test.skip",
-            "mvn clean test",
-            "mvn install",
-            "mvn test site",
-            "mvn dependency:tree test",
-            "mvn -Prelease verify",
-            "mvn -P release verify",
-            "mvn -f ../other/pom.xml test",
-            "mvn test -Dmaven.repo.local=/tmp/x",
-            "mvn",
-            "mvn -q",
             # chained, substituted, redirected, commented
             "pytest; rm -rf x",
             "pytest && rm -rf x",
@@ -138,13 +118,6 @@ CARGO_OUT = lines(
     "warning: unused variable: `x`",
     "    Finished `dev` profile in 3.2s",
 )
-MVN_OUT = lines(
-    *[f"[INFO] Downloading thing{i}" for i in range(40)],
-    "[WARNING] deprecated API",
-    "Tests run: 3, Failures: 0, Errors: 0, Skipped: 0",
-    "[INFO] BUILD SUCCESS",
-    "[INFO] Total time: 2 s",
-)
 DOCKER_OUT = lines(*[f"#{i} [stage {i}] RUN step" for i in range(60)], "#61 naming to docker.io/app done")
 DIFF_OUT = lines(
     "diff --git a/Cargo.lock b/Cargo.lock",
@@ -187,18 +160,6 @@ class TrimOutput(unittest.TestCase):
         self.assertIn("warning: unused variable", err)
         self.assertIn("Finished", err)
 
-    def test_mvn_lifecycle_keeps_warnings_and_summary(self):
-        out = self.trimmed(bash_result("mvn package", MVN_OUT))
-        self.assertEqual(
-            out,
-            lines(
-                "[WARNING] deprecated API",
-                "Tests run: 3, Failures: 0, Errors: 0, Skipped: 0",
-                "[INFO] BUILD SUCCESS",
-                "[INFO] Total time: 2 s",
-            ),
-        )
-
     def test_docker_build_is_trimmed(self):
         out = self.trimmed(bash_result("docker build -t app .", DOCKER_OUT))
         self.assertIn("trimmed by the eetc hook", out)
@@ -216,7 +177,6 @@ class TrimOutput(unittest.TestCase):
             "interrupted": bash_result("uv sync", INSTALL_OUT, interrupted=True),
             "chained": bash_result("uv sync && pytest", INSTALL_OUT),
             "chained after": bash_result("pip install x; echo done", INSTALL_OUT),
-            "plugin goal": bash_result("mvn dependency:tree", MVN_OUT),
             "short output": bash_result("uv sync", "Resolved 3 packages\nInstalled 3 packages"),
             "unrelated command": bash_result("ls -la", INSTALL_OUT),
             # a non-zero exit fires PostToolUseFailure: no tool_response, just an error
@@ -240,7 +200,6 @@ class FormatOnEdit(unittest.TestCase):
         sources = {
             "x.py": "import os,sys\nx=  1\n",
             "x.rs": "fn main(){let x=1;}\n",
-            "X.java": "class X{void f(){int x=1;}}\n",
             "x.go": "package x\nfunc f(){x:=1}\n",
         }
         with tempfile.TemporaryDirectory() as tmp:
@@ -312,84 +271,6 @@ class Statusline(unittest.TestCase):
         out = self.render("echo 'date: unsupported' >&2; exit 1")
         self.assertIn("session:", out)
         self.assertNotIn("↻", out)
-
-    def run_with_tmpdir(self, payload, tmp):
-        subprocess.run(
-            ["bash", str(ROOT / "skills/claude-code-setup/templates/statusline.sh")],
-            input=json.dumps(payload),
-            capture_output=True,
-            text=True,
-            env={**os.environ, "TMPDIR": tmp},
-            check=True,
-        )
-
-    def test_writes_current_context_size_for_the_handoff_hook(self):
-        usage = {"input_tokens": 10, "output_tokens": 999, "cache_creation_input_tokens": 200, "cache_read_input_tokens": 3000}
-        with tempfile.TemporaryDirectory() as tmp:
-            self.run_with_tmpdir({"session_id": "s1", "context_window": {"current_usage": usage}}, tmp)
-            self.assertEqual((Path(tmp) / "claude-ctx-s1").read_text().strip(), "3210")
-
-    def test_writes_nothing_without_current_usage(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            self.run_with_tmpdir({"session_id": "s1", "context_window": {"current_usage": None}}, tmp)
-            self.assertEqual(os.listdir(tmp), [])
-
-
-class ContextHandoff(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.mkdtemp()
-        self.project = tempfile.mkdtemp()
-        self.addCleanup(subprocess.run, ["rm", "-rf", self.tmp, self.project])
-        self.env = {"TMPDIR": self.tmp, "CLAUDE_PROJECT_DIR": self.project}
-
-    def stop(self, tokens=None, session="s1", **env):
-        if tokens is not None:
-            (Path(self.tmp) / f"claude-ctx-{session}").write_text(f"{tokens}\n")
-        return run_hook("context-handoff.sh", {"session_id": session, "hook_event_name": "Stop"}, env={**self.env, **env})
-
-    def test_below_threshold_is_silent(self):
-        self.assertEqual(self.stop(443999), "")
-
-    def test_at_threshold_blocks_once_per_session(self):
-        out = json.loads(self.stop(444000))
-        self.assertEqual(out["decision"], "block")
-        for text in ["AskUserQuestion", '"Write handoff and clear"', '"Continue"', "/clear",
-                     f"{self.project}/.claude/handoff.md", "headless"]:
-            self.assertIn(text, out["reason"])
-        self.assertEqual(self.stop(500000), "")
-        # another session still gets asked
-        self.assertIn("block", self.stop(444000, session="s2"))
-
-    def test_missing_token_file_is_silent(self):
-        self.assertEqual(self.stop(), "")
-
-    def test_env_var_overrides_threshold(self):
-        self.assertEqual(self.stop(1000, EETC_HANDOFF_TOKENS="1001"), "")
-        self.assertIn("block", self.stop(1001, EETC_HANDOFF_TOKENS="1001"))
-
-    def test_bad_session_id_is_ignored(self):
-        # threshold 0 would block any accepted session, even without a token file
-        self.assertIn("block", self.stop(EETC_HANDOFF_TOKENS="0"))
-        self.assertEqual(self.stop(session="../x", EETC_HANDOFF_TOKENS="0"), "")
-
-    def test_load_handoff_prints_note_once(self):
-        note = Path(self.project) / ".claude" / "handoff.md"
-        note.parent.mkdir()
-        note.write_text("next: ship it\n")
-        payload = {"hook_event_name": "SessionStart", "source": "clear"}
-        self.assertEqual(run_hook("load-handoff.sh", payload, env=self.env),
-                         "Handoff from the previous session:\nnext: ship it\n")
-        self.assertFalse(note.exists())
-        self.assertTrue(note.with_name("handoff.md.used").exists())
-        self.assertEqual(run_hook("load-handoff.sh", payload, env=self.env), "")
-
-    def test_load_handoff_without_note_is_silent(self):
-        self.assertEqual(run_hook("load-handoff.sh", {"source": "clear"}, env=self.env), "")
-
-    def test_registered_on_stop_and_after_clear(self):
-        hooks = json.loads((HOOKS / "hooks.json").read_text())["hooks"]
-        self.assertIn("context-handoff.sh", hooks["Stop"][0]["hooks"][0]["command"])
-        self.assertEqual(hooks["SessionStart"][0]["matcher"], "clear")
 
 
 class ReviewAgentsOnSonnet(unittest.TestCase):
@@ -501,7 +382,7 @@ class CheckOverviewIndex(unittest.TestCase):
 
     def test_registered_on_stop(self):
         hooks = json.loads((HOOKS / "hooks.json").read_text())["hooks"]
-        self.assertIn("check-overview-index.sh", hooks["Stop"][0]["hooks"][1]["command"])
+        self.assertIn("check-overview-index.sh", hooks["Stop"][0]["hooks"][0]["command"])
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 #!/bin/bash
 # PostToolUse hook for Bash: shrinks what Claude sees from *successful* noisy
-# commands: dependency installs, cargo / mvn / docker builds, and lockfile hunks
+# commands: dependency installs, cargo / docker builds, and lockfile hunks
 # in git diffs. The command already ran unchanged under the normal permission
 # flow. Failed commands fire PostToolUseFailure instead, so errors arrive in full.
 in=$(cat)
@@ -15,9 +15,6 @@ end='( |$)[^;&|]*( 2>&1)?$'
 install_re="${pre}((([^ ;&|]*/)?python3? -m |[^ ;&|]*/)?pip3? install|uv (sync|add|remove|lock|pip install)|poetry (install|add|remove|update|lock)|(npm|pnpm) (install|i|ci|add)|yarn (install|add))${end}"
 docker_re="${pre}docker (build|buildx build|compose( [^;&|]*)? build)${end}"
 cargo_re="${pre}cargo (\+[^ ]+ )?(build|check|clippy|doc)${end}"
-mvn_re="${pre}(mvn|\./mvnw)${end}"
-mvn_lifecycle='(^| )(compile|test-compile|test|verify|package|install)( |$)'
-mvn_plugin_goal='(^| )[a-z-]+:[a-z-]+( |$)' # dependency:tree etc. log their result at [INFO]
 git_re='(^|[;&|(] *)git '
 names_lockfile='\.lock|-lock\.|go\.sum'
 
@@ -44,13 +41,6 @@ cargo_f() {
       !c++ { print "[... warnings past 150 lines trimmed by the eetc hook ...]" }'
 }
 
-# warnings (first 60), errors and the summary; the [INFO] log goes
-mvn_f() {
-  grep -E '^\[(WARNING|ERROR)\]|Tests run: [0-9]+, Failures: [0-9]+, Errors: [0-9]+, Skipped: [0-9]+$|BUILD SUCCESS|Total time' |
-    awk 'NR <= 60 || !/^\[WARNING\]/ { print; next }
-      !c++ { print "[... more warnings trimmed by the eetc hook ...]" }'
-}
-
 # replaces each lockfile's diff with one line; other files' diffs stay
 lockfile_f() {
   awk 'function flush() { if (name != "") print hdr " [eetc hook: " n "-line lockfile diff hidden; pass the lockfile as a path to see it]"; name = "" }
@@ -67,8 +57,6 @@ if [[ $cmd =~ $install_re || $cmd =~ $docker_re ]]; then
   f=ends
 elif [[ $cmd =~ $cargo_re ]]; then
   f=cargo_f
-elif [[ $cmd =~ $mvn_re && $cmd =~ $mvn_lifecycle && ! $cmd =~ $mvn_plugin_goal ]]; then
-  f=mvn_f
 elif [[ $cmd =~ $git_re && ! $cmd =~ $names_lockfile && $out == *'diff --git '* ]]; then
   f=lockfile_f
 else

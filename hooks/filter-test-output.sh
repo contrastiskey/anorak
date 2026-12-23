@@ -1,5 +1,5 @@
 #!/bin/bash
-# PreToolUse hook for Bash: trims pytest / Django / Maven / cargo test output to
+# PreToolUse hook for Bash: trims pytest / Django / cargo test output to
 # failures + summary to save context. The rewritten command is auto-approved, so
 # the hook fails closed: it only touches a plain test command whose every
 # argument is a known, side-effect-free flag or a test path inside the project.
@@ -20,26 +20,24 @@ comment="(^| )[\"']?#"
 
 # a relative path or test name, optionally quoted
 path="[\"']?[A-Za-z0-9_*].*"
-# every word is a bare flag ($1), a flag ($2) plus the value after it, or a
-# positional ($3, default: $path); at least $4 positionals
+# every word is a bare flag ($1), a flag ($2) plus the value after it, or a $path
 args_ok() {
-  local rest=$args w want= n=0 lead="^ *(${word})" bare="^($1)\$" valued="^($2)\$" pos="^(${3:-$path})\$"
+  local rest=$args w want= lead="^ *(${word})" bare="^($1)\$" valued="^($2)\$" pos="^(${path})\$"
   while [[ $rest =~ $lead ]]; do
     w=${BASH_REMATCH[1]} rest=${rest:${#BASH_REMATCH[0]}}
     if [[ -n $want ]]; then want=
     elif [[ $w =~ $valued ]]; then want=1
     elif [[ $w =~ $bare ]]; then :
-    elif [[ $w =~ $pos ]]; then n=$((n + 1))
+    elif [[ $w =~ $pos ]]; then :
     else return 1
     fi
   done
-  [[ -z $want && $n -ge ${4:-0} ]]
+  [[ -z $want ]]
 }
 
 pytest_re='^((uv|poetry) run )?(python -m )?pytest( |$)'
 django_re='^(poetry run )?python manage\.py test( |$)'
 cargo_re='^cargo (\+[A-Za-z0-9._-]+ )?(test|nextest run)( |$)'
-mvn_re='^mvn( |$)'
 
 # FAILED/ERROR blocks (at most 200 lines) plus the last t lines, without a temp file
 keep='$0 ~ re { n = a + 1 } n && n-- && shown++ < 200; { last[NR % t] = $0 } END { for (i = NR - t + 1; i <= NR; i++) if (i > 0) print last[i % t] }'
@@ -62,14 +60,6 @@ elif [[ $c =~ $cargo_re ]]; then
   args_ok '--|--release|--workspace|--all|--lib|--bins|--tests|--doc|--all-targets|--all-features|--no-default-features|--no-fail-fast|--no-run|--locked|--offline|--frozen|-q|--quiet|-v|-vv|--verbose|-j[0-9]+|--(package|features|test|bin|jobs|exclude|test-threads|skip|color|retries)=.+|--nocapture|--no-capture|--ignored|--include-ignored|--exact|--show-output' \
     '-p|--package|-F|--features|--test|--bin|-j|--jobs|--exclude|-E|--filterset|--test-threads|--skip|--color|--retries' || pass
   new="$cmd 2>&1 | grep -vE '$cargo_noise' | awk 'NR <= 250 || /^ *(test result|Summary|error)/'"
-elif [[ $c =~ $mvn_re ]]; then
-  args=${c:${#BASH_REMATCH[0]}}
-  # only the test / verify phases: no other phase (clean, package, install,
-  # deploy, site...), no plugin:goal, no profile, no arbitrary -D property
-  args_ok '-q|-e|-X|-B|-o|-U|-ntp|-fae|-ff|-am|-amd|--(quiet|errors|debug|batch-mode|offline|update-snapshots|no-transfer-progress|fail-at-end|fail-fast|also-make|also-make-dependents)|-T[0-9.]+C?|-D(test|it\.test|skipTests|skipITs|maven\.test\.skip|groups|excludedGroups|failIfNoTests|surefire\.failIfNoSpecifiedTests|maven\.test\.failure\.ignore)(=.*)?' \
-    '-T|--threads|-pl|--projects|-rf|--resume-from' 'test|verify' 1 || pass
-  new=$cmd
-  [[ $c == *-ntp* || $c == *--no-transfer-progress* ]] || new=${cmd/mvn/mvn --no-transfer-progress}
 else
   pass
 fi

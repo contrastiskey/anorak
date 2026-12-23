@@ -45,8 +45,8 @@ build it.
    which explores the repo and proposes a `CLAUDE.md` and a `codebase-overview`
    skill made for Wagtail. When it asks its questions, the runner always gives
    the same answer: write the files, with the recommended choice for each
-   question. Its `settings.json` and status line are removed afterwards (see
-   below). The result is snapshot `m00`, and its cost is reported separately,
+   question, except that it skips the status line. Its `settings.json` is
+   removed afterwards (see below). The result is snapshot `m00`, and its cost is reported separately,
    because it's a one-off per repo. The baseline arm gets no setup.
 4. **The work:** each request gets a fresh session, with `requests/preamble.md`
    in front, in the project as the earlier requests left it. After each request
@@ -75,11 +75,8 @@ passes `--setting-sources project,local` and strips `CLAUDE_*` variables
 inherited from a parent session.
 
 The setup's `settings.json` and status line are left out on purpose. Both arms
-get the same permissions and sandbox from the runner. The status line only feeds
-the 444k-token handoff hook, and that hook needs a person to answer it, so it
-can't fire in a headless run. With a fresh session per task it rarely would
-anyway; `--long-session` measures the context growth that decides when it
-would come.
+get the same permissions and sandbox from the runner, and the status line is
+display only.
 
 The setup's `CLAUDE.md` asks for plan mode and a confirmed plan before complex
 work. Neither is available unattended. If that makes the plugin arm stop and
@@ -179,8 +176,7 @@ the work sessions and the review. The plugin's own hook still moves
   are off. Shell network access isn't fully enforced in headless mode, though,
   and Wagtail 8.1 on PyPI contains the answers. A run that copied them would
   show up in its logs and its diff.
-- The handoff and status-line features need a person, so they're out of scope.
-  `--long-session` measures the context growth they react to.
+- The status line needs a person to look at it, so it's out of scope.
 - The judge is Claude reviewing Claude's code. It's blind and the same for both
   arms, but it isn't a human review. Spot-check the cited evidence.
 - The plugin arm is the whole package (setup, hooks, skills, ponytail,

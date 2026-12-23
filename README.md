@@ -21,23 +21,22 @@ work instead of on noise.
   library before new dependencies, no speculative abstractions. Less code to
   review and maintain, and fewer tokens spent writing it.
 - **A map of the codebase.** Setup writes a `codebase-overview` skill: a
-  complete file index (one line per file, with its key classes) plus the
+  complete file index (one line per file, saying what it's for) plus the
   architecture, data flows and external services, so Claude opens the right
   file instead of exploring. A script checks that the index matches the repo,
   and a hook asks Claude to fix it when it drifts. How-to content (commands,
   procedures, review rules) goes in `CLAUDE.md`.
-- **Same standards everywhere.** Industry-standard style for Python, Java, Rust,
-  Go and TypeScript (PEP 8, Google style guides, Effective Java, Rust API
+- **Same standards everywhere.** Industry-standard style for Python, Rust, Go
+  and TypeScript (PEP 8, Google style guides, Rust API
   Guidelines, Effective Go), plus FastAPI, Django and git conventions. Change
   them here once and every project gets the update.
 - **One-command, safe setup.** `/eetc:claude-code-setup` writes a sandboxed
-  `.claude/settings.json`, `CLAUDE.md`, the overview and a status line once you
-  approve them, committed for the team or kept local and git-ignored. Secrets
+  `.claude/settings.json`, `CLAUDE.md` and the overview once you approve them,
+  committed for the team or kept local and git-ignored, and offers to install
+  a status line in `~/.claude`. Secrets
   stay out of reach, and safe commands skip the prompt.
 - **Auto-formatting.** Every file Claude edits goes through the project's own
-  formatter (`ruff`, `rustfmt`, `google-java-format`, `gofmt`).
-- **No context wall.** Before a long session fills its context, Claude offers
-  to write a handoff note and carry on in a fresh session.
+  formatter (`ruff`, `rustfmt`, `gofmt`).
 - **Tested.** Hook tests and skill-trigger evals check that each hook touches
   only what it should and each skill loads only for its language.
 
@@ -46,24 +45,22 @@ work instead of on noise.
 | Component | Name | Applies to |
 |-----------|------|------------|
 | skill | `eetc:git-conventions` | every repo |
-| skill | `eetc:create-github-issue` | any GitHub repo: turns a request into a spec issue (Problem, Constraints, Acceptance criteria, Suggested approach) with `file:line` references; creates it only after you approve |
-| skill | `eetc:spec-github-issue` | any GitHub repo: rewrites a vague existing issue into the same format, keeping every requirement and challenging a prescribed approach; edits it only after you approve |
+| skill | `eetc:create-github-issue` | any GitHub repo: turns a request into a short, problem-oriented issue (Problem, Done when, Notes) that leaves exploring and fixing to whoever picks it up, with the repo's labels plus `agent-ready` when an AI agent can take it; creates it only after you approve |
+| skill | `eetc:spec-github-issue` | any GitHub repo: rewrites a vague existing issue into the same format, keeping every requirement and turning a prescribed solution into the problem behind it; edits it only after you approve |
 | skill | `eetc:python-code-style`, `eetc:python-tests` | Python |
 | skill | `eetc:fastapi-patterns` | FastAPI projects |
 | skill | `eetc:django-patterns` | Django / DRF projects |
-| skill | `eetc:java-code-style`, `eetc:java-tests`, `eetc:java-docs` | Java |
 | skill | `eetc:rust-code-style`, `eetc:rust-tests` | Rust |
 | skill | `eetc:go-code-style`, `eetc:go-tests` | Go |
 | skill | `eetc:typescript-code-style` | TypeScript / JavaScript |
+| skill | `eetc:terraform-patterns` | Terraform: HashiCorp's recommended practices, style guide and module docs |
 | skill | `eetc:security-audit`, or `/eetc:security-audit <request>` | any repo: security questions, a diff/branch review, a threat model, or a full audit. Vendored unchanged from [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) @ `b76cf16` (MIT) |
 | skill | `/eetc:claude-code-setup` (user-invoked) | any repo: creates or re-standardizes `.claude/settings.json`, `CLAUDE.md` and the `codebase-overview` skill from the templates in `skills/claude-code-setup/templates/` |
 | skill | `/eetc:socratic-tutor` (user-invoked) | Structured Socratic tutoring when the user explicitly asks to be taught, quizzed, or drilled to mastery on a topic: diagnostic placement, a skill map with levels 0-5, spaced review, and a final assessment. Trigger phrases: 'teach me', 'tutor me', 'quiz me', 'drill me', 'help me master'. Not for one-off 'explain X' or 'what is X' questions. |
-| hook | `hooks/filter-test-output.sh` | trims `pytest`, `python manage.py test`, `mvn test` / `mvn verify` and `cargo test` / `cargo nextest run` output to failures and the summary |
-| hook | `hooks/format-on-edit.sh` | formats each file Claude edits with the project's configured formatter: `ruff format` (`[tool.ruff]` / `ruff.toml`), `rustfmt` (Cargo projects), `google-java-format` (when the build file configures it, AOSP detected), `gofmt` (Go modules, except `testdata/` and `vendor/`) |
-| hook | `hooks/trim-output.sh` | shrinks what Claude sees from *successful* noisy commands: installs (`pip`, `uv`, `poetry`, `npm`, `pnpm`, `yarn`) and `docker build` keep their first/last lines plus warnings and summaries; `cargo build/check/clippy/doc` drop crate progress lines; `mvn` lifecycle builds keep only warnings, errors and the summary; git diffs/logs replace each lockfile's diff with one line |
+| hook | `hooks/filter-test-output.sh` | trims `pytest`, `python manage.py test` and `cargo test` / `cargo nextest run` output to failures and the summary |
+| hook | `hooks/format-on-edit.sh` | formats each file Claude edits with the project's configured formatter: `ruff format` (`[tool.ruff]` / `ruff.toml`), `rustfmt` (Cargo projects), `gofmt` (Go modules, except `testdata/` and `vendor/`) |
+| hook | `hooks/trim-output.sh` | shrinks what Claude sees from *successful* noisy commands: installs (`pip`, `uv`, `poetry`, `npm`, `pnpm`, `yarn`) and `docker build` keep their first/last lines plus warnings and summaries; `cargo build/check/clippy/doc` drop crate progress lines; git diffs/logs replace each lockfile's diff with one line |
 | hook | `hooks/review-agents-on-sonnet.sh` | runs `/simplify`'s review agents (reuse, simplification, efficiency, altitude) on Sonnet instead of the session's model; other agents, and calls that already pick a model, are untouched |
-| hook | `hooks/context-handoff.sh` | `Stop`: once a session's current context reaches 444,000 tokens, Claude asks whether to write a handoff note and `/clear`, or continue (once per session) |
-| hook | `hooks/load-handoff.sh` | `SessionStart` after `/clear`: loads that handoff note into the new session |
 | hook | `hooks/check-overview-index.sh` | `Stop`: in a project set up by `/eetc:claude-code-setup`, runs `.claude/skills/codebase-overview/check-index.sh`; when files are missing from the File Index or listed but gone, Claude fixes the index (once per session for the same report) |
 
 The trim hook runs after the command (`PostToolUse`), so commands run
@@ -80,28 +77,11 @@ The test hook auto-approves the commands it rewrites, so it fails closed. It
 only touches a *plain* test command, optionally prefixed with
 `source .venv/bin/activate &&` / `uv run` / `poetry run`, whose every argument
 is on its allowlist: known side-effect-free flags (e.g. `-q`, `-x`, `-k EXPR`,
-`--lf`, `-p <crate>`, `-pl <module>`, `-Dtest=...`) and test paths inside the
-project. Maven must run only `test` and/or `verify`: no other phase (`clean`,
-`package`, `install`, `deploy`...), no `plugin:goal`, no `-P` profile. Anything
-else (chained, substituted, redirected, an unknown flag such as
-`--basetemp` or `--config`, an absolute or `..` path) passes through unchanged
+`--lf`, `-p <crate>`) and test paths inside the project. Anything else
+(chained, substituted, redirected, an unknown flag such as `--basetemp` or
+`--config`, an absolute or `..` path) passes through unchanged
 to the normal permission flow. Your deny and ask rules still apply to the
 commands it approves.
-
-The handoff hooks keep a long session from running into the limits of a 1M
-context window. When the current context reaches 444,000 tokens (an absolute
-count, so it only ever fires on 1M-context models), Claude asks you to pick
-**Write handoff and clear** or **Continue**. On wrap-up it writes
-`.claude/handoff.md` (what is done, next steps, decisions, open questions, key
-files) and asks you to run `/clear`; the new session starts with that note,
-which is then renamed to `handoff.md.used` so it loads only once. It asks once
-per session; on **Continue**, or in a headless run, nothing is written. Set
-`EETC_HANDOFF_TOKENS` to change the threshold. Hooks don't receive context
-usage, so the project's `.claude/statusline.sh` writes it to
-`${TMPDIR:-/tmp}/claude-ctx-<session_id>`: without the current status line
-the hook never fires. Projects set up before plugin 0.11.0 need
-`/eetc:claude-code-setup` re-run to get it. The status line refreshes on its
-own schedule, so the question can come one turn late.
 
 The security-audit skill loads on its own for security questions, or run it
 yourself, e.g. `/eetc:security-audit review this branch against main`. A full
@@ -111,9 +91,9 @@ its dependency check calls OSV, outside the setup's sandbox network allowlist,
 so that call prompts too. Its scripts need Node.js 18+ and git.
 
 Project-specific knowledge (architecture, fixtures, clients to mock, tooling
-commands, permissions, statusline) stays in each project's CLAUDE.md,
+commands, permissions) stays in each project's CLAUDE.md,
 `codebase-overview` skill and `.claude/settings.json`. Plugins can't ship
-permissions or a statusline.
+permissions or a status line.
 
 ## Set up a new project
 
@@ -123,9 +103,9 @@ explores the codebase, proposes the files and waits for your OK, then writes
 them. It never reads secrets files and never commits.
 
 It first asks for the mode. **Committed** writes `CLAUDE.md`,
-`.claude/settings.json`, the status line and the overview for you to commit
-and share. **Local** writes `CLAUDE.local.md`, `.claude/settings.local.json`,
-the status line and the overview, and git-ignores them all: the only change
+`.claude/settings.json` and the overview for you to commit
+and share. **Local** writes `CLAUDE.local.md`, `.claude/settings.local.json`
+and the overview, and git-ignores them all: the only change
 to commit is `.gitignore`. Local mode leaves a team's committed config as it
 is; Claude Code loads your local files on top of it. To try it before the
 plugin is enabled in that repo, start the session with
@@ -140,11 +120,13 @@ still decide what runs without asking: read-only commands and `git add` /
 `rebase`, `clean`, `checkout`, `find`, `sed`, `awk` and anything else prompt.
 On Linux the sandbox needs `bubblewrap` and `socat`.
 
-It also installs `.claude/statusline.sh` (model, branch, context bar, cost or
-tokens, 5-hour usage with its reset time), which also feeds the handoff
-hook, and adds `.claude/handoff.md*` to `.gitignore`. It works on macOS and
-Linux and needs `jq`. Status lines are copied per project, so re-run
-`/eetc:claude-code-setup` in existing projects to pick up template changes.
+It also offers to install a status line (model, branch, context bar, cost or
+tokens, 5-hour usage with its reset time) as `~/.claude/statusline.sh`, set in
+`~/.claude/settings.json` so every project on the machine shows it. It asks
+first, works on macOS and Linux, and needs `jq`. Re-run
+`/eetc:claude-code-setup` to pick up template changes; in projects set up
+before, it removes the old per-project `.claude/statusline.sh`, which would
+hide the home one.
 
 ## Install
 

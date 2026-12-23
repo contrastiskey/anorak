@@ -9,34 +9,30 @@ cat >.claude/skills/codebase-overview/SKILL.md <<'EOF'
 ---
 name: codebase-overview
 description: >
-  Complete file index of ledger (every source file with what it holds and its
-  key classes), plus architecture, data flows and external dependencies. Use
-  before searching or reading files, to go straight to the file that matters.
+  Maps ledger: which file holds what, plus architecture and data flows.
+  Covers broker statement import, performance analytics and the metrics API.
+  Use when the file to open isn't already known: planning a feature, tracing
+  a bug, onboarding to a module, or finding where something lives.
 ---
 
-# Ledger — Codebase Overview
+# Ledger: Codebase Overview
 
 Ledger imports a portfolio's broker statements and serves its performance
 metrics over a small HTTP API.
 
-The File Index below lists every file in the repo except those matching
-`index-ignore`, and `check-index.sh` verifies that. Trust it: open the listed
-file directly, without a search to confirm. Search only for what the index
-doesn't name, such as a symbol's call sites.
+## Using this overview
 
-## Architecture
-
-```
-sources/ → LedgerService → storage → analytics/ → api
-```
+- Find the file in the File Index and open it directly, without a search to
+  confirm. Search only for what the index doesn't name, such as call sites.
+- If an entry disagrees with the code, the code is right: fix the entry.
 
 ## File Index
 
 ### `ledger/`
 
-- `ledger/api.py` — HTTP routes; `create_app` wires `LedgerService`
-- `ledger/service.py` — `LedgerService`: imports statements, answers metric queries
-- `ledger/storage.py` — `Store`: SQLite tables for entries and daily values
+- `ledger/api.py` — HTTP routes; `create_app`
+- `ledger/service.py` — imports statements, answers metric queries; `LedgerService`
+- `ledger/storage.py` — SQLite tables for entries and daily values; `Store`
 
 ### `ledger/analytics/`
 
@@ -51,9 +47,15 @@ sources/ → LedgerService → storage → analytics/ → api
 
 ### Tests and project files
 
-- `tests/` — one test module per `ledger/` module
+- `tests/` — one test module per `ledger/analytics/` module
 - `pyproject.toml` — package metadata and dependencies
 - `README.md` — what the project does
+
+## Architecture
+
+```
+sources/ → LedgerService → storage → analytics/ → api
+```
 EOF
 
 cat >README.md <<'EOF'

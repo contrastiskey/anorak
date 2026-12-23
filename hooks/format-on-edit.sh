@@ -46,14 +46,6 @@ case "$f" in
     # ponytail: rustfmt also formats out-of-line child modules (`mod foo;`), a no-op on rustfmt-clean crates
     "$bin" -q --edition "${ed:-2021}" "$f"
     ;;
-  *.java)
-    # Spotless per edit starts Maven (too slow), so call google-java-format directly
-    root=$(config_dir 'google-?java-?format|googleJavaFormat' pom.xml build.gradle build.gradle.kts) \
-      && bin=$(command -v google-java-format) || exit 0
-    args=(--replace)
-    cat "$root"/{pom.xml,build.gradle,build.gradle.kts} 2>/dev/null | grep -qi aosp && args+=(--aosp)
-    "$bin" "${args[@]}" "$f"
-    ;;
   */testdata/*.go | */vendor/*.go) ;; # the go tool skips these; fixtures may be unformatted on purpose
   *.go)
     config_dir . go.mod && bin=$(command -v gofmt) || exit 0

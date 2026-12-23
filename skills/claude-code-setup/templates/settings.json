@@ -71,10 +71,6 @@
         "index.crates.io",
         "static.crates.io",
         "static.rust-lang.org",
-        "repo.maven.apache.org",
-        "repo1.maven.org",
-        "plugins.gradle.org",
-        "services.gradle.org",
         "registry.npmjs.org",
         "proxy.golang.org",
         "sum.golang.org",
@@ -105,9 +101,5 @@
   },
   "enabledPlugins": {
     "eetc@eetc-claude-code": true
-  },
-  "statusLine": {
-    "type": "command",
-    "command": "bash .claude/statusline.sh"
   }
 }

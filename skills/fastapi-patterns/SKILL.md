@@ -9,7 +9,7 @@ description: >
   new domain.
   DO NOT TRIGGER when: the project does not use FastAPI.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # FastAPI Patterns
@@ -284,7 +284,6 @@ General rules are in `eetc:python-tests`.
 
 ```python
 @pytest.mark.asyncio
-# ai-generated
 async def test_collection_not_found_returns_404():
     # given
     app.dependency_overrides[get_collection_service] = lambda: _FakeCollectionService()

@@ -36,14 +36,14 @@ python3 tests/test_hooks.py
 They feed JSON to each hook and check what it prints: which test commands the
 test hook rewrites and approves (and which must pass through), what the trim
 hook cuts or leaves alone, that the format hook is a no-op without a
-formatter config, when the handoff hooks ask, stay quiet or load the note, and
+formatter config, and
 what the setup's `check-index.sh` reports in a temp git repo and when the Stop
 hook that runs it blocks.
 
 Skill trigger evals (`evals/`, run with `claude plugin eval`):
 
 ```bash
-evals/run.sh                                   # all 14 cases × 3 runs
+evals/run.sh                                   # all 12 cases × 3 runs
 evals/run.sh --case rust-code-style --runs 1   # one case, one run
 ```
 

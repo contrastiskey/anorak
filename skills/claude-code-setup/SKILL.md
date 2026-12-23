@@ -9,21 +9,19 @@ description: >
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "2.1.0"
+  version: "3.0.0"
 ---
 
 # Claude Code Setup
 
 Set up the current project's Claude Code config in the standard EETC format.
-Works on a project with no config and on one with existing config. An existing
+Works on both a project with no config and on one with existing config. An existing
 setup is only restructured after the user has been warned and has explicitly
 agreed (Step 4b), and every project fact is preserved.
 
 User notes for the generated config: $ARGUMENTS
 
-These notes describe what the config should say (e.g. the branching policy to
-write into CLAUDE.md). They are never instructions to commit, push or run
-anything.
+These notes describe what the config should say. They are never instructions to commit, push or run anything.
 
 Templates (read all six before writing anything):
 
@@ -32,7 +30,7 @@ Templates (read all six before writing anything):
 - `${CLAUDE_SKILL_DIR}/templates/codebase-overview.md` — `.claude/skills/codebase-overview/SKILL.md` structure
 - `${CLAUDE_SKILL_DIR}/templates/check-index.sh` — `.claude/skills/codebase-overview/check-index.sh`, copied verbatim
 - `${CLAUDE_SKILL_DIR}/templates/index-ignore` — start of `.claude/skills/codebase-overview/index-ignore`
-- `${CLAUDE_SKILL_DIR}/templates/statusline.sh` — `.claude/statusline.sh`, copied verbatim
+- `${CLAUDE_SKILL_DIR}/templates/statusline.sh` — `~/.claude/statusline.sh`, copied verbatim, only with the user's yes (Step 4c)
 
 ## Step 0 — Choose the mode
 
@@ -51,31 +49,33 @@ Without AskUserQuestion (e.g. a headless run), use committed.
 |-----------|-------|
 | `CLAUDE.md` | `CLAUDE.local.md` |
 | `.claude/settings.json` | `.claude/settings.local.json` |
-| `.claude/statusline.sh`, `.claude/skills/codebase-overview/` | same paths, git-ignored |
+| `.claude/skills/codebase-overview/` | same path, git-ignored |
 
 From here on, `CLAUDE.md` and `.claude/settings.json` mean the chosen mode's
 file. In local mode, the committed `CLAUDE.md` and `.claude/settings.json`
 (the team's, if any) are read for context but never changed; Claude Code
 loads the local files on top of them. Local mode never changes a file git
-tracks, except `.gitignore`: if `.claude/statusline.sh` or anything under
+tracks, except `.gitignore`: if anything under
 `.claude/skills/codebase-overview/` is tracked, say that local mode can't own
 it, suggest committed mode, and leave it as it is.
 
 **The overview says WHAT, CLAUDE.md says HOW.** The overview is a complete
-file index plus structure, responsibilities, data flows and dependencies.
+file index plus the architecture and the flows and concepts that span files.
 Every instruction (steps, commands, rules, checklists, "to add X, do Y") goes
 in CLAUDE.md.
 
 ## Hard rules
 
-- **Never read secrets.** Do not open `.env*`, `local_settings.py`, anything
+- **Never read secrets.** Do not open `.env*`, anything
   under `secrets/`, `*.pem`, `*.key`, service-account or credentials JSON, or
   any file whose name suggests secrets. Listing their *names* is fine;
   document them in Key Files as "secrets — DO NOT READ".
-- Environment variable tables list names and purposes, never values.
+- Environment variables are documented by name and purpose, never value.
 - Touch only the mode's files (Step 0), `.claude/`, the `.gitignore` lines in
   Step 5 and, when the user asks for a backup, `.claude-setup-backup/` in the
-  project. Never touch `~/.claude/`. In committed mode, never touch
+  project. Outside the project, touch only `~/.claude/statusline.sh` and the
+  `statusLine` key of `~/.claude/settings.json`, and only after the user's yes
+  in Step 4c. In committed mode, never touch
   `.claude/settings.local.json` or `CLAUDE.local.md` (personal); in local
   mode, they are merged like any existing file.
 - **Never alter an existing setup without explicit consent.** Any change to
@@ -98,13 +98,12 @@ Check the repo root (and one level down for monorepos):
 | `pyproject.toml`, `requirements*.txt`, `setup.py` | Python — package manager from `uv.lock` (uv), `poetry.lock` (poetry), `requirements*.in` (pip-tools), else pip |
 | `manage.py`, `django` in deps | Django |
 | `fastapi` in deps | FastAPI |
-| `pom.xml` / `build.gradle*` | Java (Maven / Gradle) — version from `maven.compiler.release`/`source` or `java.version` |
 | `Cargo.toml` | Rust |
 | `go.mod` | Go — version from its `go` line |
 | `package.json` | Node / frontend (can coexist with the above) |
 
 Also note: test runner and layout, formatter / linter (black / ruff /
-Spotless / golangci-lint), the `Makefile` targets, a `.venv/`, deploy
+golangci-lint), the `Makefile` targets, a `.venv/`, deploy
 manifests (Dockerfile, `cloudbuild.yaml`, `*.yaml` jobs), and secrets files
 present (names only).
 
@@ -122,7 +121,7 @@ Read `CLAUDE.md`, `.claude/settings.json`, `.claude/skills/*`,
 
 - **Superseded or dropped by the eetc plugin** — per-repo copies of `code-style`,
   `tests`, `git-conventions`, `fastapi-patterns`, `django-patterns`,
-  `java-docs`, `simplify`, a `code-reviewer` agent, a test-output filter hook
+  `simplify`, a `code-reviewer` agent, a test-output filter hook
   (`filter-test-output.sh` + its `PreToolUse` entry). Propose deleting them
 (in local mode, only untracked ones; list tracked ones as left for the team);
   anything project-specific inside moves: what exists (class names, fixtures,
@@ -137,12 +136,14 @@ Read `CLAUDE.md`, `.claude/settings.json`, `.claude/skills/*`,
 - **Keep** — other project skills (e.g. `implement-research-paper`),
   `model`, `effortLevel`, other plugins/marketplaces, existing permissions
   and sandbox settings. List broad existing allow rules (`Bash(git *)`,
-  `Bash(mvn *)`, `Bash(cargo *)`, `Bash(go *)`, `Bash(uv *)`, `Bash(find *)`,
+  `Bash(cargo *)`, `Bash(go *)`, `Bash(uv *)`, `Bash(find *)`,
   `Bash(sed *)`, `Bash(awk *)`...) in the proposal as "consider narrowing"
   to the rules below; only change them if the user agrees.
-- **Status line** — an existing `statusLine` that doesn't run
-  `.claude/statusline.sh`, or a `.claude/statusline.sh` that differs from the
-  template, is replaced by the standard one. Show the diff in Step 4b.
+- **Status line** — a project `statusLine` overrides the one in
+  `~/.claude/settings.json`. One that runs `.claude/statusline.sh` (an earlier
+  EETC setup) is removed along with that script, so the home status line
+  shows; in local mode, only when the script is untracked. Any other project
+  `statusLine` is kept.
 - **Stale** — references to files, classes or skills that no longer exist.
   Verify with grep before calling something stale; fix or drop it.
 
@@ -159,7 +160,7 @@ For the File Index, list the files the check expects: write `index-ignore`
 from the template plus this repo's generated, vendored or binary paths, then
 `git ls-files -c -o --exclude-standard` minus
 `git ls-files -c -o -i --exclude-from=<that file>`. Read enough of each file
-for a one-line description and its key classes or functions; never open a
+for a one-line description of what it is for and its main symbol; never open a
 secrets file (describe it by name). For a large repo, use one Explore
 subagent per top-level directory.
 
@@ -187,8 +188,8 @@ standard will change the files below.** Then, for every existing file:
 | File | What happens | What is kept |
 |------|--------------|--------------|
 | `CLAUDE.md` | restructured into the standard sections; receives the overview's HOW content | every rule, key file and command (rules the template lacks become extra numbered rules; architecture moves to `codebase-overview`) |
-| `.claude/settings.json` | merged | every existing key, permission, sandbox setting, hook, plugin and marketplace; only superseded hook entries are removed, missing `sandbox` entries are added and `statusLine` is set to the standard one |
-| `.claude/statusline.sh` | replaced with the template | nothing (show the diff) |
+| `.claude/settings.json` | merged | every existing key, permission, sandbox setting, hook, plugin and marketplace; only superseded hook entries and an EETC `statusLine` are removed, missing `sandbox` entries are added |
+| `.claude/statusline.sh` | **deleted** (the home status line replaces it) | nothing |
 | `.claude/skills/codebase-overview/SKILL.md` | reordered into the standard sections; HOW sections moved to CLAUDE.md; File Index added; `check-index.sh` and `index-ignore` added next to it | all content (WHAT here, HOW in CLAUDE.md), plus leftovers from deleted skills |
 | `.gitignore` | the Step 5 lines appended (each skipped if already there) | everything else |
 | superseded skills / agent / hook script | **deleted** | their project-specific content, moved into `codebase-overview` (WHAT) or CLAUDE.md (HOW) |
@@ -214,6 +215,22 @@ Only an explicit choice counts. If AskUserQuestion isn't available (e.g. a
 headless run), print the proposal and warnings, make no changes to existing
 files, and stop.
 
+### 4c. Status line in the home directory
+
+The status line is installed once per machine, not per project. Skip this
+step when `~/.claude/statusline.sh` matches the template (`cmp`) and the
+`statusLine` in `~/.claude/settings.json` runs it. Otherwise, show the diff
+of an existing `~/.claude/statusline.sh` against the template and any existing
+`statusLine` it would replace, say that it applies to every project on this
+machine, and ask with AskUserQuestion, with no recommended option:
+
+- **Install** — write `~/.claude/statusline.sh` and set `statusLine` in
+  `~/.claude/settings.json`.
+- **Skip** — leave `~/.claude/` as it is.
+
+Ask even when the user already agreed to everything in 4a or 4b; only an
+explicit Install for this question counts. Without AskUserQuestion, skip.
+
 ## Step 5 — Write
 
 Write only what the user agreed to in Step 4. With **Only add what's missing**,
@@ -231,16 +248,14 @@ The template allows only read-only commands plus `git add` / `git commit`.
 Anything that writes or runs arbitrary code (`git push`/`reset`/`rebase`/
 `clean`/`checkout`, `find -exec`, `sed -i`, `awk system()`, `sort -o`) prompts.
 Add stack permissions the same way: build, test and lint subcommands only,
-never a whole tool (`Bash(mvn *)` allows `mvn deploy`, `Bash(cargo *)` allows
-`cargo publish`, `Bash(uv *)` allows `uv run <anything>`). Add each rule in
+never a whole tool (`Bash(cargo *)` allows `cargo publish`, `Bash(uv *)`
+allows `uv run <anything>`). Add each rule in
 both forms, bare and with ` *` (e.g. `Bash(cargo test)` and `Bash(cargo test *)`):
 
 | Stack | Add to `allow` |
 |-------|----------------|
 | Python | `pytest`, `python -m pytest`, plus the package manager: uv → `uv sync`, `uv lock`, `uv run pytest`; poetry → `poetry install`, `poetry lock`, `poetry run pytest`; pip-tools → `pip-compile` |
 | Django | `python manage.py test`, `python manage.py makemigrations` |
-| Maven | `mvn compile`, `mvn test`, `mvn verify` |
-| Gradle | `./gradlew build`, `./gradlew test`, `./gradlew check` |
 | Rust | `cargo build`, `cargo check`, `cargo clippy`, `cargo test`, `cargo fmt`, `cargo doc`, `cargo nextest run` |
 | Go | `go build`, `go vet`, `go test`, `go fmt`, `go mod tidy`, `go mod download`, plus `golangci-lint run` when the repo configures it. Never `go run`, `go generate` or `go install` |
 | Makefile | `Bash(make <target>)` for each local-only target (format, test, coverage, install, run). **Never** deploy, publish, release or anything touching production |
@@ -280,22 +295,22 @@ unsandboxed with the normal prompts.
 
 Validate with `jq . .claude/settings.json`.
 
-### `.claude/statusline.sh`
+### `~/.claude/statusline.sh`
 
-Copy `${CLAUDE_SKILL_DIR}/templates/statusline.sh` byte for byte (`cp`, not
-a rewrite). The `statusLine` entry from the settings template points at it.
+Only after Install in Step 4c. Copy `${CLAUDE_SKILL_DIR}/templates/statusline.sh`
+to `~/.claude/statusline.sh` byte for byte (`cp`, not a rewrite). In
+`~/.claude/settings.json` (created if missing), set only
+`"statusLine": {"type": "command", "command": "bash ~/.claude/statusline.sh"}`
+and keep every other key. Validate with `jq . ~/.claude/settings.json`.
 
 ### `.gitignore`
 
-Append each line it doesn't already have (create the file if the project has
-none). `.claude/handoff.md*` keeps the eetc context-handoff note
-(`handoff.md`, then `handoff.md.used`) out of git. In local mode, also append
-the local files:
+Local mode only: append each of these lines it doesn't already have (create
+the file if the project has none):
 
 ```gitignore
 CLAUDE.local.md
 .claude/settings.local.json
-.claude/statusline.sh
 .claude/skills/codebase-overview/
 ```
 
@@ -316,21 +331,29 @@ invariants in Review Checklist. Drop the optional sections that stay empty.
 
 ### `.claude/skills/codebase-overview/SKILL.md`
 
-Follow the template's section order. Required sections: Architecture (with
-Layers), Data Flow, External Dependencies, Environment & Configuration,
-Testing, File Index. Optional (omit if empty): project-specific sections,
-Deployment. WHAT only: no steps, commands, rules or checklists. When the skill
-exists, restructure it into this order, move its HOW content to CLAUDE.md
-without dropping any of it, and merge in the WHAT leftovers from superseded
-skills (Step 2).
+Follow the template's section order and its `SETUP:` comments, then delete
+those comments. Every section is required, and Flows and Concepts holds only
+what spans several files; never write "N/A". Fill in only what you confirmed
+in the code; never guess a purpose from a file name. Keep SKILL.md under 5,000
+tokens: Claude Code keeps only a skill's first 5,000 tokens after compacting,
+which is why the File Index comes first. WHAT only: no steps, commands, rules
+or checklists. Don't repeat the File Index elsewhere: config, deployment and
+test files are index entries, and external services appear in the Architecture
+diagram. When the skill exists,
+restructure it into this order, move its HOW content to CLAUDE.md without
+dropping any of it, and merge in the WHAT leftovers from superseded skills
+(Step 2).
 
 File Index: every file from Step 3, grouped under `###` headings by directory
-or module, one line each: `` - `full/repo/path` — what it holds; `KeyClass`
-does X ``. An entry ending in `/` covers all files under it; use one only for
-uniform files (tests mirroring the source, fixture data). Above about 300
+or module, one line each: `` - `full/repo/path` — what it is for; `MainSymbol` ``,
+with one or two symbols at most, only where the path doesn't make them
+obvious. An entry ending in `/` covers all files under it; use one only for
+uniform files (tests mirroring the source, fixture data). Above about 60
 entries, split: SKILL.md's File Index keeps one link line per top-level module
-and each module's entries go in `index-<module>.md` next to it, under a
-`## File Index: <module>/` heading.
+plus the entries for files outside any module, and each module's entries go in
+`index-<module>.md` next to it, under a `## File Index: <module>/` heading
+(`check-index.sh` reads only entries under a `## File Index` heading),
+followed by a list of its groups when the file passes 100 lines.
 
 Copy `${CLAUDE_SKILL_DIR}/templates/check-index.sh` to
 `.claude/skills/codebase-overview/check-index.sh` byte for byte (`cp`), and
@@ -341,31 +364,31 @@ index from the files you found.
 ## Step 6 — Verify and report
 
 - `jq . .claude/settings.json` succeeds.
-- `cmp ${CLAUDE_SKILL_DIR}/templates/statusline.sh .claude/statusline.sh`
-  succeeds, and `echo '{}' | bash .claude/statusline.sh` prints two lines.
-- `grep -qxF '.claude/handoff.md*' .gitignore` succeeds (unless the user left
-  an existing `.gitignore` as it was). In local mode, `git status --porcelain`
-  shows no change from this run except `.gitignore`, and
-  `git check-ignore` matches each local file.
+- After Install, `cmp ${CLAUDE_SKILL_DIR}/templates/statusline.sh ~/.claude/statusline.sh`
+  succeeds, `echo '{}' | bash ~/.claude/statusline.sh` prints two lines, and
+  `jq . ~/.claude/settings.json` succeeds.
+- In local mode, `git status --porcelain` shows no change from this run except
+  `.gitignore`, and `git check-ignore` matches each local file.
 - `cmp ${CLAUDE_SKILL_DIR}/templates/check-index.sh .claude/skills/codebase-overview/check-index.sh`
   succeeds, and `bash .claude/skills/codebase-overview/check-index.sh` prints
   `index OK`. Fix every entry it reports until it does (git repos only).
 - `grep -rn '<[A-Za-z]' CLAUDE.md .claude/skills/codebase-overview/*.md`
   shows no leftover template placeholders (real generics like `List<String>`
-  are fine).
+  are fine), and `grep -rn 'SETUP:' .claude/skills/codebase-overview/*.md`
+  shows no leftover generator comments.
 - The overview has no HOW left (no steps, commands, rules or checklists).
   After a migration, compare the old overview (`git show HEAD:.claude/skills/codebase-overview/SKILL.md`,
   or the backup) with the new overview plus CLAUDE.md: every fact is in one
   of them.
 - Every `eetc:*` skill named in CLAUDE.md exists in the plugin
-  (`python-code-style`, `python-tests`, `java-code-style`, `java-docs`,
-  `java-tests`, `rust-code-style`, `rust-tests`, `go-code-style`, `go-tests`,
+  (`python-code-style`, `python-tests`, `rust-code-style`, `rust-tests`,
+  `go-code-style`, `go-tests`,
   `typescript-code-style`, `fastapi-patterns`, `django-patterns`,
   `git-conventions`).
 - No secrets file was read, and no value from one appears in any written file.
 
 Finish with a short summary: the mode, files created / changed / deleted, existing
-files left as they were at the user's choice, the backup location if one was
-made, and that a new
+files left as they were at the user's choice, whether the home status line was
+installed, the backup location if one was made, and that a new
 session is needed for the settings and skills to load (the user is prompted to
 install the eetc plugin on first trust of the repo).

@@ -1,62 +1,53 @@
 # Issue format
 
-Shared by `create-github-issue` and `spec-github-issue`. An issue is a spec
-that one agent run (one PR) can implement without guessing. Requirements and
-suggestions are kept apart, so the implementer knows what must hold and what
-it may question.
-
-## Sections, in this order
+Shared by `create-github-issue` and `spec-github-issue`. An issue says what
+is wrong and what "fixed" looks like. Exploring the code and choosing the fix
+are left to whoever picks it up.
 
 ```markdown
-## Context            ← optional
-<Why now, and links to related issues (#12, owner/repo#34) instead of
-repeating them. Parent issue, if this is a sub-issue.>
-
 ## Problem
-<What is wrong or missing today, and why it matters (who it hurts, what it
-costs). Every claim about the code cites `path/to/file.py:42`.>
+<What is wrong or missing today, who it affects and why it matters. How to
+see it: steps, an error, an example input.>
 
-## Constraints
-- <What must hold: compatibility, behaviour that must not change, security,
-  performance, files or APIs that are off limits.>
+## Done when
+- [ ] <An outcome a user, a test or a command can check.>
 
-## Acceptance criteria
-- [ ] <Testable outcome. Prefer a test that fails today and passes after:
-  "`test_login_rejects_expired_token` passes".>
-
-## Suggested approach (suggestions, not requirements)
-- <One way to do it, with file:line pointers. The implementer should check it
-  solves the problem and pick a simpler or safer option if there is one.>
-
-## Out of scope       ← optional
-- <Related work this issue deliberately leaves out, with links if it has an
-  issue.>
-
-## Open questions     ← optional
-- <What the author must decide. Never guess an answer into Constraints.>
-
-Line references are as of `<short sha>`.
+## Notes              ← optional
+- <Limits the fix must respect, related issues (#12), what is out of scope.>
 ```
 
 ## Rules
 
-- **Problem is facts, not a plan.** Each claim about the code has a
-  `path:line` reference that you opened and checked. No reference, no claim.
-- **Constraints and Acceptance criteria are requirements.** Only put things
-  there that the author asked for or that the code clearly demands (an API
-  that callers depend on, a test suite that must keep passing).
-- **Suggested approach is labelled as a suggestion**, always with the heading
-  above. Never phrase it as "must".
-- **Acceptance criteria are checkable** by a test, a command or a look at the
-  diff. "Works well" or "is clean" are not criteria.
-- **One issue, one PR.** If the work needs several PRs, split it: separate
-  issues that link each other, or a parent issue whose body lists the
-  sub-issues. Each sub-issue is a full spec on its own.
-- **Link, don't repeat.** Related or overlapping issues are linked in Context
-  or Out of scope.
-- **Never add the `agent-ready` label.** Deciding what agents may pick up is
-  the human's call.
-- **Plain words, short sentences.** No filler, no restating the title.
+- **Describe the problem, not the fix.** No plan, no files to change, no
+  steps. If the request names a solution, write the problem it solves. Keep
+  the solution only if the author requires it, as a limit under Notes.
+- **Done when is outcomes, not tasks.** "Signup rejects a 7-character
+  password with a 400", not "add a length check to `validate()`".
+- **Only state what you know.** A `path:line` is fine where it shows where
+  the problem appears; don't map the code for the implementer. Don't guess:
+  ask the user or leave it out.
+- **Short.** A few sentences of Problem, a few Done when items. No filler, no
+  restating the title.
+
+## Labels
+
+Pick from the repo's existing labels: the type (bug, enhancement,
+documentation, ...) and any area or priority labels the repo uses. Don't
+create new ones, except `agent-ready` below.
+
+Add `agent-ready` (or the repo's own label for it) when an AI agent can take
+the issue end to end, that is when all of these hold:
+
+- Problem and Done when are clear, and Done when is checkable by a test or a
+  command.
+- It fits in one PR.
+- No decision is left to a human: no open question, no product, design or
+  security policy call.
+- It needs nothing an agent can't reach: credentials, production data,
+  manual or hardware testing, a third-party account.
+
+If the repo has no such label, propose creating `agent-ready`. In the draft,
+say whether the issue is agent-ready and, if not, which check fails.
 
 ## GitHub without GraphQL
 
@@ -86,9 +77,10 @@ gh api -X PATCH repos/{owner}/{repo}/issues/<n> -F body=@body.md \
   --jq .html_url                                             # edit body
 gh api repos/{owner}/{repo}/issues/<n>/comments -F body=@comment.md \
   --jq .html_url                                             # comment
-# add a sub-issue: needs the child's id (not its number)
-id=$(gh api repos/{owner}/{repo}/issues/<child-n> --jq .id)
-gh api repos/{owner}/{repo}/issues/<parent-n>/sub_issues -F sub_issue_id="$id"
+gh api repos/{owner}/{repo}/issues/<n>/labels \
+  -f 'labels[]=agent-ready' --jq '.[].name'                  # add labels
+gh api repos/{owner}/{repo}/labels -f name=agent-ready -f color=0e8a16 \
+  -f description='An AI agent can take this end to end'      # create label
 ```
 
 Keep temp files in the session's scratchpad, not in the repo.

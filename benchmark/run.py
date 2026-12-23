@@ -45,13 +45,12 @@ PLUGIN_CACHE = Path.home() / ".claude" / "plugins" / "cache"
 DEPENDENCIES = ("ponytail/ponytail", "typesafe-ai/typesafe")
 SETUP_PROMPT = "/eetc:claude-code-setup"
 # Left out of the plugin arm after setup: both arms get the same permissions and
-# sandbox from the runner, and the status line only feeds the handoff hook, which
-# needs a person to answer it.
-SETUP_DROPPED = (".claude/settings.json", ".claude/settings.local.json", ".claude/statusline.sh")
+# sandbox from the runner. The runner also skips the status line: it is display only.
+SETUP_DROPPED = (".claude/settings.json", ".claude/settings.local.json")
 # The setup skill proposes, then asks; this is the same answer in every run.
 APPROVE = (
     "Yes, write the files. For every open question, take your recommended or default "
-    "choice. Branching: only commit or branch when I ask."
+    "choice. Skip the status line in ~/.claude. Branching: only commit or branch when I ask."
 )
 NUDGE = (
     "Continue and finish the current request completely. Nobody can answer "

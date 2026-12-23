@@ -8,7 +8,7 @@ description: >
   permissions, or the service layer, or integrating a new data source.
   DO NOT TRIGGER when: the project does not use Django.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Django Patterns
@@ -167,7 +167,6 @@ General rules are in `eetc:python-tests`.
 - Run with `python manage.py test`.
 
 ```python
-# ai-generated
 def test_update_price_data_returns_success_status(self):
     # given
     symbols = ["AAPL", "GOOGL"]
