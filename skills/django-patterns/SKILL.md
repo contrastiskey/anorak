@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: the project does not use Django, or only reading Django
   code without changing or reviewing it.
 metadata:
-  version: "2.4.0"
+  version: "2.5.0"
 ---
 
 # Django Patterns
@@ -57,6 +57,42 @@ command, a task handler and a test. Everything that isn't in the service has
 to be reached through an HTTP request, so logic in a view is logic you can
 only exercise one way — and logic in `save()` or a signal fires on paths
 nobody was thinking about, including fixtures and migrations.
+
+## Lines of defense against bad input
+
+Validation is layered, and **no layer assumes an earlier one ran.** The
+service is called directly by a command, the database is written by a
+migration, a shell session and the admin. Each layer checks what the layers
+above it cannot know:
+
+| Line | Layer | Checks | Can't know |
+|---|---|---|---|
+| 1 | Permission | Who is asking, and whether they may do this kind of thing at all | Anything about the payload |
+| 2 | Serializer | Shape: fields present, types, ranges, enum membership, cross-field rules | Anything needing the database or the domain's current state |
+| 3 | Service | The domain: state transitions, ownership of *this* object, invariants spanning other rows, idempotency | Whether a concurrent request is doing the same thing right now |
+| 4 | Model and database | Invariants that must hold whatever wrote the row: `NOT NULL`, `UniqueConstraint`, `CheckConstraint`, foreign keys | The request, the user, the intent |
+
+- **Reject as early as the information allows.** Permission first because it is
+  the cheapest and needs no payload: an unauthorized request should cost no
+  parsing and no query. A field that could have been caught by a serializer
+  should not reach a service, and nothing unvalidated from `request.data`
+  should either.
+- **Each layer checks what the ones above it can't** — it doesn't repeat them.
+  Re-validating a serializer's types inside the service is noise; checking
+  whether the order is still cancellable is the service's job alone, because
+  only it knows the state.
+- **Where a check is duplicated on purpose, the lower layer is the authority.**
+  A service checks uniqueness so the caller gets a clear error; the unique
+  constraint is what makes it true. An upper-layer check is never atomic — two
+  requests both pass it — so expect `IntegrityError`, catch it, and translate
+  it into the domain exception the service would have raised
+  (see **Errors**).
+- **A task payload is input too.** A handler fed by a queue validates what it
+  received exactly as a view does: the queue is not a trusted caller, and a
+  retried message may be stale.
+- The model layer is the only line that also covers migrations, admin edits,
+  shell sessions and bugs in the three layers above it. That is why invariants
+  belong in the database (see **Models**) and not only in a service method.
 
 ## Service Layer
 
@@ -259,6 +295,12 @@ all become the client's own exceptions, with the original attached:
   identifiers and continue deliberately, one row at a time.
 - Wrap a group of writes in `atomic()` so a raised exception leaves no
   half-applied state (see **Transactions**).
+- **Translate `IntegrityError` into the domain's own exception.** A constraint
+  firing is the fourth line of defense doing its job (see **Lines of defense
+  against bad input**), and the caller needs `DuplicateOrder`, not a database
+  error naming a constraint. Catch it inside its own `atomic()` block — once a
+  transaction has hit an `IntegrityError` it is broken, and nothing further
+  can run in it.
 - Log where you have the context and raise onward; don't log the same failure
   at every level on the way up.
 
@@ -292,7 +334,8 @@ The API layer is where domain failures become HTTP. DRF's
   literals compared in code.
 - Avoid `null=True` on text fields: the empty string is the blank value.
   `blank=True` is about form validation, `null=True` about the column.
-- Put invariants in the database, not only in Python:
+- Put invariants in the database, not only in Python — it is the one line of
+  defense a migration, a shell session or the admin can't walk past:
 
 ```python
 class Order(models.Model):
@@ -321,6 +364,11 @@ class Order(models.Model):
 - A default the database applies itself is `db_default=`; a column the
   database computes is `GeneratedField`. A multi-column key is
   `pk = models.CompositePrimaryKey("a", "b")`.
+- `save()` does **not** call `full_clean()`, so field validators and
+  constraints declared on the model don't run on a plain `.save()` or
+  `.create()`. Shape validation is the serializer's job (line 2); the database
+  constraint is what actually holds (line 4). Don't treat a validator as
+  either.
 
 ## Queries
 
