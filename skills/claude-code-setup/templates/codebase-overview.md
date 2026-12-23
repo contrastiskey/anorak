@@ -20,11 +20,8 @@ and where it runs.>
 
 - Find the file in the File Index and open it directly, without a search to
   confirm. Search only for what the index doesn't name, such as call sites.
+<!-- SETUP: keep the next line only in the split form. -->
 - Read a module's `index-<module>.md` only to locate a file.
-- For how something works across files — a flow, or a concept like
-  authentication or error handling — read `flows.md` straight away, in the same
-  step as the first source files you open. Don't search first and come back for
-  it, and don't re-read it or an index afterwards.
 - If an entry disagrees with the code, the code is right: fix the entry.
 
 ## File Index
@@ -49,9 +46,14 @@ Read only the index for the module you need. If you don't know the module, grep
 
 ## Flows and Concepts
 
-<!-- SETUP: one line, no sections here: the flows and concepts live in
-     flows.md, which Claude reads only when it needs them. -->
+<!-- SETUP: one ### per main flow (ingestion, a scheduled job) as numbered
+     steps naming the file or class, and one per concept that no single file
+     explains (authentication, errors, an env var that changes behaviour) as a
+     short paragraph. Keep it tight: a flow is its steps and the files they
+     touch, a concept is the rule and where it's enforced. Detail that only the
+     code can keep correct stays in the code. -->
 
-[flows.md](flows.md) — <the flows and cross-file concepts it covers, e.g.
-ingestion, retrieval, authentication, deployment>. Read it for how something
-works across files, not just where it lives.
+### <Flow name>
+
+1. `<file or class>`: <what happens>
+2. `<file or class>`: <what happens>
