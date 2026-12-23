@@ -12,7 +12,8 @@ description: >
   Maps ledger: which file holds what, plus architecture and data flows.
   Covers broker statement import, performance analytics and the metrics API.
   Use when the file to open isn't already known: planning a feature, tracing
-  a bug, onboarding to a module, or finding where something lives.
+  a bug, onboarding to a module, or finding where something lives. Read it
+  instead of a first Glob or Grep.
 ---
 
 # Ledger: Codebase Overview
@@ -56,6 +57,27 @@ metrics over a small HTTP API.
 ```
 sources/ → LedgerService → storage → analytics/ → api
 ```
+
+## Flows and Concepts
+
+### Statement import
+
+1. `ledger/sources/kraken.py` or `ledger/sources/ibkr.py`: parses the broker's
+   export into rows
+2. `ledger/service.py`: `LedgerService` normalizes them
+3. `ledger/storage.py`: `Store` writes entries and the daily value series
+
+### Metric request
+
+1. `ledger/api.py`: `/metrics` calls `LedgerService.metrics`
+2. `ledger/storage.py`: `Store.daily_values` reads the series
+3. `ledger/analytics/`: `returns.daily` feeds `risk.ratios` and
+   `drawdown.maximum`
+
+### The daily value series is the only input
+
+Every metric is computed from `Store.daily_values`, so a source that doesn't
+write it contributes nothing to the API.
 EOF
 
 cat >README.md <<'EOF'
