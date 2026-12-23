@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: the project does not use Django, or only reading Django
   code without changing or reviewing it.
 metadata:
-  version: "2.3.0"
+  version: "2.4.0"
 ---
 
 # Django Patterns
@@ -108,9 +108,7 @@ The point of the class is that a caller can use it without reading it.
 - **If the caller has to call three methods in a fixed order, that order is
   one method.** A sequence the caller must get right is the service's job, not
   the caller's.
-- Raise domain exceptions (`InsufficientStock`), not `HTTPError` or
-  `IntegrityError` from two layers down. The view maps them to status codes;
-  the queue handler maps them to retry or give up.
+- Raise domain exceptions, never HTTP ones (see **Errors**).
 
 ### When one service grows too many purposes
 
@@ -134,7 +132,12 @@ orders/
 - Split while the callers are still views and commands. It costs an afternoon
   then and a week once tasks, handlers and other services have joined them.
 
-### Clients that need auth or setup
+### Clients
+
+**A client is a class too**, one per external API — not a module of functions
+taking a token argument, and not `requests.post()` called from a service. The
+class is what gives the credentials, the session, the timeouts, the retries
+and the error translation one home.
 
 Authentication, session construction, credential loading and configuration
 belong in `__init__`. The caller writes `PaymentClient()` and nothing else —
@@ -163,6 +166,123 @@ class PaymentClient:
   nothing.
 - One module per external API, so there is one place to mock and one place to
   change when the vendor does.
+- The client owns the transport: timeouts on every request, a retry policy for
+  the calls worth retrying, and the vendor's failures translated before they
+  leave (see **Errors**). A `requests.HTTPError` escaping a client is a bug.
+
+## Errors
+
+**Nothing below the view layer raises an HTTP exception or knows a status
+code.** A service runs under a view today, a `manage.py` command tonight, a
+task handler after the next deploy and a script someone writes in a hurry, and
+only one of those four can do anything with a 400. So:
+
+- Never raise `rest_framework.exceptions.*` (`ValidationError`,
+  `PermissionDenied`, `NotFound`, `APIException`) from a service, a client, a
+  manager or a model — every one of them carries a `status_code`, which is the
+  tell that it belongs to the API layer. `django.http.Http404` and
+  `django.core.exceptions.PermissionDenied` are the same trap: Django's
+  handler turns them into 404 and 403, so raising them from a service means a
+  management command fails with an HTTP concept.
+- Never return a status code, a `Response`, or a `{"error": ..., "code": 400}`
+  dict from a service either. Smuggling the status past the type system is the
+  same mistake with more steps.
+
+### Which exception to raise
+
+- **Use the standard exceptions where they fit.** `ValueError` for a value
+  that is wrong on its face, `TypeError` for the wrong type, `LookupError` /
+  `KeyError` for a missing entry, `PermissionError` for access denied by the
+  OS or a file. A custom `InvalidQuantityError` that means exactly `ValueError`
+  is a synonym the caller has to learn.
+- **Write a custom exception when the condition is domain-specific** — when
+  the caller needs to tell this failure apart from every other failure to
+  react to it. `InsufficientStock`, `PaymentDeclined`, `MarketClosed`,
+  `RateLimited` are decisions, not bad values.
+- One base exception per domain, in the app's `exceptions.py`, so a caller can
+  catch the whole domain or one case:
+
+```python
+class OrderError(Exception):
+    """Base for every order failure."""
+
+
+class InsufficientStock(OrderError):
+    def __init__(self, sku: str, requested: int, available: int):
+        self.sku, self.requested, self.available = sku, requested, available
+        super().__init__(f"{sku}: requested {requested}, {available} available")
+```
+
+- Carry the facts as attributes, not only in the message string. The view
+  needs them to build a response body and the handler needs them to decide on
+  a retry; re-parsing a formatted string is how that goes wrong.
+- Name what happened, not what the caller should do about it:
+  `PaymentDeclined`, never `ReturnBadRequest`.
+
+### In clients
+
+A client translates. The vendor's `HTTPError`, `Timeout`,
+`JSONDecodeError`, `KeyError` on an unexpected payload and 500-with-a-200-body
+all become the client's own exceptions, with the original attached:
+
+```python
+    def charge(self, account, amount) -> Charge:
+        try:
+            response = self._session.post(..., timeout=self._timeout)
+            response.raise_for_status()
+        except requests.Timeout as exc:
+            raise PaymentUnavailable("payments timed out") from exc
+        except requests.HTTPError as exc:
+            if exc.response.status_code == 402:
+                raise PaymentDeclined(self._reason(exc.response)) from exc
+            raise PaymentUnavailable(f"payments returned {exc.response.status_code}") from exc
+        return Charge.from_payload(response.json())
+```
+
+- `raise ... from exc` always: the traceback is the only thing that says which
+  call actually failed.
+- Distinguish **declined** (the vendor answered, the answer is no — don't
+  retry) from **unavailable** (the vendor didn't answer — retrying may work).
+  That single distinction is what a task handler needs and what a bare
+  `except Exception` destroys.
+- A vendor status code may decide *which* exception to raise; it never leaves
+  the client.
+
+### In services
+
+- Catch only what you can act on. Everything else propagates — a service that
+  swallows a failure and returns `None` moves the error to a stack trace three
+  layers away, with the cause gone.
+- No bare `except:`, no `except Exception: pass`, and no
+  `except Exception: return None`. If a broad catch is genuinely right
+  (a background sweep that must not stop on one bad row), log with the
+  identifiers and continue deliberately, one row at a time.
+- Wrap a group of writes in `atomic()` so a raised exception leaves no
+  half-applied state (see **Transactions**).
+- Log where you have the context and raise onward; don't log the same failure
+  at every level on the way up.
+
+### In the view layer
+
+The API layer is where domain failures become HTTP. DRF's
+`exception_handler`, or an explicit `except` in the view, does the mapping:
+
+| Domain exception | Response |
+|---|---|
+| `ValueError`, a validation failure | 400 |
+| A domain refusal based on ownership or role | 403 |
+| A missing object | 404 |
+| `InsufficientStock`, `PaymentDeclined` — the request was understood and refused | 409 or 422, with the attributes in the body |
+| `RateLimited` | 429, with `Retry-After` if the client knows it |
+| `PaymentUnavailable` and other upstream failures | 502 or 503 |
+| Anything unhandled | 500, logged with the traceback, no internals in the body |
+
+- Do the mapping in one place — a custom `EXCEPTION_HANDLER` for the project,
+  not a `try` / `except` repeated in thirty views.
+- A task handler maps the same exceptions to its own vocabulary: retry for the
+  unavailable ones, dead-letter or `needs-human` for the refusals. Same
+  exceptions, different translation — which is the whole reason they are not
+  HTTP exceptions.
 
 ## Models
 
@@ -438,6 +558,11 @@ General structure and assertions: `anorak:python-tests`.
 - Test a task handler by calling it, not by running a worker. The queue's own
   delivery is the provider's problem; the handler being idempotent is yours,
   so call it twice and assert the second call changes nothing.
+- Test the failures, not just the happy path: `pytest.raises(InsufficientStock)`
+  (or `assertRaises`) with assertions on the exception's attributes, never on
+  its message string. One test per client translation — timeout, declined,
+  malformed payload — is what keeps a `requests` exception from reaching a
+  view a year from now.
 - Mock every external client — payment providers, data vendors, mail, storage.
   Rate limits, cost and flakiness are not worth a test run.
 - Run tests with the repo's own command (`manage.py test`, `pytest`, or a
