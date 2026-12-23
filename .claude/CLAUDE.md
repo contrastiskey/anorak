@@ -23,6 +23,10 @@ users (what it does, install, setup); dev instructions go here.
 `metadata.version` in its `SKILL.md`, and update the upstream commit in the
 README Contents table.
 
+`socratic-tutor` is vendored the same way, from `socratic-tutor/SKILL.md` in
+[janestreet/agent_skills](https://github.com/janestreet/agent_skills); its
+`LICENSE` is upstream's `LICENSE.md`.
+
 ## Local testing
 
 ```bash

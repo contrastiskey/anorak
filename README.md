@@ -81,7 +81,7 @@ what makes a small budget go far.
 | skill | `anorak:terraform-patterns` | Terraform: HashiCorp's recommended practices, style guide and module docs |
 | skill | `anorak:security-audit`, or `/anorak:security-audit <request>` | any repo: security questions, a diff/branch review, a threat model, or a full audit. Vendored unchanged from [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) @ `b76cf16` (MIT) |
 | skill | `/anorak:claude-code-setup` (user-invoked) | any repo: creates or re-standardizes `.claude/settings.json`, `CLAUDE.md` and the `codebase-overview` skill from the templates in `skills/claude-code-setup/templates/` |
-| skill | `/anorak:socratic-tutor` (user-invoked) | Structured Socratic tutoring when the user explicitly asks to be taught, quizzed, or drilled to mastery on a topic: diagnostic placement, a skill map with levels 0-5, spaced review, and a final assessment. Trigger phrases: 'teach me', 'tutor me', 'quiz me', 'drill me', 'help me master'. Not for one-off 'explain X' or 'what is X' questions. |
+| skill | `/anorak:socratic-tutor` (user-invoked) | Structured Socratic tutoring when the user explicitly asks to be taught, quizzed, or drilled to mastery on a topic: diagnostic placement, a skill map with levels 0-5, spaced review, and a final assessment. Trigger phrases: 'teach me', 'tutor me', 'quiz me', 'drill me', 'help me master'. Not for one-off 'explain X' or 'what is X' questions. Vendored unchanged from [janestreet/agent_skills](https://github.com/janestreet/agent_skills) @ `7c6715c` (MIT) |
 | hook | `hooks/filter-test-output.sh` | trims `pytest`, `python manage.py test` and `cargo test` / `cargo nextest run` output to failures and the summary |
 | hook | `hooks/format-on-edit.sh` | formats each file Claude edits with the project's configured formatter: `ruff format` (`[tool.ruff]` / `ruff.toml`), `rustfmt` (Cargo projects), `gofmt` (Go modules, except `testdata/` and `vendor/`) |
 | hook | `hooks/trim-output.sh` | shrinks what Claude sees from *successful* noisy commands: installs (`pip`, `uv`, `poetry`, `npm`, `pnpm`, `yarn`) and `docker build` keep their first/last lines plus warnings and summaries; `cargo build/check/clippy/doc` drop crate progress lines; git diffs/logs replace each lockfile's diff with one line |
@@ -219,5 +219,6 @@ references in `CLAUDE.md` to `anorak:`. Re-running
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The vendored `security-audit` skill keeps its own
-MIT notice from Cloudflare in `skills/security-audit/LICENSE`.
+MIT, see [LICENSE](LICENSE). The vendored skills keep their own MIT notices:
+Cloudflare's in `skills/security-audit/LICENSE`, Jane Street's in
+`skills/socratic-tutor/LICENSE`.
