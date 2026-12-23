@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: the project does not use Django, or only reading Django
   code without changing or reviewing it.
 metadata:
-  version: "2.7.1"
+  version: "2.8.0"
 ---
 
 # Django Patterns
@@ -61,35 +61,46 @@ nobody was thinking about, including fixtures and migrations.
 
 ### Splitting a module that has grown
 
-**Past about 2,000 lines, a module becomes a package.** `models.py`,
-`views.py`, `serializers.py`, `filters.py`, `exceptions.py`, `signals.py`,
-`admin.py` and `tasks.py` all get the same treatment — the same move as
-splitting an overgrown service (**When one service grows too many purposes**):
+**One file per kind, until it is genuinely too big.** `views.py` stays
+`views.py`. Don't create a package for a module that doesn't need one, don't
+split a 400-line file because it might grow, and don't scaffold an empty
+`views/` directory in a new app: a package of five 150-line files is harder to
+read and search than the 750-line file it came from, and every import and
+`__init__.py` line is maintenance bought for nothing.
+
+Two conditions, both required, before splitting:
+
+1. **Past about 2,000 lines** — `models.py`, `views.py`, `serializers.py`,
+   `filters.py`, `exceptions.py`, `signals.py`, `admin.py`, `tasks.py`.
+2. **There is an obvious grouping** the domain already has. If the only way to
+   divide the file is arbitrary, splitting it just scatters the problem; the
+   length is then a symptom of the design (see **Schema and API design**).
+
+Then it becomes a package, the same move as splitting an overgrown service
+(**When one service grows too many purposes**):
 
 ```
 orders/
-├── views/
-│   ├── __init__.py        # re-exports every view the URLconf imports
-│   ├── auth_views.py
-│   ├── order_views.py
-│   └── account_views.py
-└── serializers/
-    ├── __init__.py
-    ├── order_serializers.py
-    └── account_serializers.py
+├── models.py              # still one file: it never outgrew itself
+├── serializers.py         # likewise
+└── views/                 # the one module that did
+    ├── __init__.py        # re-exports every view the URLconf imports
+    ├── auth_views.py
+    ├── order_views.py
+    └── account_views.py
 ```
 
+- **Split the module that outgrew itself, not every module in the app.** The
+  app above has one package and two plain files, and that is the normal state
+  of a large app — not a transitional one.
 - Keep the kind in the filename (`order_views.py`, not `orders.py`), so a file
   open on its own says what it is and a grep for `_views` finds the layer.
-- **Group the same way across siblings.** If views split into auth / order /
-  account, serializers and filters split the same way. A reader who knows
-  where a view lives can then guess the serializer's path instead of searching
-  for it.
+- **If a sibling splits later, group it the same way.** Once `serializers.py`
+  does cross the line, it splits into auth / order / account to match, so a
+  reader who knows where a view lives can guess the serializer's path. This is
+  how to split a sibling, not a reason to split one now.
 - `__init__.py` re-exports and holds nothing else, so `urls.py`, every import
   and every test stay as they were.
-- Split on a seam the domain already has. If there's no obvious grouping, the
-  length is a symptom and the design is the problem (see **Schema and API
-  design**).
 - **A `models/` package is first-class** — Django's own docs name
   `models/__init__.py` alongside `models.py`, `app_label` is only needed for a
   model defined outside an installed app, and moving a model between modules
@@ -258,8 +269,12 @@ orders/
   code, not interface.
 - `__init__.py` re-exports what callers import, so a split doesn't touch a
   single call site.
-- Split while the callers are still views and commands. It costs an afternoon
-  then and a week once tasks, handlers and other services have joined them.
+- **One class until it genuinely has two purposes.** A service with four
+  methods is a service, not a package waiting to happen; splitting on a
+  purpose it doesn't have yet gives you a base class with one subclass and a
+  directory to open for every read. When the second purpose does arrive,
+  split then — it costs an afternoon while the callers are views and commands,
+  and a week once tasks, handlers and other services have joined them.
 
 ### Clients
 
