@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: the project does not use Django, or only reading Django
   code without changing or reviewing it.
 metadata:
-  version: "3.1.0"
+  version: "3.2.0"
 ---
 
 # Django Patterns
@@ -394,8 +394,8 @@ noticed later. Beyond `select_related()` / `prefetch_related()`:
   instead of querying, which proves a path has no lazy fetches.
 - Reusable query logic goes on a `QuerySet` via `as_manager()`, not copied into
   views and not wrapped in a service method that only filters.
-- Measure before rewriting: `assertNumQueries` says how many, `explain()` says
-  why one is slow.
+- Measure before rewriting: `django_assert_num_queries` says how many,
+  `explain()` says why one is slow.
 
 ## Transactions
 
@@ -413,8 +413,10 @@ with transaction.atomic():
 - Check-then-act needs `select_for_update()` inside `atomic()`, in a short
   block — it holds a lock. An atomic counter (`F()`, `update_or_create`) is
   cheaper where it fits.
-- `TestCase` wraps each test in a transaction, so `on_commit` callbacks don't
-  run without `captureOnCommitCallbacks()` or `TransactionTestCase`.
+- Tests run inside a transaction that rolls back, so `on_commit` callbacks
+  never fire on their own. Assert on them with
+  `django_capture_on_commit_callbacks(execute=True)`, or take the
+  `transactional_db` fixture when the test needs real commits.
 
 ## Views and the API layer
 
@@ -511,9 +513,12 @@ shapes, the dispatch helper and the handler rules. Every time you enqueue:
 
 Structure and assertions: `anorak:python-tests`.
 
-- `TransactionTestCase` only where the test needs real commits or `on_commit`;
-  `TestCase` otherwise, and `SimpleTestCase` when no database is touched. Use
-  `pytest-django`'s functions and fixtures where the repo has it.
+- **pytest and `pytest-django`**, not `django.test.TestCase`. Test functions,
+  fixtures in `conftest.py`, `@pytest.mark.django_db` (or the `db` fixture)
+  where the database is needed and nothing where it isn't — a test class
+  hierarchy is the thing `anorak:python-tests` exists to avoid.
+- `transactional_db` only where the test needs real commits; it truncates
+  tables instead of rolling back and is markedly slower.
 - **Test services directly**, with fakes passed to the constructor — that's
   where the behaviour is, and the test needs no client, URL or serializer. View
   tests then only prove the wiring: permission enforced, input validated,
@@ -526,8 +531,9 @@ Structure and assertions: `anorak:python-tests`.
   keeps a `requests` exception from reaching a view a year from now.
 - Test a task handler by calling it twice and asserting the second call changes
   nothing; the queue's delivery is the provider's problem, idempotency is yours.
-- `assertNumQueries()` pins the query count of a path that must not N+1;
-  `FETCH_RAISE` (6.1) proves it directly.
+- `django_assert_num_queries` pins the query count of a path that must not
+  N+1; `FETCH_RAISE` (6.1) proves it directly.
 - Mock every external client. Rate limits, cost and flakiness are not worth a
   test run.
-- Run tests with the repo's own command; its CLAUDE.md names it.
+- Run them with `pytest`, plus whatever flags and settings module the repo's
+  CLAUDE.md names.
