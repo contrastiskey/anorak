@@ -4,14 +4,14 @@ description: >
   Opinionated FastAPI architecture standard: domain-package structure, layered
   input validation, schema and API design, async routes, Pydantic base models,
   settings, dependencies, views, REST conventions, services and errors,
-  SQLAlchemy data access, transactions and session boundaries, background work,
-  migrations and tests.
+  SQLAlchemy data access, transactions and session boundaries, idempotency,
+  contract changes, background work, migrations and tests.
   TRIGGER when: designing or modifying FastAPI routers/views, Pydantic
   schemas, dependencies, services, SQLAlchemy models or migrations, or adding
   an endpoint or a new domain.
   DO NOT TRIGGER when: the project does not use FastAPI.
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
 # FastAPI Patterns
@@ -135,6 +135,17 @@ and a backfill, a contract change is every client that shipped.
 - The smell, both directions: a client joining two endpoints for one screen, or
   a service branching on a column to learn what a row is.
 
+**Changing a contract**, since the clients outlive the deploy: adding an
+optional field or a new endpoint is free and needs no ceremony. Everything else
+— removing a field, renaming one, narrowing a type, making an optional field
+required, changing a status code — breaks a client that is already running.
+Mark the old path operation `deprecated=True` so it shows up that way in the
+generated docs, keep it working for a stated window, and remove it in a
+separate change. A `/v1` prefix is worth introducing only when a breaking
+change is unavoidable and the old shape must keep running beside the new one;
+reach for it then, not up front, because a version nobody has needed yet is two
+code paths bought on speculation.
+
 ## Async routes
 
 Every route and every service method that touches I/O is `async def`. FastAPI
@@ -227,6 +238,10 @@ def get_document_service(
   caches each dependency's result per request, so chaining costs nothing.
 - **Prefer `async def`** for dependencies that do I/O; trivial client/service
   factories can be plain `def` because they only construct objects.
+- **Credentials are verified in a dependency, never in a service.** The
+  dependency turns a token into a `User` (401 if it can't); services take ids
+  and roles, never a token, a header or a `Request` — the same reason they
+  don't raise `HTTPException`.
 - **Dependencies can validate**, not just inject (`get_current_user` 401s). If
   the same path-param lookup starts repeating across routes, promote it to a
   `valid_<thing>` dependency instead of copying the check.
@@ -293,6 +308,27 @@ Lists are offset-paginated: take `params: PageParams = Depends()`, return
 carry a `total`, so clients can render prev/next. Derive `total` from a
 `count(*)` over the same condition list the page query uses — never a second,
 hand-copied predicate.
+
+## Idempotency
+
+Clients retry, and queues redeliver. Anything that creates a row, moves money
+or sends a message has to survive being called twice.
+
+- **A write that must not happen twice takes an `Idempotency-Key` header.** The
+  handler stores the key with the response it produced and returns that stored
+  response on a repeat, so a retry after a dropped connection is free. The key
+  is unique *in the database* — line 4, not a lookup followed by an insert,
+  which two concurrent retries both pass.
+- **Task handlers are idempotent by construction**, since the queue's at-least-
+  once delivery is not negotiable. A status transition does it:
+  `UPDATE ... WHERE id = :id AND status = 'pending'`, and zero rows affected
+  means another delivery already did the work — not an error.
+- `PUT` and `DELETE` are idempotent by definition; make them so in fact. A
+  repeated `DELETE` must not delete something else, and a repeated `PUT` must
+  not append.
+- `POST` without a key stays non-idempotent, which is fine for anything the
+  client can safely repeat — say so in the endpoint's docstring rather than
+  leaving the caller to find out.
 
 ## Services
 
@@ -448,6 +484,26 @@ General rules are in `anorak:python-tests`.
   services with `app.dependency_overrides`. Fake services are small local
   classes that return models or raise `ServiceError` subclasses — assert the
   status the central handler maps to.
+
+**Against a real database**, where a fake would prove nothing — a constraint, a
+migration, a query's SQL, a `with_for_update` — the fixtures matter more than
+the test:
+
+- One engine for the whole run; **each test inside a transaction that is rolled
+  back** at teardown. SQLAlchemy documents this as *joining a session into an
+  external transaction*: open a `Connection`, begin a transaction on it, bind
+  the session to that connection, roll back at the end. Since 2.0 it needs no
+  event handlers — most recipes online still show the old ones.
+- Override `get_sessionmaker` so the app under test binds to that same
+  connection, or the endpoint and the assertions sit in different transactions
+  and see different rows.
+- Keep the engine and the tests on one event loop. An engine created under a
+  different loop fails later, somewhere unrelated, with a pool error that names
+  nothing useful — `asyncio_mode = "auto"` and a session-scoped loop, not a
+  per-test one.
+- A test that asserts on `on_commit`-style sequencing or on a committed row
+  can't use the rollback fixture: give it its own database or truncate after,
+  and expect it to be slower.
 
 ```python
 @pytest.mark.asyncio
