@@ -12,6 +12,11 @@ users (what it does, install, setup); dev instructions go here.
 3. Run `claude plugin validate .` and the tests below that cover the change.
 4. Commit and push to `master`; users pick it up with
    `/plugin marketplace update anorak`.
+5. Tag the release with `claude plugin tag . --push`, which checks that
+   `plugin.json` and the marketplace entry agree and creates
+   `anorak--v<version>`. That is the tag format — the plain `v0.14.0` to
+   `v0.20.0` tags predate it and stay as they are, because GitHub Releases
+   point at them.
 
 `security-audit` is vendored: replace `skills/security-audit/` with upstream's
 `skills/security-audit/` (`cp -RL`, keep `LICENSE`), re-add and bump
