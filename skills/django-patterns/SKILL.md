@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: the project does not use Django, or only reading Django
   code without changing or reviewing it.
 metadata:
-  version: "2.2.0"
+  version: "2.3.0"
 ---
 
 # Django Patterns
@@ -49,8 +49,8 @@ Client → Permission → View → Serializer → Service → ORM / external cli
   templates. A view resolves input, calls a service, returns the result. A
   serializer validates shape and types. A model describes a row and the
   invariants of that row.
-- One module per external API client, so there is one place to mock in tests
-  and one place to change when the vendor does.
+- External APIs are reached through a client class, never from a view or a
+  model (see **Service Layer**).
 
 Why, in practice: the same operation gets called from a view, a management
 command, a task handler and a test. Everything that isn't in the service has
@@ -67,7 +67,7 @@ without a DI framework:
 
 ```python
 class OrderService:
-    """Order lifecycle: placement, fills, cancellation."""
+    """The order lifecycle."""
 
     def __init__(
         self,
@@ -85,11 +85,84 @@ class OrderService:
   or raises — it doesn't return a half-applied state.
 - Services call clients and managers. Clients and managers never call
   services, or the dependency runs both ways and nothing can be tested alone.
-- A service that has grown past one domain is two services. Splitting them is
-  cheap while they're still called from views and commands only.
 - Read-heavy query logic can stay on a custom `QuerySet` (see **Queries**)
   rather than in the service: a service method that only filters a queryset is
   a manager method in the wrong place.
+
+(HackSoft's styleguide leaves the form open — "functions, classes, modules,
+or whatever makes sense". A class is the choice here, because the setup and
+the collaborators have somewhere to live.)
+
+### The interface the caller sees
+
+The point of the class is that a caller can use it without reading it.
+
+- **A few public methods, named in the domain's language** — `place`,
+  `cancel`, `refund` — and everything else prefixed with `_`. The public
+  surface is the API; a reader should be able to list it from the class
+  definition in one screen.
+- **Domain values in, domain objects out.** No `request`, no serializer, no
+  raw payload dict in a signature, and no `Response` or caller-shaped dict
+  coming back. That one rule is what lets a view, a management command, a task
+  handler and a test all call the same method.
+- **If the caller has to call three methods in a fixed order, that order is
+  one method.** A sequence the caller must get right is the service's job, not
+  the caller's.
+- Raise domain exceptions (`InsufficientStock`), not `HTTPError` or
+  `IntegrityError` from two layers down. The view maps them to status codes;
+  the queue handler maps them to retry or give up.
+
+### When one service grows too many purposes
+
+A class whose description needs an "and" is two services. Split it into
+specialized services under a package, with one parent holding what they share:
+
+```
+orders/
+└── services/
+    ├── __init__.py        # re-exports: from .placement import OrderPlacementService
+    ├── base.py            # OrderServiceBase: shared clients, shared helpers
+    ├── placement.py       # OrderPlacementService(OrderServiceBase)
+    └── fulfillment.py     # OrderFulfillmentService(OrderServiceBase)
+```
+
+- The parent exists because two services need the same clients and helpers —
+  not as an abstract framework for services that don't exist yet. It holds
+  code, not interface.
+- `__init__.py` re-exports what callers import, so a split doesn't touch a
+  single call site.
+- Split while the callers are still views and commands. It costs an afternoon
+  then and a week once tasks, handlers and other services have joined them.
+
+### Clients that need auth or setup
+
+Authentication, session construction, credential loading and configuration
+belong in `__init__`. The caller writes `PaymentClient()` and nothing else —
+never a `.connect()` or `.authenticate()` they have to remember first:
+
+```python
+class PaymentClient:
+    """Payments API. Authenticates itself; callers just call methods."""
+
+    def __init__(self, api_key: str | None = None, timeout: float = 10.0):
+        self._timeout = timeout
+        self._session = requests.Session()
+        self._session.headers["Authorization"] = (
+            f"Bearer {api_key or settings.PAYMENTS_API_KEY}"
+        )
+
+    def charge(self, account, amount) -> Charge:
+        response = self._session.post(self._url("charges"), json=..., timeout=self._timeout)
+```
+
+- Read the credential from settings with the argument as an override, so
+  production needs no arguments and a test needs no patching of settings.
+- Keep `__init__` off the network. Credentials and configuration are free to
+  set up; a handshake that costs a round trip is done lazily on first use and
+  cached, so constructing the client in a test or at import time costs
+  nothing.
+- One module per external API, so there is one place to mock and one place to
+  change when the vendor does.
 
 ## Models
 
