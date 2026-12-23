@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: the project does not use Django, or only reading Django
   code without changing or reviewing it.
 metadata:
-  version: "2.5.0"
+  version: "2.6.0"
 ---
 
 # Django Patterns
@@ -93,6 +93,56 @@ above it cannot know:
 - The model layer is the only line that also covers migrations, admin edits,
   shell sessions and bugs in the three layers above it. That is why invariants
   belong in the database (see **Models**) and not only in a service method.
+
+## Schema and API design
+
+**Complexity in the schema does not stay in the schema.** A table whose rows
+need a `type` column to say what the other columns mean forces a branch in
+every service method that reads it, a conditional field in the serializer, a
+variant payload in the API, and finally a client that rebuilds your model
+badly in TypeScript to make sense of the response. One awkward modelling
+decision is paid for once in the migration and then every day, in four
+codebases, by people who never saw the table.
+
+It runs the other way too. An endpoint shaped around one screen pulls a
+service method per screen behind it, and eventually a column per screen. The
+two ends of the stack — the data model and the API contract — are the two
+places where an hour of design saves a year of work, and the only two that
+are expensive to change later: a schema change is a migration, a backfill and
+a deploy sequence, and a contract change is every client that ever shipped.
+
+Design both from the domain, not from today's caller:
+
+- **Model the domain, not the screen and not the import file.** A table named
+  after a dashboard or a vendor's CSV layout is wrong by the second dashboard
+  and the second vendor.
+- **One fact in one place.** A value stored twice needs code to keep the
+  copies equal, in every layer that writes either one. Denormalise when a read
+  problem has been measured, with one writer and a constraint or a scheduled
+  rebuild behind it.
+- **Pick the grain deliberately:** one row is one entity or one event, at the
+  finest grain you will need to query. Aggregates are derived — a query, an
+  annotation or a view — and become stored rows only when a measurement says
+  so.
+- **Explicit columns beat a JSON blob.** JSON is for payloads you store and
+  return whole; the moment something filters, sorts or joins on a key inside
+  it, that key is a column. Attribute-value tables are the same mistake with
+  joins.
+- **A `type` column that changes the meaning of other columns is two tables.**
+  Nullable columns that only apply to one variant are the symptom.
+- **Every nullable column is a branch in every layer above it.** Make it a
+  decision ("absent means never set, and the code handles that") rather than a
+  default.
+- **One name per concept, all the way up.** If the model says `account`, the
+  serializer, the endpoint and the client say `account`. Renaming a concept
+  on the way out buys a translation layer in each direction, forever.
+- **One representation per resource, not one per consumer.** A client that
+  needs less uses sparse fields or filtering; a client that needs more uses
+  expansion or a second request. `/orders-for-dashboard` is a schema leak with
+  a URL.
+- The smell, in both directions: a client joining two endpoints to render one
+  screen, or a service branching on a column to learn what a row means. Both
+  say the design pushed its complexity outward instead of absorbing it.
 
 ## Service Layer
 
@@ -328,6 +378,9 @@ The API layer is where domain failures become HTTP. DRF's
 
 ## Models
 
+What to model and how to shape it: **Schema and API design**. What follows
+is how to express it in Django.
+
 - `__str__` on every model, explicit `related_name` on every relation,
   explicit `on_delete` on every `ForeignKey`.
 - Choices as `models.TextChoices` / `IntegerChoices`, never bare string
@@ -417,6 +470,9 @@ with transaction.atomic():
   `TransactionTestCase`.
 
 ## Views and the API layer
+
+What the contract should look like: **Schema and API design**. What follows is
+how to serve it.
 
 **Use DRF.** Anything that returns data is a DRF view with a serializer and a
 permission class — not a plain Django view assembling a `JsonResponse`, and
