@@ -43,21 +43,23 @@ hook that runs it blocks.
 Skill trigger evals (`evals/`, run with `claude plugin eval`):
 
 ```bash
-evals/run.sh                                   # all 12 cases × 3 runs
+evals/run.sh                                   # all 14 cases × 3 runs
 evals/run.sh --case rust-code-style --runs 1   # one case, one run
 ```
 
 Each language skill has a case that must load it and must not load the other
 languages' skills (e.g. a Rust task never loads `python-code-style`). Another
 case, an unrelated question, must load no anorak skill. The two issue skills
-each have a case that loads one and not the other. `codebase-overview-navigation`
-scaffolds a small project with an overview in the setup template's format
-and checks that Claude finds a file through its File Index, without Glob or
-Grep. Eval sessions don't load project skills or CLAUDE.md, so the case
+each have a case that loads one and not the other, as do the two framework
+skills: the same request ("let users cancel a pending order") in a Django
+project and in a FastAPI one, each loading its own skill and not the other's.
+`codebase-overview-navigation` scaffolds a small project with an overview in
+the setup template's format and checks that Claude finds a file through its
+File Index, without Glob or Grep. Eval sessions don't load project skills or CLAUDE.md, so the case
 points Claude at the overview with `append_system_prompt`, and `run.sh`
 passes `--scaffold`. Every run is a real
 Claude session on the user's account: one case-run costs about $0.05 to
-$0.20, so a full run is roughly $2 to $7 — ask before running the full set.
+$0.20, so a full run is roughly $2 to $8 — ask before running the full set.
 The script evaluates a temp copy of the plugin without `dependencies`,
 because the isolated eval session can't install ponytail and would silently
 skip the plugin. Reports go to `evals/results/` (git-ignored).
