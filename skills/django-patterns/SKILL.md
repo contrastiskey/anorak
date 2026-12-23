@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: the project does not use Django, or only reading Django
   code without changing or reviewing it.
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
 ---
 
 # Django Patterns
@@ -175,20 +175,20 @@ with transaction.atomic():
   callbacks don't run unless the test uses `captureOnCommitCallbacks()` or
   `TransactionTestCase`.
 
-## Views
+## Views and the API layer
 
-### Plain Django
+**Use DRF.** Anything that returns data is a DRF view with a serializer and a
+permission class — not a plain Django view assembling a `JsonResponse`, and
+not a hand-rolled parse of `request.body`. That is what projects actually run,
+and it is what gets you validation, content negotiation, consistent error
+bodies, pagination, throttling and a browsable API without writing any of
+them. A project without DRF spends its first month reinventing the parts it
+needs and the next year maintaining them.
 
-- A function-based view is fine, and often clearer than a generic CBV with one
-  method overridden. Reach for a CBV when it saves real work.
-- `get_object_or_404()` instead of a `try` / `except Model.DoesNotExist` that
-  does the same thing.
-- Access control is declared, not hand-rolled: `LoginRequiredMixin`,
-  `PermissionRequiredMixin`, or the matching decorators.
-- Forms validate input. A view that reads `request.POST` directly is skipping
-  validation.
-
-### DRF
+Server-rendered pages (and the admin) stay on Django's own views, templates
+and forms, held to the same rule as every other view: resolve input, call a
+service, render. Forms validate — a view reading `request.POST` directly is
+skipping validation.
 
 - **DRF's default permission is `AllowAny`.** Set
   `DEFAULT_PERMISSION_CLASSES` in `REST_FRAMEWORK` so an endpoint cannot
@@ -261,7 +261,7 @@ worker process and no polling.
 |---|---|---|
 | GCP | Cloud Tasks, each task POSTing to a handler endpoint | `ThreadPoolExecutor` |
 | AWS | Celery on SQS (or EventBridge → handler endpoint) | `ThreadPoolExecutor` |
-| Plain Django 6.0+ | `TASKS` backend with a worker | `ImmediateBackend` |
+| Django 6.0+, no cloud queue | `TASKS` backend with a worker | `ImmediateBackend` |
 
 **Handler endpoints, where the queue delivers over HTTP:** the handler is a
 view like any other, so keep it thin — it parses the payload and calls the
