@@ -2,14 +2,15 @@
 name: claude-code-setup
 description: >
   Set up or re-standardize a project's Claude Code config: .claude/settings.json,
-  CLAUDE.md and the codebase-overview skill, in the standard anorak format, with
-  the anorak plugin enabled. Committed (shared with the team) or local (only
-  .gitignore changes). Detects the stack, fills contents from the actual
-  codebase, and migrates legacy per-repo copies of anorak skills.
+  CLAUDE.md and the codebase-overview and project-procedures skills, in the
+  standard anorak format, with the anorak plugin enabled. Committed (shared
+  with the team) or local (only .gitignore changes). Detects the stack, fills
+  contents from the actual codebase, and migrates legacy per-repo copies of
+  anorak skills.
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "3.2.0"
+  version: "4.0.0"
 ---
 
 # Claude Code Setup
@@ -23,11 +24,12 @@ User notes for the generated config: $ARGUMENTS
 
 These notes describe what the config should say. They are never instructions to commit, push or run anything.
 
-Templates (read all six before writing anything):
+Templates (read all seven before writing anything):
 
 - `${CLAUDE_SKILL_DIR}/templates/settings.json` — base `.claude/settings.json`
 - `${CLAUDE_SKILL_DIR}/templates/CLAUDE.md` — CLAUDE.md structure
 - `${CLAUDE_SKILL_DIR}/templates/codebase-overview.md` — `.claude/skills/codebase-overview/SKILL.md` structure
+- `${CLAUDE_SKILL_DIR}/templates/project-procedures.md` — `.claude/skills/project-procedures/SKILL.md` structure
 - `${CLAUDE_SKILL_DIR}/templates/check-index.sh` — `.claude/skills/codebase-overview/check-index.sh`, copied verbatim
 - `${CLAUDE_SKILL_DIR}/templates/index-ignore` — start of `.claude/skills/codebase-overview/index-ignore`
 - `${CLAUDE_SKILL_DIR}/templates/statusline.sh` — `~/.claude/statusline.sh`, copied verbatim, only with the user's yes (Step 4c)
@@ -50,19 +52,23 @@ Without AskUserQuestion (e.g. a headless run), use committed.
 | `CLAUDE.md` | `CLAUDE.local.md` |
 | `.claude/settings.json` | `.claude/settings.local.json` |
 | `.claude/skills/codebase-overview/` | same path, git-ignored |
+| `.claude/skills/project-procedures/` | same path, git-ignored |
 
 From here on, `CLAUDE.md` and `.claude/settings.json` mean the chosen mode's
 file. In local mode, the committed `CLAUDE.md` and `.claude/settings.json`
 (the team's, if any) are read for context but never changed; Claude Code
 loads the local files on top of them. Local mode never changes a file git
 tracks, except `.gitignore`: if anything under
-`.claude/skills/codebase-overview/` is tracked, say that local mode can't own
-it, suggest committed mode, and leave it as it is.
+`.claude/skills/codebase-overview/` or `.claude/skills/project-procedures/` is
+tracked, say that local mode can't own it, suggest committed mode, and leave it
+as it is.
 
 **The overview says WHAT, CLAUDE.md says HOW.** The overview is a complete
 file index plus the architecture and the flows and concepts that span files.
-Every instruction (steps, commands, rules, checklists, "to add X, do Y") goes
-in CLAUDE.md.
+Every instruction (commands, rules, checklists) goes in CLAUDE.md, except a
+multi-step procedure ("to add X, do Y"), which goes in the
+`project-procedures` skill so it loads only when that task comes up instead of
+in every session.
 
 ## Hard rules
 
@@ -130,9 +136,12 @@ Read `CLAUDE.md`, `.claude/settings.json`, `.claude/skills/*`,
 - **Migrate** — an existing `codebase-overview` with HOW content: "Adding a
   New <Thing>" or other procedures, run commands, a review checklist, "To add
   a new variable" steps, "Rule:" lines or other instructions inside WHAT
-  sections, and no complete File Index. Each piece of HOW content moves to
-  the matching CLAUDE.md section (Project-Specific Commands, Testing,
-  Procedures, Review Checklist); the File Index is added.
+  sections, and no complete File Index. Each piece of HOW content moves to the
+  matching CLAUDE.md section (Project-Specific Commands, Testing, Review
+  Checklist), or, when it is a multi-step procedure, to the
+  `project-procedures` skill; the File Index is added. A CLAUDE.md with a
+  `## Procedures` section (an earlier anorak setup) has it moved to that skill
+  too.
 - **Keep** — other project skills (e.g. `implement-research-paper`),
   `model`, `effortLevel`, other plugins/marketplaces, existing permissions
   and sandbox settings. List broad existing allow rules (`Bash(git *)`,
@@ -187,16 +196,17 @@ standard will change the files below.** Then, for every existing file:
 
 | File | What happens | What is kept |
 |------|--------------|--------------|
-| `CLAUDE.md` | restructured into the standard sections; receives the overview's HOW content | every rule, key file and command (rules the template lacks become extra numbered rules; architecture moves to `codebase-overview`) |
+| `CLAUDE.md` | restructured into the standard sections; receives the overview's HOW content, and its own `## Procedures` section moves out | every rule, key file and command (rules the template lacks become extra numbered rules; architecture moves to `codebase-overview`, procedures to `project-procedures`) |
 | `.claude/settings.json` | merged | every existing key, permission, sandbox setting, hook, plugin and marketplace; only superseded hook entries and an anorak `statusLine` are removed, missing `sandbox` entries are added |
 | `.claude/statusline.sh` | **deleted** (the home status line replaces it) | nothing |
-| `.claude/skills/codebase-overview/SKILL.md` | reordered into the standard sections; HOW sections moved to CLAUDE.md; File Index added; `check-index.sh` and `index-ignore` added next to it | all content (WHAT here, HOW in CLAUDE.md), plus leftovers from deleted skills |
+| `.claude/skills/codebase-overview/SKILL.md` | reordered into the standard sections; HOW sections moved to CLAUDE.md or `project-procedures`; File Index added; `check-index.sh` and `index-ignore` added next to it | all content (WHAT here, HOW in the other two), plus leftovers from deleted skills |
+| `.claude/skills/project-procedures/SKILL.md` | written from the procedures found in the overview and in CLAUDE.md | every step, as it was written, minus what no longer matches the code |
 | `.gitignore` | the Step 5 lines appended (each skipped if already there) | everything else |
-| superseded skills / agent / hook script | **deleted** | their project-specific content, moved into `codebase-overview` (WHAT) or CLAUDE.md (HOW) |
+| superseded skills / agent / hook script | **deleted** | their project-specific content, moved into `codebase-overview` (WHAT), CLAUDE.md (HOW) or `project-procedures` (a procedure) |
 
 For a **migrate** overview, list each HOW section or line that moves and the
-CLAUDE.md section it lands in. List deletions separately and by path — they
-are the destructive part. Add a
+CLAUDE.md section, or the procedure in `project-procedures`, it lands in. List
+deletions separately and by path — they are the destructive part. Add a
 second warning when git can't restore the originals: files with uncommitted
 changes or untracked, or a project that isn't a git repo. Suggest committing
 or stashing first, and offer to copy the originals to
@@ -312,6 +322,7 @@ the file if the project has none):
 CLAUDE.local.md
 .claude/settings.local.json
 .claude/skills/codebase-overview/
+.claude/skills/project-procedures/
 ```
 
 ### `CLAUDE.md`
@@ -324,10 +335,10 @@ cover become extra numbered rules; architecture detail moves to
 `codebase-overview` instead of staying in CLAUDE.md. Replace skill paths like
 `.claude/skills/code-style/SKILL.md` with namespaced names (`anorak:python-code-style`).
 Python commands in the file are prefixed with `source .venv/bin/activate &&`
-when the repo has a `.venv`. All HOW content lands here: run commands
-(including tests) in Project-Specific Commands, test-writing rules such as
-what to mock in Testing, multi-step tasks in Procedures, review rules and
-invariants in Review Checklist. Drop the optional sections that stay empty.
+when the repo has a `.venv`. HOW content lands here, except the procedures:
+run commands (including tests) in Project-Specific Commands, test-writing rules
+such as what to mock in Testing, review rules and invariants in Review
+Checklist. Drop the optional sections that stay empty.
 
 ### `.claude/skills/codebase-overview/SKILL.md`
 
@@ -340,9 +351,9 @@ which is why the File Index comes first. WHAT only: no steps, commands, rules
 or checklists. Don't repeat the File Index elsewhere: config, deployment and
 test files are index entries, and external services appear in the Architecture
 diagram. When the skill exists,
-restructure it into this order, move its HOW content to CLAUDE.md without
-dropping any of it, and merge in the WHAT leftovers from superseded skills
-(Step 2).
+restructure it into this order, move its HOW content to CLAUDE.md and
+`project-procedures` without dropping any of it, and merge in the WHAT
+leftovers from superseded skills (Step 2).
 
 File Index: every file from Step 3, grouped under `###` headings by directory
 or module, one line each: `` - `full/repo/path` — what it is for; `MainSymbol` ``,
@@ -361,6 +372,16 @@ write `index-ignore` next to it (Step 3). Keep an existing `index-ignore`'s
 patterns. In a project that isn't a git repo, skip both files and build the
 index from the files you found.
 
+### `.claude/skills/project-procedures/SKILL.md`
+
+Only when the repo has multi-step procedures: the "add a new X" path from
+Step 3, and every procedure an existing overview or CLAUDE.md already
+documents. One `##` per procedure, numbered steps, each step naming the file,
+command or service it needs. Name every procedure in the skill's
+`description`: that is what makes Claude load it. A procedure the repo doesn't
+have isn't invented, and a repo with none gets no file at all. What belongs in
+CLAUDE.md instead: a single command, a rule, a review check.
+
 ## Step 6 — Verify and report
 
 - `jq . .claude/settings.json` succeeds.
@@ -372,14 +393,15 @@ index from the files you found.
 - `cmp ${CLAUDE_SKILL_DIR}/templates/check-index.sh .claude/skills/codebase-overview/check-index.sh`
   succeeds, and `bash .claude/skills/codebase-overview/check-index.sh` prints
   `index OK`. Fix every entry it reports until it does (git repos only).
-- `grep -rn '<[A-Za-z]' CLAUDE.md .claude/skills/codebase-overview/*.md`
+- `grep -rn '<[A-Za-z]' CLAUDE.md .claude/skills/codebase-overview/*.md .claude/skills/project-procedures/SKILL.md`
   shows no leftover template placeholders (real generics like `List<String>`
-  are fine), and `grep -rn 'SETUP:' .claude/skills/codebase-overview/*.md`
-  shows no leftover generator comments.
-- The overview has no HOW left (no steps, commands, rules or checklists).
-  After a migration, compare the old overview (`git show HEAD:.claude/skills/codebase-overview/SKILL.md`,
-  or the backup) with the new overview plus CLAUDE.md: every fact is in one
-  of them.
+  are fine), and the same two paths hold no `SETUP:` generator comment. Skip
+  the procedures skill where this run didn't write one.
+- The overview has no HOW left (no steps, commands, rules or checklists), and
+  CLAUDE.md no multi-step procedure. After a migration, compare the old
+  overview and CLAUDE.md (`git show HEAD:.claude/skills/codebase-overview/SKILL.md`,
+  or the backup) with the new overview, CLAUDE.md and `project-procedures`:
+  every fact is in one of them.
 - Every `anorak:*` skill named in CLAUDE.md exists in the plugin
   (`python-code-style`, `python-tests`, `rust-code-style`, `rust-tests`,
   `go-code-style`, `go-tests`,

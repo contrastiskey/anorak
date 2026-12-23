@@ -5,6 +5,7 @@ description: >
   Covers <3-6 main modules or domain terms, e.g. ingestion, retrieval,
   billing>. Use when the file to open isn't already known: planning a feature,
   tracing a bug, onboarding to a module, or finding where something lives.
+  Read it instead of a first Glob or Grep.
 ---
 
 <!-- SETUP: fill this in by the rules in Step 5 of the claude-code-setup skill,

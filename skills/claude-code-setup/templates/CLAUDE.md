@@ -9,12 +9,15 @@ and who or what uses it.>
 
 YOU MUST follow these rules without exception:
 
-**1. Plan before acting on complex tasks**
+**1. Plan before acting, and find files through the overview**
 For any non-trivial task involving multiple steps, multiple files, or
 architectural decisions: YOU MUST enter Plan Mode first. Load the
 `codebase-overview` skill to understand the architecture before exploring
 files. Form a plan and confirm the approach before writing any code. Do NOT
 jump straight to implementation.
+Whatever the task's size, load `codebase-overview` before you Glob or Grep for
+where something lives: its File Index names every file in the repo. Search only
+for what the index doesn't name, such as a call site or a symbol inside a file.
 
 <!-- LANGUAGE RULES: keep the block for the repo's language, delete the rest.
      Python → python-code-style + python-tests. Rust → rust-code-style +
@@ -72,8 +75,9 @@ its entry. `bash .claude/skills/codebase-overview/check-index.sh` reports what
 is missing or stale (the anorak plugin also runs it when you finish a turn).
 When a change reshapes a layer, module, data flow, external dependency,
 environment variable, or test setup, update the overview's other sections too.
-The overview says only what exists and where; procedures, commands and rules
-go in this file.
+The overview says only what exists and where; commands, testing rules and
+review rules go in this file, and a multi-step procedure goes in the
+`project-procedures` skill, which loads only when that task comes up.
 
 **N. YOU MUST load and apply the git-conventions skill before creating commits or PRs**
 Skill: `anorak:git-conventions`
@@ -102,16 +106,6 @@ Stripe skills before touching billing code".>
 <Optional: rules for writing tests in this repo, beyond `anorak:<language>-tests`.>
 
 - Mock: <every external client tests must never call>
-
-## Procedures
-
-<Optional: the repo's multi-step tasks, one `###` each, e.g. "Add a new data
-source", "Add an environment variable", "Deploy migrations".>
-
-### <Add a new Thing>
-
-1. <step>
-2. <step>
 
 ## Review Checklist
 

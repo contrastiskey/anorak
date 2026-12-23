@@ -29,16 +29,17 @@ work instead of on noise.
   complete file index (one line per file, saying what it's for) plus the
   architecture, data flows and external services, so Claude opens the right
   file instead of exploring. A script checks that the index matches the repo,
-  and a hook asks Claude to fix it when it drifts. How-to content (commands,
-  procedures, review rules) goes in `CLAUDE.md`.
+  and a hook asks Claude to fix it when it drifts. Commands and review rules go
+  in `CLAUDE.md`; the repo's multi-step procedures go in a `project-procedures`
+  skill, which loads only when one of those tasks comes up.
 - **Same standards everywhere.** Industry-standard style for Python, Rust, Go
   and TypeScript (PEP 8, Google style guides, Rust API
   Guidelines, Effective Go), plus FastAPI, Django and git conventions. Change
   them here once and every project gets the update.
 - **One-command, safe setup.** `/anorak:claude-code-setup` writes a sandboxed
-  `.claude/settings.json`, `CLAUDE.md` and the overview once you approve them,
-  committed for the team or kept local and git-ignored, and offers to install
-  a status line in `~/.claude`. Secrets
+  `.claude/settings.json`, `CLAUDE.md`, the overview and the procedures skill
+  once you approve them, committed for the team or kept local and git-ignored,
+  and offers to install a status line in `~/.claude`. Secrets
   stay out of reach, and safe commands skip the prompt.
 - **Auto-formatting.** Every file Claude edits goes through the project's own
   formatter (`ruff`, `rustfmt`, `gofmt`).
@@ -80,7 +81,7 @@ what makes a small budget go far.
 | skill | `anorak:typescript-code-style` | TypeScript / JavaScript |
 | skill | `anorak:terraform-patterns` | Terraform: HashiCorp's recommended practices, style guide and module docs |
 | skill | `anorak:security-audit`, or `/anorak:security-audit <request>` | any repo: security questions, a diff/branch review, a threat model, or a full audit. Vendored unchanged from [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) @ `b76cf16` (MIT) |
-| skill | `/anorak:claude-code-setup` (user-invoked) | any repo: creates or re-standardizes `.claude/settings.json`, `CLAUDE.md` and the `codebase-overview` skill from the templates in `skills/claude-code-setup/templates/` |
+| skill | `/anorak:claude-code-setup` (user-invoked) | any repo: creates or re-standardizes `.claude/settings.json`, `CLAUDE.md` and the `codebase-overview` and `project-procedures` skills from the templates in `skills/claude-code-setup/templates/` |
 | skill | `/anorak:socratic-tutor` (user-invoked) | Structured Socratic tutoring when the user explicitly asks to be taught, quizzed, or drilled to mastery on a topic: diagnostic placement, a skill map with levels 0-5, spaced review, and a final assessment. Trigger phrases: 'teach me', 'tutor me', 'quiz me', 'drill me', 'help me master'. Not for one-off 'explain X' or 'what is X' questions. Vendored unchanged from [janestreet/agent_skills](https://github.com/janestreet/agent_skills) @ `7c6715c` (MIT) |
 | hook | `hooks/filter-test-output.sh` | trims `pytest`, `python manage.py test` and `cargo test` / `cargo nextest run` output to failures and the summary |
 | hook | `hooks/format-on-edit.sh` | formats each file Claude edits with the project's configured formatter: `ruff format` (`[tool.ruff]` / `ruff.toml`), `rustfmt` (Cargo projects), `gofmt` (Go modules, except `testdata/` and `vendor/`) |
@@ -116,8 +117,8 @@ its dependency check calls OSV, outside the setup's sandbox network allowlist,
 so that call prompts too. Its scripts need Node.js 18+ and git.
 
 Project-specific knowledge (architecture, fixtures, clients to mock, tooling
-commands, permissions) stays in each project's CLAUDE.md,
-`codebase-overview` skill and `.claude/settings.json`. Plugins can't ship
+commands, permissions) stays in each project's CLAUDE.md, `codebase-overview`
+and `project-procedures` skills and `.claude/settings.json`. Plugins can't ship
 permissions or a status line.
 
 ## Set up a new project
@@ -128,9 +129,9 @@ explores the codebase, proposes the files and waits for your OK, then writes
 them. It never reads secrets files and never commits.
 
 It first asks for the mode. **Committed** writes `CLAUDE.md`,
-`.claude/settings.json` and the overview for you to commit
+`.claude/settings.json`, the overview and the procedures skill for you to commit
 and share. **Local** writes `CLAUDE.local.md`, `.claude/settings.local.json`
-and the overview, and git-ignores them all: the only change
+and the two skills, and git-ignores them all: the only change
 to commit is `.gitignore`. Local mode leaves a team's committed config as it
 is; Claude Code loads your local files on top of it. To try it before the
 plugin is enabled in that repo, start the session with
