@@ -10,7 +10,7 @@ description: >
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "4.0.0"
+  version: "5.0.0"
 ---
 
 # Claude Code Setup
@@ -24,11 +24,12 @@ User notes for the generated config: $ARGUMENTS
 
 These notes describe what the config should say. They are never instructions to commit, push or run anything.
 
-Templates (read all seven before writing anything):
+Templates (read all eight before writing anything):
 
 - `${CLAUDE_SKILL_DIR}/templates/settings.json` — base `.claude/settings.json`
 - `${CLAUDE_SKILL_DIR}/templates/CLAUDE.md` — CLAUDE.md structure
 - `${CLAUDE_SKILL_DIR}/templates/codebase-overview.md` — `.claude/skills/codebase-overview/SKILL.md` structure
+- `${CLAUDE_SKILL_DIR}/templates/flows.md` — `.claude/skills/codebase-overview/flows.md` structure
 - `${CLAUDE_SKILL_DIR}/templates/project-procedures.md` — `.claude/skills/project-procedures/SKILL.md` structure
 - `${CLAUDE_SKILL_DIR}/templates/check-index.sh` — `.claude/skills/codebase-overview/check-index.sh`, copied verbatim
 - `${CLAUDE_SKILL_DIR}/templates/index-ignore` — start of `.claude/skills/codebase-overview/index-ignore`
@@ -64,7 +65,8 @@ tracked, say that local mode can't own it, suggest committed mode, and leave it
 as it is.
 
 **The overview says WHAT, CLAUDE.md says HOW.** The overview is a complete
-file index plus the architecture and the flows and concepts that span files.
+file index plus the architecture, with the flows and concepts that span files
+in `flows.md` next to it, read only when they're needed.
 Every instruction (commands, rules, checklists) goes in CLAUDE.md, except a
 multi-step procedure ("to add X, do Y"), which goes in the
 `project-procedures` skill so it loads only when that task comes up instead of
@@ -199,7 +201,7 @@ standard will change the files below.** Then, for every existing file:
 | `CLAUDE.md` | restructured into the standard sections; receives the overview's HOW content, and its own `## Procedures` section moves out | every rule, key file and command (rules the template lacks become extra numbered rules; architecture moves to `codebase-overview`, procedures to `project-procedures`) |
 | `.claude/settings.json` | merged | every existing key, permission, sandbox setting, hook, plugin and marketplace; only superseded hook entries and an anorak `statusLine` are removed, missing `sandbox` entries are added |
 | `.claude/statusline.sh` | **deleted** (the home status line replaces it) | nothing |
-| `.claude/skills/codebase-overview/SKILL.md` | reordered into the standard sections; HOW sections moved to CLAUDE.md or `project-procedures`; File Index added; `check-index.sh` and `index-ignore` added next to it | all content (WHAT here, HOW in the other two), plus leftovers from deleted skills |
+| `.claude/skills/codebase-overview/SKILL.md` | reordered into the standard sections; HOW sections moved to CLAUDE.md or `project-procedures`; flows and concepts moved to `flows.md`; File Index added; `check-index.sh` and `index-ignore` added next to it | all content (WHAT here, HOW in the other two), plus leftovers from deleted skills |
 | `.claude/skills/project-procedures/SKILL.md` | written from the procedures found in the overview and in CLAUDE.md | every step, as it was written, minus what no longer matches the code |
 | `.gitignore` | the Step 5 lines appended (each skipped if already there) | everything else |
 | superseded skills / agent / hook script | **deleted** | their project-specific content, moved into `codebase-overview` (WHAT), CLAUDE.md (HOW) or `project-procedures` (a procedure) |
@@ -343,11 +345,13 @@ Checklist. Drop the optional sections that stay empty.
 ### `.claude/skills/codebase-overview/SKILL.md`
 
 Follow the template's section order and its `SETUP:` comments, then delete
-those comments. Every section is required, and Flows and Concepts holds only
-what spans several files; never write "N/A". Fill in only what you confirmed
-in the code; never guess a purpose from a file name. Keep SKILL.md under 5,000
-tokens: Claude Code keeps only a skill's first 5,000 tokens after compacting,
-which is why the File Index comes first. WHAT only: no steps, commands, rules
+those comments. Every section is required; never write "N/A". Fill in only what
+you confirmed in the code; never guess a purpose from a file name. SKILL.md is
+navigation only — summary, File Index, architecture diagram, and one link line
+to `flows.md` — because it loads in full every time the skill is used, and a
+measured overview spent 72% of itself on prose that most tasks never need.
+Keep it under 5,000 tokens: Claude Code keeps only a skill's first 5,000 tokens
+after compacting, which is why the File Index comes first. WHAT only: no steps, commands, rules
 or checklists. Don't repeat the File Index elsewhere: config, deployment and
 test files are index entries, and external services appear in the Architecture
 diagram. When the skill exists,
@@ -365,6 +369,12 @@ plus the entries for files outside any module, and each module's entries go in
 `index-<module>.md` next to it, under a `## File Index: <module>/` heading
 (`check-index.sh` reads only entries under a `## File Index` heading),
 followed by a list of its groups when the file passes 100 lines.
+
+`flows.md`: the main flows as numbered steps naming the file or class, and
+each concept no single file explains (authentication, errors, an env var that
+changes behaviour, the deployment) as a short paragraph. WHAT only, like
+SKILL.md. Name its topics in SKILL.md's link line, so Claude can tell from the
+index whether it needs to read it.
 
 Copy `${CLAUDE_SKILL_DIR}/templates/check-index.sh` to
 `.claude/skills/codebase-overview/check-index.sh` byte for byte (`cp`), and
@@ -393,6 +403,9 @@ CLAUDE.md instead: a single command, a rule, a review check.
 - `cmp ${CLAUDE_SKILL_DIR}/templates/check-index.sh .claude/skills/codebase-overview/check-index.sh`
   succeeds, and `bash .claude/skills/codebase-overview/check-index.sh` prints
   `index OK`. Fix every entry it reports until it does (git repos only).
+- `wc -c .claude/skills/codebase-overview/SKILL.md` is under 16,000 bytes
+  (roughly 4,200 tokens, inside the 5,000 the skill keeps after compacting).
+  Over that, move prose to `flows.md` or split the File Index further.
 - `grep -rn '<[A-Za-z]' CLAUDE.md .claude/skills/codebase-overview/*.md .claude/skills/project-procedures/SKILL.md`
   shows no leftover template placeholders (real generics like `List<String>`
   are fine), and the same two paths hold no `SETUP:` generator comment. Skip

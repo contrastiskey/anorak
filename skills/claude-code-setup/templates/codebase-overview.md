@@ -44,12 +44,9 @@ Read only the index for the module you need. If you don't know the module, grep
 
 ## Flows and Concepts
 
-<!-- SETUP: one ### per main flow (ingestion, a scheduled job) as numbered
-     steps naming the file or class, and one per concept that no single file
-     explains (authentication, errors, an env var that changes behaviour) as a
-     short paragraph. -->
+<!-- SETUP: one line, no sections here: the flows and concepts live in
+     flows.md, which Claude reads only when it needs them. -->
 
-### <Flow name>
-
-1. `<file or class>`: <what happens>
-2. `<file or class>`: <what happens>
+[flows.md](flows.md) — <the flows and cross-file concepts it covers, e.g.
+ingestion, retrieval, authentication, deployment>. Read it for how something
+works across files, not just where it lives.

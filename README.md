@@ -27,8 +27,9 @@ work instead of on noise.
   review and maintain, and fewer tokens spent writing it.
 - **A map of the codebase.** Setup writes a `codebase-overview` skill: a
   complete file index (one line per file, saying what it's for) plus the
-  architecture, data flows and external services, so Claude opens the right
-  file instead of exploring. A script checks that the index matches the repo,
+  architecture, so Claude opens the right file instead of exploring. The data
+  flows and cross-file concepts sit in a `flows.md` next to it, read only when
+  a task needs them. A script checks that the index matches the repo,
   and a hook asks Claude to fix it when it drifts. Commands and review rules go
   in `CLAUDE.md`; the repo's multi-step procedures go in a `project-procedures`
   skill, which loads only when one of those tasks comes up.

@@ -74,7 +74,8 @@ Its File Index lists every file: when you add, remove, or rename one, update
 its entry. `bash .claude/skills/codebase-overview/check-index.sh` reports what
 is missing or stale (the anorak plugin also runs it when you finish a turn).
 When a change reshapes a layer, module, data flow, external dependency,
-environment variable, or test setup, update the overview's other sections too.
+environment variable, or test setup, update the overview's other sections and
+its `flows.md` too.
 The overview says only what exists and where; commands, testing rules and
 review rules go in this file, and a multi-step procedure goes in the
 `project-procedures` skill, which loads only when that task comes up.
