@@ -11,7 +11,7 @@ description: >
   an endpoint or a new domain.
   DO NOT TRIGGER when: the project does not use FastAPI.
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # FastAPI Patterns
@@ -148,34 +148,19 @@ code paths bought on speculation.
 
 ## Async routes
 
-Every route and every service method that touches I/O is `async def`. FastAPI
-runs `sync` routes in a threadpool, so both work — but mixing them carelessly is
-what bites.
+Every route and every service method that touches I/O is `async def`. Both
+styles work, so the danger is the mix: **one blocking call inside an `async def`
+stalls the whole event loop**, not just that request. Sync SDKs, sync HTTP and
+file reads go through `asyncio.to_thread`.
 
-- **Never** call a blocking function (sync HTTP, file reads, sync SDKs) inside
-  an `async def` route or service — it stalls the whole event loop, not just
-  that request.
-- Offload sync SDKs with `asyncio.to_thread`
-  (`fastapi.concurrency.run_in_threadpool` is equivalent in a route):
-
-```python
-session_obj = await asyncio.to_thread(stripe.checkout.Session.create, ...)
-```
-
-- CPU-heavy work can be offloaded the same way, but threads don't beat the
-  GIL — anything genuinely CPU-bound at scale belongs in a task handler, not a
-  request.
+CPU-heavy work offloads the same way but doesn't beat the GIL — anything
+genuinely CPU-bound at scale belongs in a task handler, not a request.
 
 ## Pydantic
 
-**Push validation into the schema.** Use `Field` constraints, enums, and typed
-URLs rather than hand-rolled checks in views or services:
-
-```python
-class ConversationCreate(RequestModel):
-    title: str | None = None
-    collection_ids: list[uuid.UUID] = Field(min_length=1)  # 422 when empty
-```
+**Push validation into the schema** — `Field` constraints, enums and typed
+URLs, not hand-rolled checks in a view or service. A `ValueError` from a
+validator becomes a 422, so it covers rules the type system can't express.
 
 **Never subclass `pydantic.BaseModel` directly.** Every schema inherits from one
 of the three bases in `src/utils/models.py`:
@@ -197,16 +182,9 @@ tree — it is `BaseSettings`.
 Keep `CustomModel` empty unless there's a measured reason: it runs for every
 schema, and a wildcard `field_serializer` on it costs ~3x on serialization.
 
-Other conventions:
-
-- Reuse the DB enums from `src/db/schema.py` in schemas — don't restate the
-  values.
-- A `ValueError` raised in a validator surfaces as a 422 with detail, so it is a
-  fine way to express a rule the type system can't.
-- Validation the *service* must compute (e.g. a move that would create a
-  cycle) is not schema work — raise `InvalidInputError` instead.
-- Pydantic merges `model_config` down the inheritance chain, so a model needing
-  an extra key declares just that key without losing what the base sets.
+- Reuse the DB enums from `src/db/schema.py`; don't restate the values.
+- Validation the *service* must compute (a move that would create a cycle) is
+  not schema work — raise `InvalidInputError` (line 3, not line 2).
 
 ## Settings
 
@@ -261,9 +239,6 @@ returns. No business logic, no branching on domain outcomes, no database or
 external API calls, no `HTTPException` for domain errors.
 
 ```python
-router = APIRouter(prefix="/documents", tags=["documents"])
-
-
 @router.post(
     "", response_model=DocumentCreateResponse, status_code=status.HTTP_202_ACCEPTED
 )
@@ -272,30 +247,21 @@ async def create_document(
     user: User = Depends(get_current_user),
     service: DocumentService = Depends(get_document_service),
 ) -> DocumentCreateResponse:
-    """Create a document row and enqueue its ingestion task (202 Accepted).
-
-    Args:
-        body: The document's source type and origin.
-        user: The authenticated user.
-        service: The injected document service.
-
-    Returns:
-        The new id, status, and optional upload URL.
-    """
+    """Create a document row and enqueue its ingestion task."""
     return await service.create(user.id, body)
 ```
 
-Help the generated docs: always set `response_model`, a non-default
-`status_code` where it applies (202 for enqueued work, 201 for creation, 204 for
-delete), `tags` on the router, and a docstring — FastAPI uses it as the
-description.
+The generated docs are the API's documentation, so they get the same care as
+the code: `response_model` always, the status code that fits (202 enqueued, 201
+created, 204 deleted), `tags` on the router, and a docstring, which FastAPI uses
+as the description.
 
-`user_id` is **never** a request parameter. It comes from `get_current_user`.
+`user_id` is **never** a request parameter — it comes from `get_current_user`.
 
 ## REST conventions
 
-Paths are plural nouns, nesting mirrors ownership, and the same path variable
-name is reused so dependencies compose:
+Nesting mirrors ownership, and the same path variable name is reused across
+routes so dependencies compose:
 
 ```
 GET    /collections/{collection_id}
@@ -311,24 +277,22 @@ hand-copied predicate.
 
 ## Idempotency
 
-Clients retry, and queues redeliver. Anything that creates a row, moves money
+Clients retry and queues redeliver, so anything that creates a row, moves money
 or sends a message has to survive being called twice.
 
-- **A write that must not happen twice takes an `Idempotency-Key` header.** The
-  handler stores the key with the response it produced and returns that stored
-  response on a repeat, so a retry after a dropped connection is free. The key
-  is unique *in the database* — line 4, not a lookup followed by an insert,
-  which two concurrent retries both pass.
-- **Task handlers are idempotent by construction**, since the queue's at-least-
-  once delivery is not negotiable. A status transition does it:
-  `UPDATE ... WHERE id = :id AND status = 'pending'`, and zero rows affected
-  means another delivery already did the work — not an error.
+- **A write that must not happen twice takes an `Idempotency-Key` header**
+  (or whatever the repo's clients already send). Store the key with the
+  response it produced and replay that response on a repeat. The key is unique
+  *in the database* — line 4, not a lookup then an insert, which two concurrent
+  retries both pass.
+- **Task handlers are idempotent by construction**, since at-least-once
+  delivery isn't negotiable. A status transition does it:
+  `UPDATE ... WHERE id = :id AND status = 'pending'` — zero rows affected means
+  another delivery got there first, which is a success, not an error.
 - `PUT` and `DELETE` are idempotent by definition; make them so in fact. A
-  repeated `DELETE` must not delete something else, and a repeated `PUT` must
-  not append.
-- `POST` without a key stays non-idempotent, which is fine for anything the
-  client can safely repeat — say so in the endpoint's docstring rather than
-  leaving the caller to find out.
+  repeat must not delete something else or append again.
+- A `POST` without a key stays unsafe to repeat. Say so in its docstring rather
+  than leaving the caller to discover it.
 
 ## Services
 
@@ -346,29 +310,26 @@ imports FastAPI, and signals outcomes by raising from `src/errors.py`:
 to statuses; Starlette walks the MRO, so a new subclass only needs an entry in
 that map.
 
-The boundary is not ceremony: the same service runs under a route today, a task
-handler tomorrow and a CLI command when someone needs to backfill. Only one of
-the three can do anything with a 404.
+That boundary isn't ceremony: the same service runs under a route today, a task
+handler tomorrow and a CLI backfill next week, and only one of the three can do
+anything with a 404.
 
-**The interface the caller sees.** The point of the class is that a caller can
+**The interface the caller sees** — the point of the class is that a caller can
 use it without reading it:
 
-- A few public methods named in the domain's language — `create`, `cancel`,
-  `reindex` — everything else `_`-prefixed.
+- A few public methods named in the domain's language (`create`, `cancel`,
+  `reindex`), everything else `_`-prefixed.
 - **Domain values in, domain objects out.** A `Request`, a raw body dict or a
-  `Response` in a service signature defeats the point; a Pydantic model of the
-  domain's own is fine.
-- **If the caller must call three methods in a fixed order, that order is one
-  method.**
-- A service method either completes or raises; it never returns a half-applied
-  state.
+  `Response` in a signature defeats the point; the domain's own Pydantic models
+  are fine.
+- **A fixed call sequence is one method**, not three the caller must order.
+- A method either completes or raises; it never returns a half-applied state.
 
-**When one service grows too many purposes**, a class whose description needs
-an "and" is two — `service/` as a package with `base.py` holding the shared
-collaborators and helpers, specialized services beside it, and `__init__.py`
-re-exporting so `dependencies.py` doesn't change. One class until it genuinely
-has two purposes, though: a service with four methods is not a package waiting
-to happen.
+**A service whose description needs an "and" is two.** Then `service/` becomes a
+package: `base.py` for the shared collaborators and helpers, the specialized
+services beside it, `__init__.py` re-exporting so `dependencies.py` doesn't
+change. One class until it genuinely has two purposes, though — a service with
+four methods is not a package waiting to happen.
 
 Ownership goes through one helper, so the 404-not-403 rule lives in one place:
 
@@ -384,16 +345,13 @@ the legacy `Query`. Async means `async_sessionmaker` and `AsyncSession`, and
 migrations mean Alembic. Most SQLAlchemy code in the wild (and in a model's
 training data) is 1.x style, so this is a thing to check rather than assume.
 
-Not SQLModel, and the reason is design rather than maintenance — it is active
-and popular. It makes one class the table *and* the API schema, which is
-exactly what **Lines of defense against bad input** and **Schema and API
-design** argue against: the response model stops being a decision and becomes
-whatever the columns are, so a new column is a new public field and a private
-one needs an exception. Keeping `src/db/schema.py` and a domain's `models.py`
-apart costs a `model_validate(row)` — which is what `ResponseModel`'s
-`from_attributes` is for — and buys a contract that changes when you decide it
-does. Nor Tortoise, Peewee or Piccolo: smaller ecosystems, and Alembic is the
-migration story everything else is measured against.
+Not SQLModel — the objection is its design, not its health. One class as both
+the table and the API schema makes the response model stop being a decision: a
+new column is a new public field, and a private one needs an exception. Keeping
+`src/db/schema.py` and a domain's `models.py` apart costs a
+`model_validate(row)`, which is what `ResponseModel`'s `from_attributes` is
+for. Nor Tortoise, Peewee or Piccolo: smaller ecosystems, and Alembic is the
+migration story the others are measured against.
 
 **SQL-first, Pydantic-second.** Let Postgres do joins, filtering, ordering, and
 aggregation; don't pull rows into Python to post-process them. Hot paths may be
@@ -404,16 +362,12 @@ same mistake: hand-written row mapping and no autogenerated migration.
 
 - **Invariants belong in the table** — unique, check and foreign-key
   constraints and `NOT NULL` in `src/db/schema.py`, not only in a service
-  method (see **Lines of defense against bad input**). A constraint is also
-  cheaper than the read-modify-write it replaces.
-- **Load relations explicitly.** Under async SQLAlchemy a lazy load outside the
-  session's greenlet raises `MissingGreenlet` rather than quietly N+1-ing, so
-  say what you need up front: `selectinload()` for collections,
-  `joinedload()` for a single related row. A `ResponseModel` walking relations
-  is where the problem surfaces.
-- Pin the query count of a path that must not N+1 with an echo-count or a
-  fixture that fails on a second round trip; "it felt fast locally" is not a
-  measurement.
+  method (line 4). A constraint also costs less than the read-modify-write it
+  replaces.
+- **Load relations explicitly**: `selectinload()` for collections,
+  `joinedload()` for a single related row. Under async SQLAlchemy a lazy load
+  outside the session's greenlet raises `MissingGreenlet` rather than quietly
+  N+1-ing, and a `ResponseModel` walking relations is where it surfaces.
 
 ## Transactions and the session
 
@@ -466,8 +420,6 @@ loss nobody would page about.
 - Migrations must be static and reversible. Raw DDL autogenerate cannot see
   (extensions, enum types, special indexes) is hand-written in the migration,
   not in `schema.py`.
-- Give revisions a descriptive slug:
-  `alembic revision --autogenerate -m "add document language"`.
 - Table naming: `lower_case_snake`, **singular** (`document`,
   `message_citation`), `_at` suffix for datetimes. Avoid reserved words as
   table names (`user` → `app_user`).
@@ -475,7 +427,7 @@ loss nobody would page about.
 ## Tests
 
 Async client from day zero, dependency overrides instead of monkeypatching.
-General rules are in `anorak:python-tests`.
+General rules: `anorak:python-tests`.
 
 - Service tests build the service directly and assert domain errors with
   `pytest.raises(NotFoundError | ConflictError | InvalidInputError)` —
@@ -489,21 +441,16 @@ General rules are in `anorak:python-tests`.
 migration, a query's SQL, a `with_for_update` — the fixtures matter more than
 the test:
 
-- One engine for the whole run; **each test inside a transaction that is rolled
-  back** at teardown. SQLAlchemy documents this as *joining a session into an
-  external transaction*: open a `Connection`, begin a transaction on it, bind
-  the session to that connection, roll back at the end. Since 2.0 it needs no
-  event handlers — most recipes online still show the old ones.
-- Override `get_sessionmaker` so the app under test binds to that same
-  connection, or the endpoint and the assertions sit in different transactions
-  and see different rows.
-- Keep the engine and the tests on one event loop. An engine created under a
-  different loop fails later, somewhere unrelated, with a pool error that names
-  nothing useful — `asyncio_mode = "auto"` and a session-scoped loop, not a
-  per-test one.
-- A test that asserts on `on_commit`-style sequencing or on a committed row
-  can't use the rollback fixture: give it its own database or truncate after,
-  and expect it to be slower.
+- One engine for the whole run, **each test inside a transaction rolled back**
+  at teardown — SQLAlchemy's *joining a session into an external transaction*
+  recipe, which since 2.0 needs none of the event handlers most write-ups still
+  show.
+- Override `get_sessionmaker` onto that same connection, or the endpoint and
+  the assertions sit in different transactions and see different rows.
+- Keep the engine and the tests on one event loop — a cross-loop engine fails
+  later, somewhere unrelated, with a pool error that names nothing useful.
+- A test asserting on a committed row can't use the rollback fixture: give it
+  its own database or truncate after, and expect it to be slower.
 
 ```python
 @pytest.mark.asyncio
@@ -519,10 +466,6 @@ async def test_collection_not_found_returns_404():
     assert response.status_code == 404
     assert response.json()["detail"] == "collection not found"
 ```
-
-## Formatting
-
-`ruff format .` (usually `make format`). Formatting is not a review topic.
 
 ## Adding a domain
 
