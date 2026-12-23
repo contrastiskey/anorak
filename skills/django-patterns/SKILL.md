@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: the project does not use Django, or only reading Django
   code without changing or reviewing it.
 metadata:
-  version: "2.7.0"
+  version: "2.7.1"
 ---
 
 # Django Patterns
@@ -90,12 +90,14 @@ orders/
 - Split on a seam the domain already has. If there's no obvious grouping, the
   length is a symptom and the design is the problem (see **Schema and API
   design**).
-- **Models have one hard requirement**: Django imports only `models/__init__.py`,
-  and its docs are explicit — "You must define or import all models in your
-  application's `models.py` or `models/__init__.py`." A model missing from
-  that file is a model the app registry never sees, and `makemigrations` will
-  cheerfully write a migration deleting its table. Moving a model between
-  modules inside the same app changes no `app_label` and needs no migration.
+- **A `models/` package is first-class** — Django's own docs name
+  `models/__init__.py` alongside `models.py`, `app_label` is only needed for a
+  model defined outside an installed app, and moving a model between modules
+  inside the app needs no migration. The one thing to remember is Python's,
+  not Django's: `AppConfig.import_models()` imports `<app>.models` and nothing
+  else, so `models/__init__.py` has to import the submodules or those model
+  classes never execute. A model the registry never sees is one
+  `makemigrations` writes a deletion for.
 - Signals still need connecting from `AppConfig.ready()` after the split, and
   an unimported `signals/` submodule is a receiver that silently never fires.
 
