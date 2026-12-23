@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: the project does not use Django, or only reading Django
   code without changing or reviewing it.
 metadata:
-  version: "2.6.0"
+  version: "2.7.0"
 ---
 
 # Django Patterns
@@ -43,7 +43,8 @@ Client → Permission → View → Serializer → Service → ORM / external cli
 ```
 
 - One app per domain, each owning its `models.py`, `views.py`, `services.py`,
-  `urls.py`, `admin.py`, `forms.py`, `tasks.py` and `migrations/`.
+  `serializers.py`, `exceptions.py`, `urls.py`, `admin.py`, `tasks.py` and
+  `migrations/` — any of which becomes a package once it grows (below).
 - **Business logic lives in the service layer.** Not in views, not in
   serializers, not in model `save()` overrides, not in signals, not in
   templates. A view resolves input, calls a service, returns the result. A
@@ -57,6 +58,46 @@ command, a task handler and a test. Everything that isn't in the service has
 to be reached through an HTTP request, so logic in a view is logic you can
 only exercise one way — and logic in `save()` or a signal fires on paths
 nobody was thinking about, including fixtures and migrations.
+
+### Splitting a module that has grown
+
+**Past about 2,000 lines, a module becomes a package.** `models.py`,
+`views.py`, `serializers.py`, `filters.py`, `exceptions.py`, `signals.py`,
+`admin.py` and `tasks.py` all get the same treatment — the same move as
+splitting an overgrown service (**When one service grows too many purposes**):
+
+```
+orders/
+├── views/
+│   ├── __init__.py        # re-exports every view the URLconf imports
+│   ├── auth_views.py
+│   ├── order_views.py
+│   └── account_views.py
+└── serializers/
+    ├── __init__.py
+    ├── order_serializers.py
+    └── account_serializers.py
+```
+
+- Keep the kind in the filename (`order_views.py`, not `orders.py`), so a file
+  open on its own says what it is and a grep for `_views` finds the layer.
+- **Group the same way across siblings.** If views split into auth / order /
+  account, serializers and filters split the same way. A reader who knows
+  where a view lives can then guess the serializer's path instead of searching
+  for it.
+- `__init__.py` re-exports and holds nothing else, so `urls.py`, every import
+  and every test stay as they were.
+- Split on a seam the domain already has. If there's no obvious grouping, the
+  length is a symptom and the design is the problem (see **Schema and API
+  design**).
+- **Models have one hard requirement**: Django imports only `models/__init__.py`,
+  and its docs are explicit — "You must define or import all models in your
+  application's `models.py` or `models/__init__.py`." A model missing from
+  that file is a model the app registry never sees, and `makemigrations` will
+  cheerfully write a migration deleting its table. Moving a model between
+  modules inside the same app changes no `app_label` and needs no migration.
+- Signals still need connecting from `AppConfig.ready()` after the split, and
+  an unimported `signals/` submodule is a receiver that silently never fires.
 
 ## Lines of defense against bad input
 
