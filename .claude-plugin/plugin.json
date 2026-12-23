@@ -1,6 +1,6 @@
 {
   "name": "anorak",
-  "version": "0.42.0",
+  "version": "0.42.1",
   "description": "Shared Claude Code conventions, skills and hooks for any project",
   "author": {
     "name": "contrastiskey"
