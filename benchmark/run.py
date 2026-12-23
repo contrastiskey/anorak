@@ -42,7 +42,7 @@ PYTHON = "3.13"
 # Setup and work both run on Opus, the model used for real development.
 MODEL = "opus"
 PLUGIN_CACHE = Path.home() / ".claude" / "plugins" / "cache"
-DEPENDENCIES = ("ponytail/ponytail", "typesafe-ai/typesafe")
+DEPENDENCIES = ("ponytail/ponytail",)
 SETUP_PROMPT = "/anorak:claude-code-setup"
 # Left out of the plugin arm after setup: both arms get the same permissions and
 # sandbox from the runner. The runner also skips the status line: it is display only.

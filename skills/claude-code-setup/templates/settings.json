@@ -91,12 +91,6 @@
         "source": "github",
         "repo": "DietrichGebert/ponytail"
       }
-    },
-    "typesafe-ai": {
-      "source": {
-        "source": "github",
-        "repo": "typesafe-ai/skills"
-      }
     }
   },
   "enabledPlugins": {

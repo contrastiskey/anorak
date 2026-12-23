@@ -39,7 +39,7 @@ HIDDEN = BENCH / "hidden.json"
 TOOLS = BENCH / ".venv-tools"
 RUFF = "ruff==0.17.3"
 TOKEN_KEYS = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
-PLUGINS_UNDER_TEST = ["anorak", "ponytail", "typesafe"]
+PLUGINS_UNDER_TEST = ["anorak", "ponytail"]
 # Upstream test files: the test project and every tests package or module.
 TEST_PATHSPECS = ["wagtail/test", ":(glob)wagtail/**/tests/**", ":(glob)wagtail/**/tests.py"]
 SETUP_FILES = [":!CLAUDE.md", ":!.claude"]  # left out of the measured diff

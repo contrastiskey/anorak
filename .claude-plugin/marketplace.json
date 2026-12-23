@@ -5,8 +5,7 @@
     "name": "contrastiskey"
   },
   "allowCrossMarketplaceDependenciesOn": [
-    "ponytail",
-    "typesafe-ai"
+    "ponytail"
   ],
   "plugins": [
     {

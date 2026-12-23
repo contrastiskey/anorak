@@ -159,7 +159,6 @@ From a terminal, without opening Claude Code:
 
 ```bash
 claude plugin marketplace add DietrichGebert/ponytail
-claude plugin marketplace add typesafe-ai/skills
 claude plugin marketplace add contrastiskey/anorak
 claude plugin install anorak@anorak
 ```
@@ -175,9 +174,6 @@ who trusts the repo is prompted to install it:
     },
     "ponytail": {
       "source": { "source": "github", "repo": "DietrichGebert/ponytail" }
-    },
-    "typesafe-ai": {
-      "source": { "source": "github", "repo": "typesafe-ai/skills" }
     }
   },
   "enabledPlugins": { "anorak@anorak": true }
@@ -188,13 +184,12 @@ Or inside Claude Code:
 
 ```
 /plugin marketplace add DietrichGebert/ponytail
-/plugin marketplace add typesafe-ai/skills
 /plugin marketplace add contrastiskey/anorak
 /plugin install anorak@anorak
 ```
 
-`anorak` depends on `ponytail@ponytail` and `typesafe@typesafe-ai`; installing it
-installs and enables both. Disabling either one disables `anorak`.
+`anorak` depends on `ponytail@ponytail`; installing it installs and enables
+ponytail too, and disabling ponytail disables `anorak`.
 
 ## Update
 
@@ -220,7 +215,7 @@ Then, in each project that was set up before the rename: replace `eetc` and
 `enabledPlugins` (see [Install](#install)), and rename any `eetc:` skill
 references in `CLAUDE.md` to `anorak:`. Re-running
 `/anorak:claude-code-setup` does the same from the current templates.
-`ponytail` and `typesafe-ai` are unaffected.
+`ponytail` is unaffected.
 
 ## Licence
 

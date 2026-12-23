@@ -1,8 +1,8 @@
 #!/bin/bash
 # Runs the skill trigger evals. `claude plugin eval` runs in isolation, where
-# our declared dependencies (ponytail, typesafe) aren't installed, and a plugin
-# with missing dependencies silently doesn't load. So it evaluates a temp copy
-# of this plugin without the `dependencies` field.
+# our declared dependency (ponytail) isn't installed, and a plugin with a
+# missing dependency silently doesn't load. So it evaluates a temp copy of this
+# plugin without the `dependencies` field.
 # Extra args go to `claude plugin eval`, e.g. --case rust-tests --runs 1
 set -eo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)

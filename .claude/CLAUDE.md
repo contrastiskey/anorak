@@ -59,5 +59,5 @@ passes `--scaffold`. Every run is a real
 Claude session on the user's account: one case-run costs about $0.05 to
 $0.20, so a full run is roughly $2 to $7 — ask before running the full set.
 The script evaluates a temp copy of the plugin without `dependencies`,
-because the isolated eval session can't install ponytail or typesafe and
-would silently skip the plugin. Reports go to `evals/results/` (git-ignored).
+because the isolated eval session can't install ponytail and would silently
+skip the plugin. Reports go to `evals/results/` (git-ignored).

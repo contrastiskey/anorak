@@ -1,12 +1,11 @@
 {
   "name": "anorak",
-  "version": "0.23.1",
+  "version": "0.24.0",
   "description": "Shared Claude Code conventions, skills and hooks for any project",
   "author": {
     "name": "contrastiskey"
   },
   "dependencies": [
-    "ponytail@ponytail",
-    "typesafe@typesafe-ai"
+    "ponytail@ponytail"
   ]
 }

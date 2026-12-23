@@ -63,14 +63,14 @@ Each arm works in its own copy of the repo, so the two can run side by side.
 
 | | plugin | baseline |
 |---|---|---|
-| Plugins | anorak from this repo's working tree, plus ponytail and typesafe from your plugin cache, frozen per run | none |
+| Plugins | anorak from this repo's working tree, plus ponytail from your plugin cache, frozen per run | none |
 | Project files | `CLAUDE.md` and `codebase-overview`, written for Wagtail by `/anorak:claude-code-setup` in that run | none (Wagtail's own `AGENTS.md`, in both arms) |
 | Everything else | identical: Claude Code version, model (Opus, for setup and work), effort, prompts, repo, venv, sandbox, permission mode, tools (questions, plan mode and web tools off), no MCP servers, no user settings, no auto memory | |
 
 Isolation is checked, not assumed. `score.py` reads every session's startup
-record: a baseline session must load none of anorak, ponytail or typesafe, and a
-plugin session must load all three. A run that breaks this is flagged at the top
-of the summary. Your own user-scope plugins never load, because the runner
+record: a baseline session must load neither anorak nor ponytail, and a plugin
+session must load both. A run that breaks this is flagged at the top of the
+summary. Your own user-scope plugins never load, because the runner
 passes `--setting-sources project,local` and strips `CLAUDE_*` variables
 inherited from a parent session.
 
@@ -116,8 +116,8 @@ says the result is anecdotal.
 ## Run it
 
 Needs `claude`, `git`, `uv` and `tar`, network access to GitHub and PyPI, and the
-anorak plugin installed once (its ponytail and typesafe copies come from your
-plugin cache).
+anorak plugin installed once (its ponytail copy comes from your plugin
+cache).
 
 ```bash
 # 1. Build and check the measuring stick, free (a few minutes): clones Wagtail,
@@ -179,8 +179,8 @@ the work sessions and the review. The plugin's own hook still moves
 - The status line needs a person to look at it, so it's out of scope.
 - The judge is Claude reviewing Claude's code. It's blind and the same for both
   arms, but it isn't a human review. Spot-check the cited evidence.
-- The plugin arm is the whole package (setup, hooks, skills, ponytail,
-  typesafe). To find out which part does the work, ablate one part at a time.
+- The plugin arm is the whole package (setup, hooks, skills, ponytail). To
+  find out which part does the work, ablate one part at a time.
 
 ## Files
 
