@@ -8,7 +8,7 @@ description: >
   working in a non-Python language.
 user-invocable: false
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
 ---
 
 # Python Test Conventions
@@ -18,6 +18,13 @@ subclasses, and not Django's `TestCase` (use `pytest-django`). Which fixtures
 exist, which clients to fake and the run command are project-specific — see the
 repo's CLAUDE.md or `codebase-overview` skill. Framework test patterns live in
 `anorak:fastapi-patterns` / `anorak:django-patterns`.
+
+**An existing suite's framework wins.** In a repo whose tests are
+`unittest.TestCase` or Django `TestCase`, write new tests that way and follow
+the conventions already there — a suite split between two frameworks is worse
+than either one, and the rules below that aren't pytest-specific still apply.
+Converting a suite is its own piece of work, proposed separately, never
+something to start while adding a test.
 
 ## Rules
 

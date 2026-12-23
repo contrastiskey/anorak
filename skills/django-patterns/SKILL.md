@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: the project does not use Django, or only reading Django
   code without changing or reviewing it.
 metadata:
-  version: "3.2.0"
+  version: "3.3.0"
 ---
 
 # Django Patterns
@@ -516,7 +516,9 @@ Structure and assertions: `anorak:python-tests`.
 - **pytest and `pytest-django`**, not `django.test.TestCase`. Test functions,
   fixtures in `conftest.py`, `@pytest.mark.django_db` (or the `db` fixture)
   where the database is needed and nothing where it isn't — a test class
-  hierarchy is the thing `anorak:python-tests` exists to avoid.
+  hierarchy is the thing `anorak:python-tests` exists to avoid. In a repo whose
+  suite is already Django `TestCase`, that suite wins: write new tests its way,
+  and read the Django equivalents of the fixtures below from Django's docs.
 - `transactional_db` only where the test needs real commits; it truncates
   tables instead of rolling back and is markedly slower.
 - **Test services directly**, with fakes passed to the constructor — that's
