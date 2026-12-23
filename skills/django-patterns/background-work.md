@@ -50,25 +50,14 @@ parses the payload and calls the service, nothing more.
 
 ## Django's Tasks framework (6.0+)
 
-`@task` on a module-level function, `.enqueue()` to queue it, configured
-through the `TASKS` setting:
+`@task` on a module-level function, `.enqueue()` to queue it, the `TASKS`
+setting to configure it. Two things the API doesn't advertise:
 
-```python
-from django.tasks import task
-
-
-@task
-def confirm_order(order_pk):
-    ...
-
-
-confirm_order.enqueue(order_pk=order.pk)
-```
-
-Django queues tasks but does not run them — a worker process or external
-service does, and the built-in backends (`ImmediateBackend`, `DummyBackend`)
-are for development and tests only. Arguments and return values are serialized
-to JSON.
+- **Django queues tasks but does not run them.** The built-in backends
+  (`ImmediateBackend`, `DummyBackend`) are for development and tests; anything
+  else needs a worker process or service you provide.
+- Arguments and return values are serialized to JSON, so a model instance
+  can't be passed even if the signature would take one.
 
 On an older Django, or a project that already has Celery, RQ or dramatiq, use
 what's there. A repo with a queue doesn't need a second one.

@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: the project does not use Django, or only reading Django
   code without changing or reviewing it.
 metadata:
-  version: "3.0.0"
+  version: "3.1.0"
 ---
 
 # Django Patterns
@@ -23,6 +23,10 @@ lists the options; this picks one. APIs here are checked against
 [DRF's](https://www.django-rest-framework.org/); shapes are what has held up in
 production. [HackSoft's styleguide](https://github.com/HackSoftware/Django-Styleguide)
 argues the service layer at greater length.
+
+It also leaves out what you already know: the framework's own API tour, the
+deployment checklist, and anything Django enforces by raising. If a rule here
+could be replaced by a link to the docs, it shouldn't be here.
 
 Python style is `anorak:python-code-style`, test structure
 `anorak:python-tests`. The project's own services, permission classes, data
@@ -272,13 +276,9 @@ four can do anything with a 400.
 - Never return a status code, a `Response`, or an `{"error": ..., "code": 400}`
   dict from a service either.
 
-**Which exception:** the standard ones where they fit — `ValueError` for a
-value wrong on its face, `TypeError`, `LookupError` / `KeyError`,
-`PermissionError`. A custom `InvalidQuantityError` meaning exactly `ValueError`
-is a synonym the caller has to learn. Write a custom exception when the caller
-must tell *this* failure from every other to react to it: `InsufficientStock`,
-`PaymentDeclined`, `RateLimited` are decisions, not bad values. One base per
-domain in the app's `exceptions.py`:
+Which exception to raise, and the rules on catching and chaining, are in
+`anorak:python-code-style`. Django-specific: one base exception per domain, in
+the app's `exceptions.py`, so a caller can catch the domain or one case:
 
 ```python
 class OrderError(Exception):
@@ -297,9 +297,7 @@ class InsufficientStock(OrderError):
   `ReturnBadRequest`.
 
 **In clients**, translate: the vendor's `HTTPError`, `Timeout`,
-`JSONDecodeError` and malformed payloads become the client's own exceptions,
-with `raise ... from exc` always, so the traceback still says which call
-failed.
+`JSONDecodeError` and malformed payloads become the client's own exceptions.
 
 ```python
         try:
@@ -322,16 +320,11 @@ vendor status may decide which exception to raise; it never leaves the client.
 
 - Catch only what you can act on. A service that swallows a failure and returns
   `None` moves the error three layers away with the cause gone.
-- No bare `except:`, no `except Exception: pass`, no `except Exception: return
-  None`. Where a broad catch is right (a sweep that must not stop on one bad
-  row), log with the identifiers and continue deliberately, row by row.
 - Wrap a group of writes in `atomic()` so a raise leaves no half-applied state.
 - **Translate `IntegrityError`** into the domain's exception — the caller needs
   `DuplicateOrder`, not a constraint name. Catch it inside its own `atomic()`
   block: once a transaction has hit one it is broken and nothing further runs
   in it.
-- Log where you have the context and raise onward; don't log the same failure
-  at every level.
 
 **In the view layer**, domain failures become HTTP, in one place — a project
 `EXCEPTION_HANDLER`, not a `try` / `except` in thirty views:
@@ -354,12 +347,8 @@ which is the whole reason they are not HTTP exceptions.
 
 What to model: **Schema and API design**. How to express it in Django:
 
-- `__str__` on every model, explicit `related_name` on every relation, explicit
-  `on_delete` on every `ForeignKey`.
-- Choices as `TextChoices` / `IntegerChoices`, never bare string literals
-  compared in code.
-- Avoid `null=True` on text fields — the empty string is the blank value.
-  `blank=True` is about form validation, `null=True` about the column.
+- Name a `TextChoices` member in code, never the string it maps to: a bare
+  `"pending"` comparison is the thing that survives a rename.
 - Put invariants in the database, the one line of defense a migration, a shell
   session or the admin can't walk past:
 
@@ -396,32 +385,24 @@ class Order(models.Model):
 
 ## Queries
 
-The ORM fetches one row at a time for anything not already loaded, so N+1 is
-the default and has to be designed away.
+N+1 is the ORM's default behaviour, so it has to be designed away rather than
+noticed later. Beyond `select_related()` / `prefetch_related()`:
 
-- `select_related()` for forward `ForeignKey` / `OneToOneField`,
-  `prefetch_related()` for many-to-many and reverse relations.
 - **Django 6.1**: `QuerySet.fetch_mode(models.FETCH_PEERS)` batches a missed
   field across the whole queryset — two queries instead of 1+N, without naming
-  relations up front. `models.FETCH_RAISE` raises `FieldFetchBlocked` instead
-  of querying, which proves a path has no lazy fetches.
-- Do the work in the database: `update()` / `delete()` on a queryset,
-  `values_list()` for rows rather than instances, `exists()` rather than
-  `count()` to ask whether anything matches, `iterator()` for a result set too
-  large to hold — and none of them when you're about to evaluate the queryset
-  anyway.
-- Reusable query logic goes on a `QuerySet` via `as_manager()` (or
-  `Manager.from_queryset()`), not copied into views.
+  the relations up front. `models.FETCH_RAISE` raises `FieldFetchBlocked`
+  instead of querying, which proves a path has no lazy fetches.
+- Reusable query logic goes on a `QuerySet` via `as_manager()`, not copied into
+  views and not wrapped in a service method that only filters.
 - Measure before rewriting: `assertNumQueries` says how many, `explain()` says
   why one is slow.
 
 ## Transactions
 
-- `transaction.atomic()` around writes that must land together.
-  `atomic(durable=True)` fails loudly if nested, for an outermost guarantee.
 - **Side effects go in `transaction.on_commit()`** — emails, task enqueues,
   cache purges, webhooks. Inside the transaction they run for work that may
   still roll back, and a task can start before its rows are visible.
+  `atomic(durable=True)` fails loudly if nested, for an outermost guarantee.
 
 ```python
 with transaction.atomic():
@@ -453,11 +434,7 @@ validation.
   `permission_classes` where the rules differ.
 - Least machinery that fits: `APIView` for one endpoint, `generics.*` for
   standard CRUD, `ViewSet` plus a router when a resource has the full set.
-- `serializer.is_valid(raise_exception=True)` — DRF turns it into a 400 with
-  field errors, so no manual error response.
-- `ModelSerializer` for models, a plain `Serializer` for input that isn't one
-  (query parameters). Validation lives there: `validate_<field>()` for a field,
-  `validate()` for rules spanning fields.
+  Validation belongs in the serializer, not in the view body.
 - Set the view's `queryset` / `get_queryset()` with `select_related` /
   `prefetch_related` applied — a serializer walking relations is where DRF
   N+1s appear.
@@ -495,8 +472,6 @@ shapes, the dispatch helper and the handler rules. Every time you enqueue:
 
 - Secrets come from the environment, never a committed file. The repo's
   CLAUDE.md says where they're stored and how to add one.
-- `DEBUG = False` and a real `ALLOWED_HOSTS` outside development; run
-  `manage.py check --deploy` before shipping a settings change.
 - **One settings module that reads the environment**, not a module per
   environment — those drift, and the one that breaks is the one nobody runs
   locally. Behaviour differences are named settings with safe defaults
@@ -511,40 +486,34 @@ shapes, the dispatch helper and the handler rules. Every time you enqueue:
 
 ## Migrations
 
-- Run `makemigrations` with the model change and commit both together; a model
-  change without its migration is a broken deploy.
-- Read the generated file before committing, and name data migrations
-  descriptively.
-- `RunPython(forwards, reverse)` — without `reverse_code` it can't be
-  unapplied, and `RunPython.noop` is the honest reverse when there's nothing to
-  undo.
-- Keep schema changes and data backfills in separate migrations, with
+- The migration is committed with the model change, and read before it is
+  committed — `makemigrations` guesses, and a rename it guessed wrong is a
+  dropped column.
+- `RunPython` without `reverse_code` can't be unapplied; `RunPython.noop` is
+  the honest reverse when there's nothing to undo.
+- Schema changes and data backfills go in separate migrations, with
   `atomic = False` on one that must not run in a single transaction (a long
   backfill, a concurrent index).
 - A deploy where old and new code run at once needs backwards-compatible steps:
   add a nullable column, backfill, then enforce — not one migration renaming or
   dropping what the running code still reads.
-- `sqlmigrate <app> <number>` shows the SQL first.
 
 ## Async
 
 - Async views are an option, not an upgrade: they help a view that waits on
-  I/O and cost complexity everywhere else.
-- The ORM's async API is the `a`-prefixed methods (`aget()`, `acreate()`,
-  `aexists()`, `aiterator()`, …). Mixing them with sync ones is how you get a
-  `SynchronousOnlyOperation` in production and not in tests.
-- Never call blocking code from an async view — `sync_to_async()`, or keep the
-  view sync. A view that awaits one HTTP call and then does five sync queries
-  was better off sync.
+  I/O and cost complexity everywhere else. A view that awaits one HTTP call and
+  then does five sync queries was better off sync.
+- Mixing the sync ORM into an async view is how you get a
+  `SynchronousOnlyOperation` in production and not in tests — the async
+  (`a`-prefixed) methods all the way down, or `sync_to_async`, or stay sync.
 
 ## Tests
 
 Structure and assertions: `anorak:python-tests`.
 
-- `TestCase` for anything touching the database, `TransactionTestCase` when the
-  test needs real commits or `on_commit`, `SimpleTestCase` when it touches no
-  database. With `pytest-django`, pytest functions and its fixtures (`db`,
-  `client`, `settings`) instead of `TestCase` classes.
+- `TransactionTestCase` only where the test needs real commits or `on_commit`;
+  `TestCase` otherwise, and `SimpleTestCase` when no database is touched. Use
+  `pytest-django`'s functions and fixtures where the repo has it.
 - **Test services directly**, with fakes passed to the constructor — that's
   where the behaviour is, and the test needs no client, URL or serializer. View
   tests then only prove the wiring: permission enforced, input validated,
