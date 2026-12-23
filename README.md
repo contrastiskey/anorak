@@ -3,6 +3,11 @@
 Shared Claude Code config for any project, packaged as the `anorak` plugin.
 This repo is also its own marketplace (`anorak`).
 
+For anyone using Claude Code on a Python, Rust, Go, TypeScript or Terraform
+codebase (FastAPI, Django and plain repos alike). Install it, run one command,
+and the project has conventions, a map of itself, formatting and a sandbox.
+Nothing else is required of the repo: no tests, no CI, no particular layout.
+
 ## Summary
 
 **The ultimate bootstrap, bang-for-your-buck Claude Code setup.** One install
@@ -39,6 +44,26 @@ work instead of on noise.
   formatter (`ruff`, `rustfmt`, `gofmt`).
 - **Tested.** Hook tests and skill-trigger evals check that each hook touches
   only what it should and each skill loads only for its language.
+
+## Three tiers
+
+`anorak` is the first of three tiers. Each one hands more of the loop to
+agents, and each one asks more of the repo. Only tier 1 exists today.
+
+| Tier | What it is | Status | What your repo needs |
+|------|------------|--------|----------------------|
+| **1. Assistant** — `anorak` | You work in one session. Claude writes to the same standards everywhere, scripts catch what scripts can, and you approve every command and plan. | **Shipped** — this repo | Nothing. Any repo, any stack. |
+| **2. Multi-agent** — `anorak-agents` ([#5](https://github.com/contrastiskey/anorak/issues/5)) | You pick which issues agents may take (an `agent-ready` label) and you review every PR. In between, agents implement unattended, in a queue or in parallel. Agents never merge; a human does. | Planned | Tests, lint and type checks that pass and mean something; branch protection on the default branch; issues written as problems rather than orders. |
+| **3. Factory** ([#6](https://github.com/contrastiskey/anorak/issues/6)) | Opt-in auto-merge, one category of fix at a time (maintenance, performance, bug, security), switched on only once that category's record in tier 2 earns it. A bad merge undoes itself. Features always stay with a human. | Planned | Everything tier 2 needs, plus real test coverage and that tier-2 record. It refuses to run on a repo that fails its readiness audit. |
+
+So don't install tier 1 expecting the factory: the tiers above it are the ones
+that need a repo an agent can prove things in.
+
+All three are built and tested on a ~20 EUR Claude Pro subscription, and scale
+up through configuration rather than a different design. One principle runs
+through all of them: **if a script can check it, a script checks it; models
+only do what needs judgment.** Script checks cost no tokens, so they are also
+what makes a small budget go far.
 
 ## Contents
 
@@ -130,6 +155,15 @@ hide the home one.
 
 ## Install
 
+From a terminal, without opening Claude Code:
+
+```bash
+claude plugin marketplace add DietrichGebert/ponytail
+claude plugin marketplace add typesafe-ai/skills
+claude plugin marketplace add contrastiskey/anorak
+claude plugin install anorak@anorak
+```
+
 Per project — commit this to the project's `.claude/settings.json` so everyone
 who trusts the repo is prompted to install it:
 
@@ -150,7 +184,7 @@ who trusts the repo is prompted to install it:
 }
 ```
 
-Or manually, inside Claude Code:
+Or inside Claude Code:
 
 ```
 /plugin marketplace add DietrichGebert/ponytail
@@ -166,3 +200,29 @@ installs and enables both. Disabling either one disables `anorak`.
 
 To get the latest release: `/plugin marketplace update anorak`, then
 restart (or run `claude plugin update anorak@anorak`).
+
+### Moving from `eetc`
+
+The plugin used to be called `eetc`, in a marketplace called
+`eetc-claude-code`. GitHub redirects the old repo paths, but the marketplace
+id, the plugin id and the skill prefix all changed (`eetc:*` → `anorak:*`), and
+ids don't follow a redirect. An existing install needs:
+
+```bash
+claude plugin uninstall eetc@eetc-claude-code
+claude plugin marketplace remove eetc-claude-code
+claude plugin marketplace add contrastiskey/anorak
+claude plugin install anorak@anorak
+```
+
+Then, in each project that was set up before the rename: replace `eetc` and
+`eetc-claude-code` in the committed `extraKnownMarketplaces` and
+`enabledPlugins` (see [Install](#install)), and rename any `eetc:` skill
+references in `CLAUDE.md` to `anorak:`. Re-running
+`/anorak:claude-code-setup` does the same from the current templates.
+`ponytail` and `typesafe-ai` are unaffected.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The vendored `security-audit` skill keeps its own
+MIT notice from Cloudflare in `skills/security-audit/LICENSE`.

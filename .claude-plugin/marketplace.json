@@ -1,6 +1,6 @@
 {
   "name": "anorak",
-  "description": "The anorak Claude Code plugin",
+  "description": "Shared Claude Code conventions, skills and hooks for any project",
   "owner": {
     "name": "contrastiskey"
   },
