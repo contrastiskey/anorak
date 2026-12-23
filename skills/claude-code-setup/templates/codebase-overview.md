@@ -20,6 +20,11 @@ and where it runs.>
 
 - Find the file in the File Index and open it directly, without a search to
   confirm. Search only for what the index doesn't name, such as call sites.
+- Read a module's `index-<module>.md` only to locate a file.
+- For how something works across files — a flow, or a concept like
+  authentication or error handling — read `flows.md` straight away, in the same
+  step as the first source files you open. Don't search first and come back for
+  it, and don't re-read it or an index afterwards.
 - If an entry disagrees with the code, the code is right: fix the entry.
 
 ## File Index
