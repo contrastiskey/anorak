@@ -11,7 +11,7 @@ description: >
   DO NOT TRIGGER when: working in a non-Rust language, or only reading code
   without making changes.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Rust Code Style
@@ -424,7 +424,7 @@ Don't add small helper crates for a few lines of code. Established crates
 
 ### Tests
 
-See `eetc:rust-tests`.
+See `anorak:rust-tests`.
 
 ## What to avoid
 

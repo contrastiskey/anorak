@@ -9,7 +9,7 @@ description: >
   new domain.
   DO NOT TRIGGER when: the project does not use FastAPI.
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
 ---
 
 # FastAPI Patterns
@@ -272,7 +272,7 @@ loss nobody would page about.
 ## Tests
 
 Async client from day zero, dependency overrides instead of monkeypatching.
-General rules are in `eetc:python-tests`.
+General rules are in `anorak:python-tests`.
 
 - Service tests build the service directly and assert domain errors with
   `pytest.raises(NotFoundError | ConflictError | InvalidInputError)` —

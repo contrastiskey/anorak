@@ -9,12 +9,12 @@ description: >
   DO NOT TRIGGER when: working in a non-Rust language, or only on production
   code.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Rust Test Conventions
 
-General Rust style (naming, errors, docs) lives in `eetc:rust-code-style`.
+General Rust style (naming, errors, docs) lives in `anorak:rust-code-style`.
 Project-specific test commands, fixtures and fakes live in the repo's CLAUDE.md
 or `codebase-overview` skill.
 
@@ -198,11 +198,11 @@ with `UPDATE_EXPECT=1 cargo test`) or `insta` (`assert_snapshot!`, review with
 
 ## Other test types
 
-- **Doc tests** follow `eetc:rust-code-style` → Documentation (`?`, hidden
+- **Doc tests** follow `anorak:rust-code-style` → Documentation (`?`, hidden
   `main`). Mark examples that need network or disk `no_run`, and API-misuse
   examples `compile_fail`. Avoid `ignore`.
 - **Trait-bound checks**: compile-time assertions such as `Send + Sync`
-  (see `eetc:rust-code-style` → C-SEND-SYNC) go in the unit `tests` module.
+  (see `anorak:rust-code-style` → C-SEND-SYNC) go in the unit `tests` module.
 - **Property tests**: `proptest` / `quickcheck` if the repo has one, for
   parsers and round-trips (`decode(encode(x)) == x`).
 

@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: working in a non-Go language, or only reading code
   without making changes.
 metadata:
-  version: "2.0.0"
+  version: "2.0.1"
 ---
 
 # Go Code Style
@@ -28,7 +28,7 @@ Sources. Earlier ones win a disagreement:
    [Effective Go](https://go.dev/doc/effective_go) and
    [Go Common Mistakes](https://go.dev/wiki/CommonMistakes).
 
-Test rules live in `eetc:go-tests`. Project-specific commands live in the
+Test rules live in `anorak:go-tests`. Project-specific commands live in the
 repo's CLAUDE.md.
 
 ## Be consistent

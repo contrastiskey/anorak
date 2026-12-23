@@ -11,7 +11,7 @@ description: >
   DO NOT TRIGGER when: working in a non-Go language, or only on production
   code.
 metadata:
-  version: "2.0.0"
+  version: "2.0.1"
 ---
 
 # Go Test Conventions
@@ -24,7 +24,7 @@ Sources. Earlier ones win a disagreement:
 2. For what Uber doesn't cover: [Go Test Comments](https://go.dev/wiki/TestComments)
    and the [`testing`](https://pkg.go.dev/testing) package.
 
-General Go style (naming, errors, interfaces) lives in `eetc:go-code-style`,
+General Go style (naming, errors, interfaces) lives in `anorak:go-code-style`,
 including its "Be consistent" rule: in a package whose tests already do
 something differently (plain `if` checks instead of testify, hand-written
 fakes instead of gomock), match them rather than mix two styles.

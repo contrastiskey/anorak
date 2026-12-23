@@ -11,7 +11,7 @@ description: >
   or working in a non-Python language.
 user-invocable: false
 metadata:
-  version: "2.0.0"
+  version: "2.0.1"
 ---
 
 # Python Code Style
@@ -25,7 +25,7 @@ Sources. Earlier ones win a disagreement:
 3. [Typing best practices](https://typing.python.org/en/latest/reference/best_practices.html)
    from the Python typing team.
 
-Framework rules live in `eetc:fastapi-patterns` / `eetc:django-patterns`.
+Framework rules live in `anorak:fastapi-patterns` / `anorak:django-patterns`.
 Project-specific commands live in the repo's CLAUDE.md.
 
 ## Tooling

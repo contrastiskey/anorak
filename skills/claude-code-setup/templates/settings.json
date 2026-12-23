@@ -80,10 +80,10 @@
     }
   },
   "extraKnownMarketplaces": {
-    "eetc-claude-code": {
+    "anorak": {
       "source": {
         "source": "github",
-        "repo": "east-empire-trading-company/eetc-claude-code"
+        "repo": "contrastiskey/anorak"
       }
     },
     "ponytail": {
@@ -100,6 +100,6 @@
     }
   },
   "enabledPlugins": {
-    "eetc@eetc-claude-code": true
+    "anorak@anorak": true
   }
 }

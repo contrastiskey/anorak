@@ -2,19 +2,19 @@
 name: claude-code-setup
 description: >
   Set up or re-standardize a project's Claude Code config: .claude/settings.json,
-  CLAUDE.md and the codebase-overview skill, in the standard EETC format, with
-  the eetc plugin enabled. Committed (shared with the team) or local (only
+  CLAUDE.md and the codebase-overview skill, in the standard anorak format, with
+  the anorak plugin enabled. Committed (shared with the team) or local (only
   .gitignore changes). Detects the stack, fills contents from the actual
-  codebase, and migrates legacy per-repo copies of eetc skills.
+  codebase, and migrates legacy per-repo copies of anorak skills.
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "3.0.0"
+  version: "3.1.0"
 ---
 
 # Claude Code Setup
 
-Set up the current project's Claude Code config in the standard EETC format.
+Set up the current project's Claude Code config in the standard anorak format.
 Works on both a project with no config and on one with existing config. An existing
 setup is only restructured after the user has been warned and has explicitly
 agreed (Step 4b), and every project fact is preserved.
@@ -82,7 +82,7 @@ in CLAUDE.md.
   an existing `CLAUDE.md` or to anything already under `.claude/` (edit,
   restructure, merge or delete) needs the user's yes from Step 4b. No answer,
   an unclear answer, or a session where you can't ask means no change.
-- Don't commit. The user reviews and commits (with `eetc:git-conventions`).
+- Don't commit. The user reviews and commits (with `anorak:git-conventions`).
 - Writes under `.claude/` ask for the user's approval. If one is denied,
   stop and report; don't route around it with Bash.
 - Structure is fixed by the templates; content comes from the codebase. Never
@@ -119,7 +119,7 @@ Read `CLAUDE.md`, `.claude/settings.json`, `.claude/skills/*`,
 `.claude/agents/*`, `.claude/commands/*`, `.claude/hooks/*` and any
 `.claude/*.sh`. Classify each item:
 
-- **Superseded or dropped by the eetc plugin** — per-repo copies of `code-style`,
+- **Superseded or dropped by the anorak plugin** — per-repo copies of `code-style`,
   `tests`, `git-conventions`, `fastapi-patterns`, `django-patterns`,
   `simplify`, a `code-reviewer` agent, a test-output filter hook
   (`filter-test-output.sh` + its `PreToolUse` entry). Propose deleting them
@@ -141,7 +141,7 @@ Read `CLAUDE.md`, `.claude/settings.json`, `.claude/skills/*`,
   to the rules below; only change them if the user agrees.
 - **Status line** — a project `statusLine` overrides the one in
   `~/.claude/settings.json`. One that runs `.claude/statusline.sh` (an earlier
-  EETC setup) is removed along with that script, so the home status line
+  anorak setup) is removed along with that script, so the home status line
   shows; in local mode, only when the script is untracked. Any other project
   `statusLine` is kept.
 - **Stale** — references to files, classes or skills that no longer exist.
@@ -182,13 +182,13 @@ to Step 5 only on a yes.
 ### 4b. Existing setup: warn and get consent
 
 When Step 2 found an existing setup, start with a clearly marked warning, e.g.
-**⚠️ This project already has a Claude Code setup. Matching it to the EETC
+**⚠️ This project already has a Claude Code setup. Matching it to the anorak
 standard will change the files below.** Then, for every existing file:
 
 | File | What happens | What is kept |
 |------|--------------|--------------|
 | `CLAUDE.md` | restructured into the standard sections; receives the overview's HOW content | every rule, key file and command (rules the template lacks become extra numbered rules; architecture moves to `codebase-overview`) |
-| `.claude/settings.json` | merged | every existing key, permission, sandbox setting, hook, plugin and marketplace; only superseded hook entries and an EETC `statusLine` are removed, missing `sandbox` entries are added |
+| `.claude/settings.json` | merged | every existing key, permission, sandbox setting, hook, plugin and marketplace; only superseded hook entries and an anorak `statusLine` are removed, missing `sandbox` entries are added |
 | `.claude/statusline.sh` | **deleted** (the home status line replaces it) | nothing |
 | `.claude/skills/codebase-overview/SKILL.md` | reordered into the standard sections; HOW sections moved to CLAUDE.md; File Index added; `check-index.sh` and `index-ignore` added next to it | all content (WHAT here, HOW in CLAUDE.md), plus leftovers from deleted skills |
 | `.gitignore` | the Step 5 lines appended (each skipped if already there) | everything else |
@@ -241,7 +241,7 @@ asked for one.
 
 Start from the template. When the file exists, **merge**: keep every existing
 key and permission, add missing template entries (including each `sandbox`
-entry), and add the `eetc-claude-code` marketplace and `eetc@eetc-claude-code`
+entry), and add the `anorak` marketplace and `anorak@anorak`
 plugin next to any existing ones. Remove only superseded hook entries.
 
 The template allows only read-only commands plus `git add` / `git commit`.
@@ -322,7 +322,7 @@ stack, renumbered consecutively), `## Key Files`, `## Project-Specific
 Commands`. Existing project facts are preserved: rules the template doesn't
 cover become extra numbered rules; architecture detail moves to
 `codebase-overview` instead of staying in CLAUDE.md. Replace skill paths like
-`.claude/skills/code-style/SKILL.md` with namespaced names (`eetc:python-code-style`).
+`.claude/skills/code-style/SKILL.md` with namespaced names (`anorak:python-code-style`).
 Python commands in the file are prefixed with `source .venv/bin/activate &&`
 when the repo has a `.venv`. All HOW content lands here: run commands
 (including tests) in Project-Specific Commands, test-writing rules such as
@@ -380,7 +380,7 @@ index from the files you found.
   After a migration, compare the old overview (`git show HEAD:.claude/skills/codebase-overview/SKILL.md`,
   or the backup) with the new overview plus CLAUDE.md: every fact is in one
   of them.
-- Every `eetc:*` skill named in CLAUDE.md exists in the plugin
+- Every `anorak:*` skill named in CLAUDE.md exists in the plugin
   (`python-code-style`, `python-tests`, `rust-code-style`, `rust-tests`,
   `go-code-style`, `go-tests`,
   `typescript-code-style`, `fastapi-patterns`, `django-patterns`,
@@ -391,4 +391,4 @@ Finish with a short summary: the mode, files created / changed / deleted, existi
 files left as they were at the user's choice, whether the home status line was
 installed, the backup location if one was made, and that a new
 session is needed for the settings and skills to load (the user is prompted to
-install the eetc plugin on first trust of the repo).
+install the anorak plugin on first trust of the repo).

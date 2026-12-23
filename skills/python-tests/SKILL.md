@@ -8,7 +8,7 @@ description: >
   working in a non-Python language.
 user-invocable: false
 metadata:
-  version: "2.0.0"
+  version: "2.0.1"
 ---
 
 # Python Test Conventions
@@ -16,7 +16,7 @@ metadata:
 The test framework (pytest functions vs Django `TestCase`), fixtures, fakes,
 which clients to mock and the run commands are project-specific — see the
 repo's CLAUDE.md or `codebase-overview` skill. Framework test patterns live in
-`eetc:fastapi-patterns` / `eetc:django-patterns`.
+`anorak:fastapi-patterns` / `anorak:django-patterns`.
 
 ## Rules
 

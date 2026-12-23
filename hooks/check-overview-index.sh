@@ -1,6 +1,6 @@
 #!/bin/bash
 # Stop hook: runs the project's codebase-overview index check (written by
-# /eetc:claude-code-setup) and, when the File Index no longer matches the repo,
+# /anorak:claude-code-setup) and, when the File Index no longer matches the repo,
 # asks Claude to fix it. Blocks once per session for the same report, so
 # drift the user chose to leave doesn't come back every turn, and it can't loop.
 input=$(cat)

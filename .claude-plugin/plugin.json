@@ -1,7 +1,7 @@
 {
-  "name": "eetc",
-  "version": "0.22.0",
-  "description": "Shared Claude Code conventions, skills and hooks for EETC projects",
+  "name": "anorak",
+  "version": "0.23.0",
+  "description": "Shared Claude Code conventions, skills and hooks for any project",
   "author": {
     "name": "contrastiskey"
   },

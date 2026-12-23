@@ -1,6 +1,6 @@
-# eetc-claude-code
+# anorak
 
-The `eetc` Claude Code plugin and its own marketplace. `README.md` is for
+The `anorak` Claude Code plugin and its own marketplace. `README.md` is for
 users (what it does, install, setup); dev instructions go here.
 
 ## Releasing a change
@@ -11,7 +11,7 @@ users (what it does, install, setup); dev instructions go here.
    rules, patch for wording fixes). A new skill starts at `1.0.0`.
 3. Run `claude plugin validate .` and the tests below that cover the change.
 4. Commit and push to `master`; users pick it up with
-   `/plugin marketplace update eetc-claude-code`.
+   `/plugin marketplace update anorak`.
 
 `security-audit` is vendored: replace `skills/security-audit/` with upstream's
 `skills/security-audit/` (`cp -RL`, keep `LICENSE`), re-add and bump
@@ -23,7 +23,7 @@ README Contents table.
 ```bash
 claude plugin validate .
 cd ~/PycharmProjects/eetc_data_hub
-claude --plugin-dir ~/IdeaProjects/eetc-claude-code   # eetc:* skills appear next to the project's own
+claude --plugin-dir ~/IdeaProjects/anorak   # anorak:* skills appear next to the project's own
 ```
 
 Hook tests (Python 3 stdlib, plus `bash`, `jq` and `git` like the hooks themselves).
@@ -49,7 +49,7 @@ evals/run.sh --case rust-code-style --runs 1   # one case, one run
 
 Each language skill has a case that must load it and must not load the other
 languages' skills (e.g. a Rust task never loads `python-code-style`). Another
-case, an unrelated question, must load no eetc skill. The two issue skills
+case, an unrelated question, must load no anorak skill. The two issue skills
 each have a case that loads one and not the other. `codebase-overview-navigation`
 scaffolds a small project with an overview in the setup template's format
 and checks that Claude finds a file through its File Index, without Glob or

@@ -150,7 +150,7 @@ class TrimOutput(unittest.TestCase):
         for command in ["pip install -r requirements.txt", "uv sync", "npm ci", "cd app && poetry install"]:
             with self.subTest(command=command):
                 out = self.trimmed(bash_result(command, INSTALL_OUT))
-                self.assertIn("trimmed by the eetc hook", out)
+                self.assertIn("trimmed by the anorak hook", out)
                 self.assertIn("Successfully installed pkg0 pkg1", out)
                 self.assertLess(len(out.splitlines()), len(INSTALL_OUT.splitlines()))
 
@@ -162,7 +162,7 @@ class TrimOutput(unittest.TestCase):
 
     def test_docker_build_is_trimmed(self):
         out = self.trimmed(bash_result("docker build -t app .", DOCKER_OUT))
-        self.assertIn("trimmed by the eetc hook", out)
+        self.assertIn("trimmed by the anorak hook", out)
         self.assertIn("naming to docker.io/app done", out)
 
     def test_lockfile_diff_is_hidden_other_files_kept(self):

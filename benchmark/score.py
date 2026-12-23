@@ -39,7 +39,7 @@ HIDDEN = BENCH / "hidden.json"
 TOOLS = BENCH / ".venv-tools"
 RUFF = "ruff==0.17.3"
 TOKEN_KEYS = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
-PLUGINS_UNDER_TEST = ["eetc", "ponytail", "typesafe"]
+PLUGINS_UNDER_TEST = ["anorak", "ponytail", "typesafe"]
 # Upstream test files: the test project and every tests package or module.
 TEST_PATHSPECS = ["wagtail/test", ":(glob)wagtail/**/tests/**", ":(glob)wagtail/**/tests.py"]
 SETUP_FILES = [":!CLAUDE.md", ":!.claude"]  # left out of the measured diff
@@ -486,7 +486,7 @@ def score_run(run_dir, results, force, repo, tests):
         "models": session["models"],
         "claude_version": state.get("claude_version"),
         "plugins": state.get("plugins"),
-        "eetc_commit": state.get("eetc_commit"),
+        "anorak_commit": state.get("anorak_commit"),
         "setup_files": state.get("setup_files"),
         "requests_done": done,
         "fresh_sessions": state.get("fresh_sessions", False),
@@ -556,7 +556,7 @@ def summarize(results, folder):
     models = sorted({m for r in results for m in r["models"]} or {r["model"] for r in results})
     versions = sorted({r["claude_version"] or "?" for r in results})
     lines = [
-        "# Wagtail benchmark: eetc plugin vs baseline",
+        "# Wagtail benchmark: anorak plugin vs baseline",
         "",
         " · ".join(f"{arm}: {len(by_arm[arm])} runs" for arm in arms)
         + f" · model {', '.join(models)} · {', '.join(versions)}",

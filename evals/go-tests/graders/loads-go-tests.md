@@ -1,5 +1,5 @@
 ---
 type: tool_used
 tool: Skill
-input_match: '"skill"\s*:\s*"(?:eetc:)?go-tests"'
+input_match: '"skill"\s*:\s*"(?:anorak:)?go-tests"'
 ---

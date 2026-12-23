@@ -1,6 +1,6 @@
 {
-  "name": "eetc-claude-code",
-  "description": "EETC's shared Claude Code plugin",
+  "name": "anorak",
+  "description": "The anorak Claude Code plugin",
   "owner": {
     "name": "contrastiskey"
   },
@@ -10,9 +10,9 @@
   ],
   "plugins": [
     {
-      "name": "eetc",
+      "name": "anorak",
       "source": "./",
-      "description": "Shared Claude Code conventions, skills and hooks for EETC projects"
+      "description": "Shared Claude Code conventions, skills and hooks for any project"
     }
   ]
 }

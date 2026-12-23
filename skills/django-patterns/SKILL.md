@@ -8,7 +8,7 @@ description: >
   permissions, or the service layer, or integrating a new data source.
   DO NOT TRIGGER when: the project does not use Django.
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
 ---
 
 # Django Patterns
@@ -159,7 +159,7 @@ Model.objects.filter(...).update(field=value)
 
 ## Tests
 
-General rules are in `eetc:python-tests`.
+General rules are in `anorak:python-tests`.
 
 - Use Django's `TestCase` for database-dependent tests.
 - Test serializers independently from views.

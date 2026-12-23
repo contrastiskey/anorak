@@ -30,7 +30,7 @@ ends() {
       }
       for (i = 1; i <= NR; i++)
         if (keep[i]) print l[i]
-        else if (!shown++) print "[... " cut " lines of successful output trimmed by the eetc hook ...]"
+        else if (!shown++) print "[... " cut " lines of successful output trimmed by the anorak hook ...]"
     }'
 }
 
@@ -38,12 +38,12 @@ ends() {
 cargo_f() {
   grep -vE '^ +(Compiling|Checking|Documenting|Downloading|Downloaded|Updating|Locking|Adding|Blocking|Fresh) ' |
     awk 'NR <= 150 || /generated [0-9]+ warnings?|Finished/ { print; next }
-      !c++ { print "[... warnings past 150 lines trimmed by the eetc hook ...]" }'
+      !c++ { print "[... warnings past 150 lines trimmed by the anorak hook ...]" }'
 }
 
 # replaces each lockfile's diff with one line; other files' diffs stay
 lockfile_f() {
-  awk 'function flush() { if (name != "") print hdr " [eetc hook: " n "-line lockfile diff hidden; pass the lockfile as a path to see it]"; name = "" }
+  awk 'function flush() { if (name != "") print hdr " [anorak hook: " n "-line lockfile diff hidden; pass the lockfile as a path to see it]"; name = "" }
     /^diff --git / {
       flush()
       if ($NF ~ /(^|\/)([^\/]+\.lock|package-lock\.json|pnpm-lock\.yaml|go\.sum)$/) { hdr = $0; name = $NF; n = 0; next }

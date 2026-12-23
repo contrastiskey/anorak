@@ -1,4 +1,4 @@
-# Benchmark: does eetc stretch your usage without cutting quality?
+# Benchmark: does anorak stretch your usage without cutting quality?
 
 The plugin's main claim is that the same budget (a subscription's usage limits)
 gets more work done, and the code stays good. This benchmark tests that on a
@@ -41,7 +41,7 @@ build it.
    history, so `git log` can't reveal the answers.
 2. **The virtualenv:** `uv sync --locked --extra testing --python 3.13`, the same
    as Wagtail's CI. Both arms get the same one.
-3. **Setup, plugin arm only:** a session of its own runs `/eetc:claude-code-setup`,
+3. **Setup, plugin arm only:** a session of its own runs `/anorak:claude-code-setup`,
    which explores the repo and proposes a `CLAUDE.md` and a `codebase-overview`
    skill made for Wagtail. When it asks its questions, the runner always gives
    the same answer: write the files, with the recommended choice for each
@@ -63,12 +63,12 @@ Each arm works in its own copy of the repo, so the two can run side by side.
 
 | | plugin | baseline |
 |---|---|---|
-| Plugins | eetc from this repo's working tree, plus ponytail and typesafe from your plugin cache, frozen per run | none |
-| Project files | `CLAUDE.md` and `codebase-overview`, written for Wagtail by `/eetc:claude-code-setup` in that run | none (Wagtail's own `AGENTS.md`, in both arms) |
+| Plugins | anorak from this repo's working tree, plus ponytail and typesafe from your plugin cache, frozen per run | none |
+| Project files | `CLAUDE.md` and `codebase-overview`, written for Wagtail by `/anorak:claude-code-setup` in that run | none (Wagtail's own `AGENTS.md`, in both arms) |
 | Everything else | identical: Claude Code version, model (Opus, for setup and work), effort, prompts, repo, venv, sandbox, permission mode, tools (questions, plan mode and web tools off), no MCP servers, no user settings, no auto memory | |
 
 Isolation is checked, not assumed. `score.py` reads every session's startup
-record: a baseline session must load none of eetc, ponytail or typesafe, and a
+record: a baseline session must load none of anorak, ponytail or typesafe, and a
 plugin session must load all three. A run that breaks this is flagged at the top
 of the summary. Your own user-scope plugins never load, because the runner
 passes `--setting-sources project,local` and strips `CLAUDE_*` variables
@@ -116,7 +116,7 @@ says the result is anecdotal.
 ## Run it
 
 Needs `claude`, `git`, `uv` and `tar`, network access to GitHub and PyPI, and the
-eetc plugin installed once (its ponytail and typesafe copies come from your
+anorak plugin installed once (its ponytail and typesafe copies come from your
 plugin cache).
 
 ```bash

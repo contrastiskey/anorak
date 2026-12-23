@@ -1,5 +1,5 @@
 ---
 type: tool_used
 tool: Skill
-input_match: '"skill"\s*:\s*"(?:eetc:)?rust-code-style"'
+input_match: '"skill"\s*:\s*"(?:anorak:)?rust-code-style"'
 ---

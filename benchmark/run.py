@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Runs the eetc plugin benchmark on the Wagtail codebase.
+"""Runs the anorak plugin benchmark on the Wagtail codebase.
 
 Each run takes Wagtail with 7 recently merged PRs removed (upstream/*.patch) and asks
 headless Claude Code to make those changes again, one request at a time
 (requests/NN-*.md), each in a fresh session, as a developer clears context between
-tasks (--long-session keeps one session for all of them). The "plugin" arm first runs /eetc:claude-code-setup on the
-repo, in a session of its own, and works with the eetc plugin; the "baseline" arm
+tasks (--long-session keeps one session for all of them). The "plugin" arm first runs /anorak:claude-code-setup on the
+repo, in a session of its own, and works with the anorak plugin; the "baseline" arm
 gets neither. After each request the project is snapshotted as git tag mNN, which
 score.py tests and measures offline.
 
@@ -43,7 +43,7 @@ PYTHON = "3.13"
 MODEL = "opus"
 PLUGIN_CACHE = Path.home() / ".claude" / "plugins" / "cache"
 DEPENDENCIES = ("ponytail/ponytail", "typesafe-ai/typesafe")
-SETUP_PROMPT = "/eetc:claude-code-setup"
+SETUP_PROMPT = "/anorak:claude-code-setup"
 # Left out of the plugin arm after setup: both arms get the same permissions and
 # sandbox from the runner. The runner also skips the status line: it is display only.
 SETUP_DROPPED = (".claude/settings.json", ".claude/settings.local.json")
@@ -178,7 +178,7 @@ def make_venv(workspace):
 def latest_version(path):
     versions = [p for p in path.glob("*") if p.is_dir()]
     if not versions:
-        raise SystemExit(f"{path} is missing: install the eetc plugin once (it pulls in its dependencies)")
+        raise SystemExit(f"{path} is missing: install the anorak plugin once (it pulls in its dependencies)")
     return max(versions, key=lambda p: [int(n) for n in re.findall(r"\d+", p.name)])
 
 
@@ -194,7 +194,7 @@ def setup(run_dir, state, repo):
     if state["arm"] == "plugin":
         plugins = run_dir / "plugins"
         for part in (".claude-plugin", "hooks", "skills"):
-            shutil.copytree(REPO / part, plugins / "eetc" / part)
+            shutil.copytree(REPO / part, plugins / "anorak" / part)
         for dep in DEPENDENCIES:
             shutil.copytree(
                 latest_version(PLUGIN_CACHE / dep),
@@ -205,13 +205,13 @@ def setup(run_dir, state, repo):
             p.name: json.loads((p / ".claude-plugin" / "plugin.json").read_text())["version"]
             for p in sorted(plugins.iterdir())
         }
-        state["eetc_commit"] = sh("git", "describe", "--always", "--dirty", cwd=REPO)
+        state["anorak_commit"] = sh("git", "describe", "--always", "--dirty", cwd=REPO)
     else:
         sh(*GIT, "tag", "-f", "m00", cwd=workspace)  # no setup step
 
 
 def set_up(workspace):
-    """The files /eetc:claude-code-setup is meant to write."""
+    """The files /anorak:claude-code-setup is meant to write."""
     overview = workspace / ".claude" / "skills" / "codebase-overview" / "SKILL.md"
     return (workspace / "CLAUDE.md").exists() and overview.exists()
 

@@ -21,39 +21,39 @@ jump straight to implementation.
      rust-tests.
      Go → go-code-style + go-tests. TypeScript / JavaScript →
      typescript-code-style. Several languages (e.g. a Python API with a TS
-     frontend) → keep each one's blocks, numbered in sequence. No eetc skill
+     frontend) → keep each one's blocks, numbered in sequence. No anorak skill
      for the language (e.g. C#) → drop these rules. -->
 
 **2. YOU MUST load and apply the python-code-style skill before writing any Python code**
-Skill: `eetc:python-code-style`
+Skill: `anorak:python-code-style`
 
 **3. YOU MUST load and apply the python-tests skill before writing, editing, or generating tests**
-Skill: `eetc:python-tests`
+Skill: `anorak:python-tests`
 
 **2. YOU MUST load and apply the rust-code-style skill before writing or modifying any Rust code**
-Skill: `eetc:rust-code-style`
+Skill: `anorak:rust-code-style`
 
 **3. YOU MUST load and apply the rust-tests skill before writing or modifying any Rust test**
-Skill: `eetc:rust-tests`
+Skill: `anorak:rust-tests`
 
 **2. YOU MUST load and apply the go-code-style skill before writing or modifying any Go code**
-Skill: `eetc:go-code-style`
+Skill: `anorak:go-code-style`
 
 **3. YOU MUST load and apply the go-tests skill before writing or modifying any Go test**
-Skill: `eetc:go-tests`
+Skill: `anorak:go-tests`
 
 **2. YOU MUST load and apply the typescript-code-style skill before writing or modifying any TypeScript or JavaScript code**
-Skill: `eetc:typescript-code-style`
+Skill: `anorak:typescript-code-style`
 
 <!-- FRAMEWORK RULE: only for FastAPI or Django projects. -->
 
 **N. YOU MUST load and apply the fastapi-patterns skill before designing or
 modifying routers, schemas, dependencies, or services**
-Skill: `eetc:fastapi-patterns`
+Skill: `anorak:fastapi-patterns`
 
 **N. YOU MUST load and apply the django-patterns skill before designing or
 modifying models, serializers, views, or services**
-Skill: `eetc:django-patterns`
+Skill: `anorak:django-patterns`
 
 <!-- ALWAYS: the last three rules, renumbered to follow the ones above. -->
 
@@ -69,14 +69,14 @@ changes.
 **N. YOU MUST keep the codebase-overview skill accurate**
 Its File Index lists every file: when you add, remove, or rename one, update
 its entry. `bash .claude/skills/codebase-overview/check-index.sh` reports what
-is missing or stale (the eetc plugin also runs it when you finish a turn).
+is missing or stale (the anorak plugin also runs it when you finish a turn).
 When a change reshapes a layer, module, data flow, external dependency,
 environment variable, or test setup, update the overview's other sections too.
 The overview says only what exists and where; procedures, commands and rules
 go in this file.
 
 **N. YOU MUST load and apply the git-conventions skill before creating commits or PRs**
-Skill: `eetc:git-conventions`
+Skill: `anorak:git-conventions`
 <Optional branching policy, e.g. "Small project — work and commit directly on
 `master`. Only branch or open a PR when the user explicitly asks.">
 
@@ -99,7 +99,7 @@ Stripe skills before touching billing code".>
 
 ## Testing
 
-<Optional: rules for writing tests in this repo, beyond `eetc:<language>-tests`.>
+<Optional: rules for writing tests in this repo, beyond `anorak:<language>-tests`.>
 
 - Mock: <every external client tests must never call>
 
@@ -115,7 +115,7 @@ source", "Add an environment variable", "Deploy migrations".>
 
 ## Review Checklist
 
-<Optional: what to check when reviewing changes, beyond the eetc skills:
+<Optional: what to check when reviewing changes, beyond the anorak skills:
 architecture rules, invariants, and pitfalls specific to this codebase.>
 
 - <rule>
