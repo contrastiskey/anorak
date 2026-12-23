@@ -1,15 +1,16 @@
 ---
 name: fastapi-patterns
 description: >
-  FastAPI architecture standard: domain-package structure, async routes,
-  Pydantic base models, settings, dependencies, views, REST conventions,
-  services and errors, data access, background work, migrations and tests.
+  Opinionated FastAPI architecture standard: domain-package structure, layered
+  input validation, schema and API design, async routes, Pydantic base models,
+  settings, dependencies, views, REST conventions, services and errors, data
+  access, background work, migrations and tests.
   TRIGGER when: designing or modifying FastAPI routers/views, Pydantic
-  schemas, dependencies, services, or migrations, or adding an endpoint or a
-  new domain.
+  schemas, dependencies, services, SQLAlchemy models or migrations, or adding
+  an endpoint or a new domain.
   DO NOT TRIGGER when: the project does not use FastAPI.
 metadata:
-  version: "1.0.2"
+  version: "1.1.0"
 ---
 
 # FastAPI Patterns
@@ -63,6 +64,75 @@ Import across packages with an explicit module name:
 from src.documents.service import DocumentService
 from src.errors import NotFoundError
 ```
+
+**One file per kind, until it is genuinely too big.** Past about 2,000 lines —
+and only when the domain already has a grouping to split on — `views.py`
+becomes `views/` with `__init__.py` re-exporting what `main.py` mounts, and
+`order_views.py` style names keep the kind in the filename. Split the module
+that outgrew itself, not its siblings; if the only available division is
+arbitrary, the length is a symptom of the design (see **Schema and API
+design**).
+
+## Lines of defense against bad input
+
+Validation is layered, and **no layer assumes an earlier one ran** — a task
+handler, a CLI command and a test all call the service without passing through
+a route. Each layer checks what the ones above it cannot know:
+
+| Line | Layer | Checks | Can't know |
+|---|---|---|---|
+| 1 | Dependency | Who is asking, and whether they may do this at all | Anything about the body |
+| 2 | Pydantic schema | Shape: fields, types, ranges, enum membership | Anything needing the database or current state |
+| 3 | Service | The domain: state transitions, ownership of *this* row, invariants spanning rows, idempotency | Whether a concurrent request is doing the same thing |
+| 4 | Postgres | Invariants that hold whatever wrote the row: `NOT NULL`, unique and check constraints, foreign keys | The request, the user, the intent |
+
+- **Reject as early as the information allows.** A dependency needs no body, so
+  an unauthorized request should cost no parsing and no query.
+- **Each layer checks what the ones above can't, and doesn't repeat them.**
+  Re-validating a schema's types in the service is noise; "is this document
+  still ingesting" is the service's alone.
+- **Where a check is duplicated on purpose, the lower layer is the authority.**
+  A service checks uniqueness for the error message; the constraint makes it
+  true. An upper-layer check is never atomic — two requests both pass it — so
+  expect `IntegrityError` and translate it into a `ServiceError` subclass.
+- **A task payload is input too**, validated as a route body is: the queue is
+  not a trusted caller and a retried message may be stale. (It still must not
+  forbid extras — see **Pydantic**.)
+- Line 4 is the only one that also covers migrations, a psql session and bugs
+  in the three above it, which is why invariants belong in `src/db/schema.py`
+  and not only in a service method.
+
+## Schema and API design
+
+**Complexity in the schema does not stay in the schema.** A table whose rows
+need a `type` column to say what its other columns mean forces a branch in
+every service method, a conditional field in the response model, a variant
+payload in the API, and a client that rebuilds your model badly in TypeScript.
+It runs the other way too: an endpoint shaped around one screen pulls a service
+method per screen behind it, then a column per screen. The data model and the
+API contract are the two places where an hour of design saves a year, and the
+only two that are expensive to change later — a schema change is a migration
+and a backfill, a contract change is every client that shipped.
+
+- **Model the domain, not the screen and not the import file.**
+- **One fact in one place.** A value stored twice needs code to keep the copies
+  equal. Denormalise against a measured read problem, with one writer.
+- **Pick the grain deliberately:** one row is one entity or one event, at the
+  finest grain you will query. Aggregates are derived until a measurement says
+  otherwise.
+- **Explicit columns beat a JSONB blob.** JSONB is for payloads stored and
+  returned whole; the moment something filters, sorts or joins on a key inside
+  it, that key is a column.
+- **A `type` column that changes the meaning of other columns is two tables**,
+  and per-variant nullable columns are the symptom.
+- **Every nullable column is a branch in every layer above it.** Make it a
+  decision, not a default.
+- **One name per concept, all the way up** — table, schema, endpoint, client.
+  Renaming on the way out buys a translation layer in each direction, forever.
+- **One representation per resource, not one per consumer.** Less is sparse
+  fields or filtering, more is expansion or a second request.
+- The smell, both directions: a client joining two endpoints for one screen, or
+  a service branching on a column to learn what a row is.
 
 ## Async routes
 
@@ -161,6 +231,12 @@ def get_document_service(
   `valid_<thing>` dependency instead of copying the check.
 - Connection resources (pools, sessionmakers) come off `app.state`, populated
   in the `lifespan` handler in `main.py`.
+- **A client for an external API is a class that sets itself up in `__init__`**
+  — credentials read from `Settings` with an argument override, session and
+  timeouts configured there — so its provider is a one-liner and no caller has
+  to remember a `.connect()`. Keep `__init__` off the network: a handshake that
+  costs a round trip is lazy on first use and cached, so constructing one in a
+  test costs nothing.
 
 ## Views
 
@@ -233,6 +309,30 @@ imports FastAPI, and signals outcomes by raising from `src/errors.py`:
 to statuses; Starlette walks the MRO, so a new subclass only needs an entry in
 that map.
 
+The boundary is not ceremony: the same service runs under a route today, a task
+handler tomorrow and a CLI command when someone needs to backfill. Only one of
+the three can do anything with a 404.
+
+**The interface the caller sees.** The point of the class is that a caller can
+use it without reading it:
+
+- A few public methods named in the domain's language — `create`, `cancel`,
+  `reindex` — everything else `_`-prefixed.
+- **Domain values in, domain objects out.** A `Request`, a raw body dict or a
+  `Response` in a service signature defeats the point; a Pydantic model of the
+  domain's own is fine.
+- **If the caller must call three methods in a fixed order, that order is one
+  method.**
+- A service method either completes or raises; it never returns a half-applied
+  state.
+
+**When one service grows too many purposes**, a class whose description needs
+an "and" is two — `service/` as a package with `base.py` holding the shared
+collaborators and helpers, specialized services beside it, and `__init__.py`
+re-exporting so `dependencies.py` doesn't change. One class until it genuinely
+has two purposes, though: a service with four methods is not a package waiting
+to happen.
+
 Ownership goes through one helper, so the 404-not-403 rule lives in one place:
 
 ```python
@@ -246,6 +346,19 @@ aggregation; don't pull rows into Python to post-process them. Hot paths may be
 hand-written SQL over asyncpg; everything else uses the SQLAlchemy
 `async_sessionmaker`. Both are created in `lifespan` and taken from
 `app.state`.
+
+- **Invariants belong in the table** — unique, check and foreign-key
+  constraints and `NOT NULL` in `src/db/schema.py`, not only in a service
+  method (see **Lines of defense against bad input**). A constraint is also
+  cheaper than the read-modify-write it replaces.
+- **Load relations explicitly.** Under async SQLAlchemy a lazy load outside the
+  session's greenlet raises `MissingGreenlet` rather than quietly N+1-ing, so
+  say what you need up front: `selectinload()` for collections,
+  `joinedload()` for a single related row. A `ResponseModel` walking relations
+  is where the problem surfaces.
+- Pin the query count of a path that must not N+1 with an echo-count or a
+  fixture that fails on a second round trip; "it felt fast locally" is not a
+  measurement.
 
 ## Background work
 
