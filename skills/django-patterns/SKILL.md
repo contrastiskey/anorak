@@ -1,53 +1,95 @@
 ---
 name: django-patterns
 description: >
-  Django and DRF conventions from Django's own documentation: project layout,
-  models and constraints, querysets and N+1, transactions, views (plain Django
-  and DRF), permissions and serializers, background tasks, settings and
-  secrets, migrations, async and tests.
+  Opinionated Django / DRF architecture standard: layers, the service layer,
+  thin views, models and constraints, querysets and N+1, transactions,
+  permissions and serializers, background work (managed queue in production,
+  thread pool locally), settings and secrets, migrations, async and tests.
   TRIGGER when: writing, editing, or reviewing Django code — models, views,
-  forms, serializers, permissions, managers, migrations, settings, tasks or
-  Django tests — or designing a Django app's structure.
+  forms, serializers, permissions, services, managers, migrations, settings,
+  tasks or Django tests — designing a Django app's structure, or integrating a
+  new data source.
   DO NOT TRIGGER when: the project does not use Django, or only reading Django
   code without changing or reviewing it.
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Django Patterns
 
-Sources. Earlier ones win a disagreement:
-
-1. [Django's documentation](https://docs.djangoproject.com/en/stable/) for the
-   version the repo runs — its topic guides are the standard, not just a
-   reference.
-2. [Django REST Framework](https://www.django-rest-framework.org/), when the
-   project uses DRF.
-3. [HackSoft Django Styleguide](https://github.com/HackSoftware/Django-Styleguide)
-   for the service-layer argument, where a repo has chosen that shape.
+**This is an opinionated standard, not a summary of the docs.** Django's
+documentation lists the options; this skill picks one and says why, so a
+reader doesn't have to re-litigate the same decisions in every project. Where
+it states an API, that API is checked against
+[Django's documentation](https://docs.djangoproject.com/en/stable/) and
+[DRF's](https://www.django-rest-framework.org/); where it states a shape, that
+shape is what has held up in production.
+[HackSoft's Django Styleguide](https://github.com/HackSoftware/Django-Styleguide)
+makes the same service-layer argument at greater length.
 
 Python style itself is `anorak:python-code-style`; test structure is
-`anorak:python-tests`. This project's own apps, services, permission classes,
-data stores, task backend and deployment live in its CLAUDE.md and
-`codebase-overview` skill — follow those over the defaults here.
+`anorak:python-tests`. This project's own services, permission classes, data
+stores, task backend and deployment live in its CLAUDE.md and
+`codebase-overview` skill — those name the specifics, this names the shape.
 
 **Check the version first** (`django-admin --version`, or the pin in
 `pyproject.toml` / requirements). Features below that need a specific release
 say so; the rest work on any supported version.
 
-## Project layout
+## Layers
 
-- One app per domain, each owning its `models.py`, `views.py`, `urls.py`,
-  `admin.py`, `forms.py`, `tasks.py` and `migrations/`.
-- **Thin views, thin templates.** A view resolves input, calls into the
-  domain, and renders. No business rules, no external API calls, no queries
-  that belong behind a manager.
-- Where the domain logic lives is the repo's choice, and the repo already made
-  it: model methods and custom managers for data-shaped logic, a `services.py`
-  (or `services/` package) for workflows that span models or call outside the
-  database. Match what's there instead of introducing a second convention.
+```
+Client → Permission → View → Serializer → Service → ORM / external clients
+```
+
+- One app per domain, each owning its `models.py`, `views.py`, `services.py`,
+  `urls.py`, `admin.py`, `forms.py`, `tasks.py` and `migrations/`.
+- **Business logic lives in the service layer.** Not in views, not in
+  serializers, not in model `save()` overrides, not in signals, not in
+  templates. A view resolves input, calls a service, returns the result. A
+  serializer validates shape and types. A model describes a row and the
+  invariants of that row.
 - One module per external API client, so there is one place to mock in tests
   and one place to change when the vendor does.
+
+Why, in practice: the same operation gets called from a view, a management
+command, a task handler and a test. Everything that isn't in the service has
+to be reached through an HTTP request, so logic in a view is logic you can
+only exercise one way — and logic in `save()` or a signal fires on paths
+nobody was thinking about, including fixtures and migrations.
+
+## Service Layer
+
+One service per domain orchestrates the operations. Collaborators are injected
+as optional constructor arguments that default to a real instance, so
+production code constructs it with no arguments and a test passes fakes
+without a DI framework:
+
+```python
+class OrderService:
+    """Order lifecycle: placement, fills, cancellation."""
+
+    def __init__(
+        self,
+        payments: PaymentClient | None = None,
+        warehouse: WarehouseClient | None = None,
+    ):
+        self.payments = payments or PaymentClient()
+        self.warehouse = warehouse or WarehouseClient()
+
+    def place(self, account, items) -> Order:
+        ...
+```
+
+- A service method is the unit of business behaviour, and it either completes
+  or raises — it doesn't return a half-applied state.
+- Services call clients and managers. Clients and managers never call
+  services, or the dependency runs both ways and nothing can be tested alone.
+- A service that has grown past one domain is two services. Splitting them is
+  cheap while they're still called from views and commands only.
+- Read-heavy query logic can stay on a custom `QuerySet` (see **Queries**)
+  rather than in the service: a service method that only filters a queryset is
+  a manager method in the wrong place.
 
 ## Models
 
@@ -99,21 +141,16 @@ so N+1 is the default and has to be designed away.
   1+N, without naming the relations up front. `models.FETCH_RAISE` raises
   `FieldFetchBlocked` instead of querying, which is how you prove a code path
   has no lazy fetches.
-- `only()` / `defer()` to skip columns, `values()` / `values_list()` when you
-  need rows rather than model instances.
-- `exists()` to ask whether any row matches, `contains(obj)` for one object,
-  `count()` for a number. Don't call any of them when you are about to
-  evaluate the queryset anyway — iterate the result you already have.
-- `iterator()` for result sets too large to hold in memory;
-  `update()` / `delete()` on a queryset to change rows without loading them.
-- Reach for `obj.related_id` instead of `obj.related.id`: the first needs no
-  query.
-- Don't order a queryset whose order you don't use; `Meta.ordering` applies to
-  every query, so it costs on every query.
+- Do the work in the database: `update()` / `delete()` on a queryset,
+  `values_list()` when you need rows rather than instances, `exists()` rather
+  than `count()` to ask whether anything matches, `iterator()` for a result
+  set too large to hold. None of them when you're about to evaluate the
+  queryset anyway — iterate the result you already have.
 - Reusable query logic belongs on a `QuerySet`, exposed with `as_manager()`
-  (or `Manager.from_queryset()` when the manager has extra methods), not
-  copied into views.
-- `explain()` when a query is slow, before guessing.
+  (or `Manager.from_queryset()`), not copied into views or wrapped in a
+  service method that only filters.
+- Measure before rewriting: `assertNumQueries` in a test says how many, and
+  `explain()` says why one of them is slow.
 
 ## Transactions
 
@@ -177,6 +214,16 @@ class OrderViewSet(viewsets.ModelViewSet):
 - Set the view's `queryset` (or `get_queryset()`) with its `select_related` /
   `prefetch_related` already applied: the serializer walking relations is
   where DRF N+1s appear.
+- A write that does more than save a row is a service call, not a
+  `perform_create()` with the logic inlined:
+
+```python
+    def create(self, request):
+        serializer = PlaceOrderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        order = self.order_service.place(request.user.account, **serializer.validated_data)
+        return Response(OrderSerializer(order).data, status=201)
+```
 
 ## Background work
 
@@ -201,11 +248,52 @@ confirm_order.enqueue(order_pk=order.pk)
   (`ImmediateBackend`, `DummyBackend`) are for development and tests only.
 - On an older Django, or a project that already has Celery, RQ or dramatiq,
   use what's there. A repo with a queue doesn't need a second one.
-- **Don't branch on an environment flag in domain code.** `if settings.IS_LOCAL:`
-  means the code path you test is not the one that runs. Configure the backend
-  per environment and keep one code path.
+
+### The shape that works
+
+A queue in production, a thread pool locally and in CI. Managed queues are the
+right default in production — they survive a deploy, retry on their own and
+cost nothing when idle — but none of them is worth running on a laptop or in a
+CI job, where a thread pool gives the same concurrency with no broker, no
+worker process and no polling.
+
+| Where | Production | Local and CI |
+|---|---|---|
+| GCP | Cloud Tasks, each task POSTing to a handler endpoint | `ThreadPoolExecutor` |
+| AWS | Celery on SQS (or EventBridge → handler endpoint) | `ThreadPoolExecutor` |
+| Plain Django 6.0+ | `TASKS` backend with a worker | `ImmediateBackend` |
+
+**Handler endpoints, where the queue delivers over HTTP:** the handler is a
+view like any other, so keep it thin — it parses the payload and calls the
+service. Give handlers their own URL prefix and their own permission class
+(the queue authenticates as itself, usually an OIDC token, never the end
+user's session), and make them idempotent: a managed queue will deliver a
+task twice eventually, and retries are the point of using one.
+
+**One place branches on the environment**, and it is the dispatch helper — not
+the service, not the view:
+
+```python
+def dispatch(items):
+    """Fan work out: a queue in production, threads locally and in CI."""
+    if settings.USE_TASK_QUEUE:
+        for item in items:
+            _enqueue_task(item)
+    else:
+        with ThreadPoolExecutor() as executor:
+            executor.map(_handle, items)
+```
+
+Business logic sits in `_handle` and is identical on both paths, so local runs
+and CI exercise the same code the queue will. The flag is a setting, not a
+guess from `DEBUG`, so CI can switch it either way.
+
 - Enqueue from `on_commit`, so a task never starts for a transaction that
-  rolls back.
+  rolls back and then can't find its rows.
+- Pass identifiers, never objects: by the time the task runs, the row has
+  changed and a serialized copy is a stale one.
+- A task that can't be retried safely needs a guard the handler checks, not a
+  comment asking the queue to behave.
 
 ## Settings and secrets
 
@@ -215,9 +303,19 @@ confirm_order.enqueue(order_pk=order.pk)
 - `DEBUG = False` and a real `ALLOWED_HOSTS` outside development.
 - Run `python manage.py check --deploy` before shipping a settings change; it
   catches the standard omissions.
-- Per-environment settings are either separate modules selected by
-  `DJANGO_SETTINGS_MODULE` or one module reading the environment. Follow the
-  repo; don't add a second mechanism.
+- **One settings module that reads the environment**, not a module per
+  environment. Per-environment modules drift, and the one that breaks is
+  always the one nobody runs locally. Behaviour differences are named settings
+  with safe defaults (`USE_TASK_QUEUE`, `EMAIL_BACKEND`), so switching one
+  costs an environment variable rather than a code path.
+- A missing secret fails at startup, not at the first request that needs it.
+  Read required settings with no default (`env("API_KEY")`), so a bad deploy
+  dies immediately and visibly.
+- **Adding one is a four-step change, and all four are part of the same PR:**
+  the secret store or deploy manifest, the local `.env`, the settings module,
+  and whatever documents it (the repo's CLAUDE.md names its own store and
+  manifest). A secret added to settings but not to the manifest is a working
+  local branch and a broken deploy.
 
 ## Migrations
 
@@ -240,11 +338,12 @@ confirm_order.enqueue(order_pk=order.pk)
 
 - Async views are an option, not an upgrade: they help a view that waits on
   I/O, and cost complexity everywhere else.
-- The ORM's async API is the `a`-prefixed methods — `aget()`, `acreate()`,
-  `aget_or_create()`, `abulk_create()`, `acount()`, `aexists()`, `afirst()`,
-  `aiterator()`.
-- Never call sync ORM or other blocking code from an async view: wrap it in
-  `sync_to_async()`, or keep the view sync.
+- The ORM's async API is the `a`-prefixed methods (`aget()`, `acreate()`,
+  `aexists()`, `aiterator()`, …). Mixing them with the sync ones in one view
+  is how you get a `SynchronousOnlyOperation` in production and not in tests.
+- Never call blocking code from an async view: wrap it in `sync_to_async()`,
+  or keep the view sync. A view that awaits one HTTP call and then does five
+  sync queries was better off sync.
 
 ## Tests
 
@@ -259,6 +358,13 @@ General structure and assertions: `anorak:python-tests`.
   `FETCH_RAISE` (6.1) proves it directly.
 - Test a serializer apart from the view that uses it: its validation rules are
   where the edge cases live, and a view test proves one path through them.
+- **Test services directly**, with fakes passed to the constructor. That's
+  where the behaviour is, and a service test needs no client, no URL and no
+  serializer. View tests then only have to prove the wiring: permission
+  enforced, input validated, service called, status returned.
+- Test a task handler by calling it, not by running a worker. The queue's own
+  delivery is the provider's problem; the handler being idempotent is yours,
+  so call it twice and assert the second call changes nothing.
 - Mock every external client — payment providers, data vendors, mail, storage.
   Rate limits, cost and flakiness are not worth a test run.
 - Run tests with the repo's own command (`manage.py test`, `pytest`, or a
