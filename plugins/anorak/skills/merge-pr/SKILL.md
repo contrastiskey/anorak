@@ -40,33 +40,52 @@ Report what you found and what it implies before the first write.
 
 ## Steps
 
-1. **Check the PR is ready.** Mergeable, checks green, approved if the repo
-   requires review, no blocking label, and not a draft (commands below). Any
-   of these failing: stop and say which. Never merge a red PR, and never
-   re-run or ignore a failing check to get past it. One approval is enough —
-   it does not expire because step 2 pushed fixes, so never wait for a second
-   one.
+1. **Check the PR is ready** (commands below). Two kinds of not-ready, and
+   they go different ways:
+   - **Stop and say which**: a draft, a closed PR, a red check, a blocking
+     label, a missing approval the repo requires, or a change request still
+     outstanding. Never merge a red PR, and never re-run or ignore a failing
+     check to get past it.
+   - **Carry on, a later step repairs it**: `behind` is step 4's job, `dirty`
+     is steps 4-5, and `mergeable: null` or an unknown state means GitHub has
+     not finished computing — ask again rather than reading it as a failure.
+
+   One approval is enough and this skill never waits for a second one. GitHub
+   itself can drop it, though — `dismiss_stale_reviews` and
+   `require_last_push_approval` void an approval when step 2 or 3 pushes — and
+   that is a stop-and-report, not something to work around.
 2. **Clear the review feedback.** Run `anorak:address-pr-feedback` on the PR.
    Every open thread gets a verdict — fixed or rejected — a reply and a
    resolve, so nothing is merged over feedback nobody answered. That is the
    most common way a merge goes wrong, so this is not skipped because the user
-   said only "merge it".
+   said only "merge it". That skill shows its verdict list and takes its own
+   yes before any reply is posted; the merge's yes does not cover it, because
+   a public rejection of a reviewer's comment is not a step the user approved
+   sight unseen.
 3. **Finish the branch's own work.** What the repo requires *on the branch*
    before merge: a version bump, a changelog entry, a generated file, a doc
    table. Commit it per `anorak:git-conventions` and let the checks rerun.
-4. **Update the branch on the base.** Rebase unless the repo says otherwise
-   (`git fetch origin && git rebase origin/<base>`), then
-   `git push --force-with-lease`. Plain `--force` loses commits pushed by
-   anyone else; `--force-with-lease` refuses instead.
+4. **Update the branch on the base.** Rebase unless the repo says otherwise:
+   `git fetch origin <base> && git rebase origin/<base>`, then
+   `git push --force-with-lease`. Fetch the base alone, not all of `origin` —
+   a bare lease compares against the remote-tracking ref, so refreshing
+   `origin/<branch>` first makes it accept whatever someone else pushed to the
+   PR in the meantime and overwrite it, which is the loss the lease exists to
+   refuse. Where the whole remote was already fetched, pin it instead:
+   `--force-with-lease=<branch>:<the sha you started from>`.
 5. **Resolve conflicts from the code, not from the markers.** Read both sides
    and what each was for — a conflict is two intents, and keeping "ours"
    silently drops the other one. Run the tests that cover the conflicted code
    afterwards. A conflict you cannot resolve from the code with confidence is
    a question for the user, not a guess: `git rebase --abort` leaves the
    branch as it was.
-6. **Merge** with the repo's method (squash, merge commit or rebase). Squash
-   subject: the PR title, which already conforms. This closes the linked issue
-   through the `Closes #<n>` line.
+6. **Re-check, then merge.** Steps 2-4 moved the head, so step 1's answer is
+   stale: read mergeability, the checks on the *new* head sha and the standing
+   approval again, and stop here if any of them went bad — before the tag and
+   release, not after a refused merge. Then merge with the repo's method
+   (squash, merge commit or rebase). Squash subject: the PR title, which
+   already conforms. This closes the linked issue through its `Closes #<n>`
+   line.
 7. **Ship it.** Whatever the repo's rules require: tag, release with notes, a
    deploy trigger. Tag the merge commit on the base branch, not the branch
    head that no longer exists after a squash.
@@ -79,12 +98,12 @@ Report what you found and what it implies before the first write.
 
 Merging, tagging and releasing are visible to others and awkward to undo. Show
 the plan — PR, method, what gets bumped, the tag and release that follow — and
-get an explicit yes before the first write (step 2). One yes covers the whole
-sequence; a
-surprise mid-way (a conflict, a red check, a release step the repo documents
-differently) comes back to the user.
+get an explicit yes before the first write (step 2). One yes covers the merge
+sequence — not step 2's verdict list, which has its own gate — and a surprise
+mid-way (a conflict, a red check, an approval GitHub dismissed, a release step
+the repo documents differently) comes back to the user.
 
-If the repo's CLAUDE.md says a human merges, stop after step 4 and say the PR
+If the repo's CLAUDE.md says a human merges, stop after step 5 and say the PR
 is ready.
 
 ## GitHub without GraphQL
@@ -98,15 +117,27 @@ pr=<n>
 gh api repos/{owner}/{repo}/pulls/$pr \
   --jq '{draft, state, mergeable, mergeable_state, base: .base.ref,
          head: .head.ref, sha: .head.sha}'
-gh api repos/{owner}/{repo}/commits/<head sha>/check-runs \
-  --jq '.check_runs[] | "\(.conclusion // .status) \(.name)"'   # all success
-gh api repos/{owner}/{repo}/pulls/$pr/reviews --jq '.[] | .state'
+gh api repos/{owner}/{repo}/commits/<head sha>/check-runs --paginate \
+  --jq '.check_runs[] | "\(.conclusion // .status) \(.name)"'
+gh api repos/{owner}/{repo}/commits/<head sha>/status --jq .state
+gh api repos/{owner}/{repo}/pulls/$pr/reviews --paginate \
+  --jq 'group_by(.user.login)[] | max_by(.submitted_at) | "\(.user.login) \(.state)"'
 ```
 
 `mergeable_state` is the one to read: `clean` is mergeable, `dirty` means
 conflicts, `blocked` means a required check or review is missing, `behind`
 means the base moved. `mergeable` is `null` until GitHub finishes computing it
 — re-request rather than treating it as false.
+
+Green is not "every conclusion is `success`": `skipped` and `neutral` pass for
+a required check too, and `queued` or `in_progress` means wait, not fail. Both
+listings matter — `check-runs` is the Checks API, `status` the legacy commit
+statuses some integrations still post, and a missing one reads as absent
+rather than red. Reviews need the latest state *per reviewer*, hence the
+`group_by` above: the raw list keeps every event, so an old `APPROVED` sits
+there after the same reviewer requested changes. `mergeable_state: blocked` is
+GitHub's own verdict on all of this, and is worth trusting over re-deriving
+it.
 
 ```bash
 gh api -X PUT repos/{owner}/{repo}/pulls/$pr/merge \
