@@ -82,7 +82,8 @@ what makes a small budget go far.
 | skill | `anorak:typescript-code-style` | TypeScript / JavaScript |
 | skill | `anorak:terraform-patterns` | Terraform: HashiCorp's recommended practices, style guide and module docs |
 | skill | `anorak:security-audit`, or `/anorak:security-audit <request>` | any repo: security questions, a diff/branch review, a threat model, or a full audit. Vendored unchanged from [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) @ `b76cf16` (MIT) |
-| skill | `/anorak:claude-code-setup` (user-invoked) | any repo: creates or re-standardizes `.claude/settings.json`, `CLAUDE.md` and the `codebase-overview` and `project-procedures` skills from the templates in `plugins/anorak/skills/claude-code-setup/templates/` |
+| skill | `/anorak:claude-code-setup` (user-invoked) | any repo: creates or re-standardizes `.claude/settings.json`, `CLAUDE.md` and the `codebase-overview` and `project-procedures` skills from the templates in `plugins/anorak/skills/claude-code-setup/templates/`, then runs the readiness audit below |
+| script | `plugins/anorak/skills/claude-code-setup/check-readiness.sh` | any repo: reports `pass`, `missing` or `unknown` for tests, coverage, lint, format, type checks, CI on pull requests, default-branch protection and the codebase overview. No model calls; `--json` and an exit code (0 all pass, 1 something missing, 2 unknowns only) for scripts |
 | skill | `/anorak:socratic-tutor` (user-invoked) | Structured Socratic tutoring when the user explicitly asks to be taught, quizzed, or drilled to mastery on a topic: diagnostic placement, a skill map with levels 0-5, spaced review, and a final assessment. Trigger phrases: 'teach me', 'tutor me', 'quiz me', 'drill me', 'help me master'. Not for one-off 'explain X' or 'what is X' questions. Vendored unchanged from [janestreet/agent_skills](https://github.com/janestreet/agent_skills) @ `7c6715c` (MIT) |
 | hook | `plugins/anorak/hooks/filter-test-output.sh` | trims `pytest`, `python manage.py test` and `cargo test` / `cargo nextest run` output to failures and the summary |
 | hook | `plugins/anorak/hooks/format-on-edit.sh` | formats each file Claude edits with the project's configured formatter: `ruff format` (`[tool.ruff]` / `ruff.toml`), `rustfmt` (Cargo projects), `gofmt` (Go modules, except `testdata/` and `vendor/`) |
@@ -155,6 +156,14 @@ first, works on macOS and Linux, and needs `jq`. Re-run
 `/anorak:claude-code-setup` to pick up template changes; in projects set up
 before, it removes the old per-project `.claude/statusline.sh`, which would
 hide the home one.
+
+At the end it runs the readiness audit
+(`plugins/anorak/skills/claude-code-setup/check-readiness.sh`, also runnable on
+its own) and offers to add what's missing, one file at a time, with a separate
+yes for each. The audit reads config only — it never runs your suite, so a
+passing tests or coverage line means the command and the minimum are
+configured, not that today's run meets them — and branch protection is left for
+you to set in GitHub.
 
 ## Install
 

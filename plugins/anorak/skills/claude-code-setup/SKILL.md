@@ -10,7 +10,7 @@ description: >
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "7.0.0"
+  version: "8.0.0"
 ---
 
 # Claude Code Setup
@@ -33,6 +33,9 @@ Templates (read all seven before writing anything):
 - `${CLAUDE_SKILL_DIR}/templates/check-index.sh` — `.claude/skills/codebase-overview/check-index.sh`, copied verbatim
 - `${CLAUDE_SKILL_DIR}/templates/index-ignore` — start of `.claude/skills/codebase-overview/index-ignore`
 - `${CLAUDE_SKILL_DIR}/templates/statusline.sh` — `~/.claude/statusline.sh`, copied verbatim, only with the user's yes (Step 4c)
+
+Plus one script that stays in the plugin and is never copied into the project:
+`${CLAUDE_SKILL_DIR}/check-readiness.sh`, the readiness audit of Step 7.
 
 ## Step 0 — Choose the mode
 
@@ -88,6 +91,10 @@ in every session.
   an existing `CLAUDE.md` or to anything already under `.claude/` (edit,
   restructure, merge or delete) needs the user's yes from Step 4b. No answer,
   an unclear answer, or a session where you can't ask means no change.
+- **Step 7 is the only exception to the paths above**: a lint, format,
+  type-check, coverage or CI config file is created or changed only after the
+  user says yes to that one file, and only the file they approved. The Step 4
+  answers don't cover it.
 - Don't commit. The user reviews and commits (with `anorak:git-conventions`).
 - Writes under `.claude/` ask for the user's approval. If one is denied,
   stop and report; don't route around it with Bash.
@@ -416,8 +423,38 @@ CLAUDE.md instead: a single command, a rule, a review check.
   `git-conventions`).
 - No secrets file was read, and no value from one appears in any written file.
 
+## Step 7 — Readiness audit
+
+Run `bash ${CLAUDE_SKILL_DIR}/check-readiness.sh` from the project root. It
+reports pass, missing or unknown for each of: tests run with one command,
+coverage with the minimum the repo sets, lint, format, type checks, CI on pull
+requests, protection on the default branch, and the codebase overview. It makes
+no model calls and reads config only — it never runs the suite, so a passing
+tests or coverage line means the repo has the command and the minimum
+configured, not that today's run meets it. `--json` prints the same report for
+a caller to parse; the exit code is 0 when everything passes, 1 when something
+is missing, 2 when only unknowns are left.
+
+Show the report as it came out, then offer the missing items **one at a time**,
+in the order the script prints them, and stop at the first no:
+
+- Say which file would be created or changed and what would go in it, then ask
+  with AskUserQuestion (add it / skip it). Only an explicit yes for that file
+  counts.
+- Write just that file, then re-run the script so the user sees the item pass.
+- `branch` is the user's own to do: name the setting (**Settings → Branches**
+  for the default branch: require a pull request and the CI check) instead of
+  changing the repo's GitHub settings.
+- An `unknown` is a question, not a fix: repeat what the script couldn't tell
+  (coverage measured with no minimum, CI it doesn't read, no GitHub remote or
+  no admin rights for branch protection) and leave it alone unless the user
+  asks for it.
+
+Without AskUserQuestion, print the report and change nothing.
+
 Finish with a short summary: the mode, files created / changed / deleted, existing
 files left as they were at the user's choice, whether the home status line was
 installed, the backup location if one was made, and that a new
 session is needed for the settings and skills to load (the user is prompted to
-install the anorak plugin on first trust of the repo).
+install the anorak plugin on first trust of the repo), and the readiness items
+still missing.
