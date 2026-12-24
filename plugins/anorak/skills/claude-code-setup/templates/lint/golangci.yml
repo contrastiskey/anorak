@@ -1,0 +1,49 @@
+# Recommended golangci-lint config for a module that uses
+# anorak:go-code-style. Save as .golangci.yml in the module root.
+# Uber's minimum set (errcheck, govet, revive, staticcheck, goimports) plus
+# the linters that cover the rules the skill no longer spends tokens on; the
+# skill's linted.md lists them by linter and check.
+#
+# Run: golangci-lint run
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck         # every returned error is handled
+    - govet            # printf, composites, lostcancel, ...
+    - staticcheck      # SA, S and ST checks, naming included
+    - revive           # golint's successor: naming, doc comments, ctx
+    - ineffassign
+    - unused
+    - containedctx     # no context.Context stored in a struct
+    - forcetypeassert  # type assertions use the comma-ok form
+    - musttag          # marshaled struct fields carry a tag
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment  # field order for padding is not a style rule
+        - shadow          # noisy, and `err` shadowing is idiomatic here
+    revive:
+      rules:
+        - name: var-naming          # MixedCaps, initialisms in one case
+        - name: exported            # doc comment starting with the name
+        - name: context-as-argument # ctx is the first parameter
+        - name: receiver-naming     # short, consistent, never this/self
+        - name: redefines-builtin-id
+        - name: error-naming        # ErrXxx / errXxx
+        - name: error-strings       # lowercase, no trailing punctuation
+        - name: indent-error-flow
+    staticcheck:
+      checks:
+        - all
+  # golangci-lint v2 applies no exclusion presets unless `exclusions.presets`
+  # names them, which is what Uber's `exclude-use-default: false` did: an
+  # unchecked Close/Flush error and an exported name without a doc comment are
+  # reported.
+
+formatters:
+  enable:
+    - gofmt
+    - goimports  # standard library first, then everything else

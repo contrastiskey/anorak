@@ -1,0 +1,26 @@
+# Recommended lint table for a crate that uses anorak:rust-code-style.
+# Append these two tables to Cargo.toml (or to the workspace root as
+# [workspace.lints.*], with `[lints] workspace = true` in each member).
+# Every lint here is one the skill no longer spends tokens on; the skill's
+# linted.md lists them by name, together with the clippy lints that are on by
+# default and need no config.
+#
+# Run: cargo clippy --all-targets -- -D warnings
+
+[lints.rust]
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+
+[lints.clippy]
+# pedantic
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+wildcard_imports = "warn"
+# restriction: narrow, and each one is a rule the skill states
+unwrap_used = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+undocumented_unsafe_blocks = "warn"
+ref_patterns = "warn"
+allow_attributes_without_reason = "warn"

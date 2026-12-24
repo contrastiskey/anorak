@@ -11,7 +11,7 @@ description: >
   DO NOT TRIGGER when: working in a non-Rust language, or only reading code
   without making changes.
 metadata:
-  version: "1.0.1"
+  version: "2.0.0"
 ---
 
 # Rust Code Style
@@ -27,6 +27,10 @@ Sources: [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/)
   hand-format anything rustfmt controls.
 - Allow noisy clippy lints once in `[lints.clippy]` / `[workspace.lints.clippy]`
   in `Cargo.toml`, not with scattered `#[allow]` (*r-a*).
+- The rules a rustc or clippy lint enforces are in [linted.md](linted.md),
+  by lint name: read it when the crate runs no clippy, and for the lints it
+  marks *config* when `Cargo.toml` has no `[lints.clippy]` table, which
+  `/anorak:claude-code-setup` offers.
 - Check `edition` and `rust-version` in `Cargo.toml` before using newer
   language features.
 - Project-specific commands live in the repo's CLAUDE.md.
@@ -53,17 +57,17 @@ macros, publishing to crates.io).
 
 ### Casing (C-CASE)
 
+rustc's own `non_snake_case`, `non_camel_case_types` and
+`non_upper_case_globals` cover plain casing ([linted.md](linted.md)). What
+they don't:
+
 | Item | Convention | Example |
 |------|-----------|---------|
 | Crate | `snake_case`, no `-rs` / `-rust` affix | `http_client` |
-| Module | `snake_case` | `file_reader` |
-| Type / trait / enum variant | `UpperCamelCase` | `FileReader`, `Ordering::Less` |
-| Function / method / local | `snake_case` | `flush_buffer` |
 | General constructor | `new` or `with_more_details` | `Vec::with_capacity` |
 | Conversion constructor | `from_some_other_type` | `u64::from_str_radix` |
 | Macro | `snake_case!` | `hash_map!` |
-| `const` / `static` | `SCREAMING_SNAKE_CASE` | `MAX_RETRY_COUNT` |
-| Type parameter | concise `UpperCamelCase`, usually one letter | `T`, `K`, `V` |
+| Type parameter | concise, usually one letter | `T`, `K`, `V` |
 | Lifetime | short lowercase | `'a`, `'de`, `'src` |
 
 - Acronyms are one word in `UpperCamelCase` (`Uuid`, `Stdin`, not `UUID`,
@@ -115,12 +119,8 @@ Mangle keywords as `krate`, `enum_`, `type_` — not `r#crate`.
 
 ### Prefer the more general borrowed type (*r-a*)
 
-| Use | Not |
-|-----|-----|
-| `&[T]` | `&Vec<T>` |
-| `&str` | `&String` |
-| `Option<&T>` | `&Option<T>` |
-| `&Path` | `&PathBuf` |
+`Option<&T>`, not `&Option<T>`. Clippy only checks this one outside the
+public API; [linted.md](linted.md) has the rest.
 
 ### Newtypes (C-NEWTYPE)
 
@@ -199,8 +199,7 @@ config methods chain, terminal methods build `T`.
 ## Interoperability
 
 - Derive every common trait that makes sense (`Debug`, `Clone`, `PartialEq`,
-  `Eq`, `Hash`, `Default`, ...). Every public type implements `Debug`
-  (C-COMMON-TRAITS, C-DEBUG).
+  `Eq`, `Hash`, `Default`, ...) (C-COMMON-TRAITS).
 - A library's public types also follow the conversion, collection, Serde,
   `Send` / `Sync`, formatting and I/O rules in
   [library-api.md](library-api.md).
@@ -209,11 +208,9 @@ config methods chain, terminal methods build `T`.
 
 - Implement `std::error::Error` (and therefore `Display` and `Debug`) and be
   `Send + Sync + 'static`. Boxed errors are `Box<dyn Error + Send + Sync>`.
-- **Never use `()` as an error type.**
 - `Display` messages are lowercase, concise, no trailing punctuation:
   `"unexpected end of file"`, `"invalid IP address syntax"`. Same for
   `anyhow!` / `.context()` messages (*r-a*).
-- Don't implement the deprecated `Error::description`.
 
 ## Predictability
 
@@ -299,10 +296,10 @@ logs or ignores errors.
 ### Doc comments
 
 - **Crate-level `//!` docs** are thorough and include examples (C-CRATE-DOC).
-- **Every public item has `///` docs with an `# Examples` section**
-  (C-EXAMPLE) — module, trait, struct, enum, function, method, macro, type
-  alias. Show *why* you'd use the item, not just that it can be called. Linking
-  to a shared example elsewhere is fine when it's the natural place.
+- **Every public item's docs carry an `# Examples` section** (C-EXAMPLE) —
+  module, trait, struct, enum, function, method, macro, type alias. Show
+  *why* you'd use the item, not just that it can be called. Linking to a
+  shared example elsewhere is fine when it's the natural place.
 - **Examples use `?`**, never `unwrap()` (C-QUESTION-MARK) — people copy them.
   Hide the boilerplate with `#` lines:
 
@@ -315,10 +312,8 @@ logs or ignores errors.
   /// # }
   /// ```
   ```
-- **Failure sections** (C-FAILURE), as Markdown headers:
-  - `# Errors` — every condition that returns `Err` (also on trait methods).
-  - `# Panics` — every condition that panics.
-  - `# Safety` — every invariant the caller of an `unsafe fn` must uphold.
+- **Failure sections** (C-FAILURE) are Markdown headers. `# Errors` belongs
+  on trait methods too, where no lint asks for it.
 - **Link liberally** (C-LINK) with intra-doc links: `` [`Deserialize`] ``,
   `` [`Self::serialize_struct`] ``.
 - **Hide implementation details** (C-HIDDEN): `#[doc(hidden)]` on impls or
@@ -327,8 +322,7 @@ logs or ignores errors.
 ### Comments
 
 Comments are full sentences: capital letter, ending period (*r-a*). Comment
-only non-obvious logic. Every `unsafe` block gets a
-`// SAFETY:` comment explaining why it's sound.
+only non-obvious logic.
 
 ## Code (*r-a*)
 
@@ -357,7 +351,6 @@ only non-obvious logic. Every `unsafe` block gets a
   }
   ```
 - Empty match arms are `=> ()`, not `=> {}`.
-- No `ref` in patterns — match ergonomics handle it.
 - Range checks read left to right, smallest first: `lo <= x && x <= hi`, not
   `x >= lo && x <= hi`.
 - Name complex conditions with a helper variable instead of inlining them into
@@ -411,8 +404,7 @@ let names = users.iter().map(|u| u.name.clone()).collect::<Vec<_>>();
   crate (`crate::`) → parent/child modules (`super::`, `self::`); re-exports
   (`pub use`) last. One `use` per crate.
 - `use crate::` over `super::`, except in `#[cfg(test)] mod tests`.
-- No local `use MyEnum::*`. No glob imports except preludes and
-  `use super::*` in tests.
+- No local `use MyEnum::*`.
 - For trait impls, import the module: `use std::fmt;` then `impl fmt::Display`.
 - Item order: public before private, types (structs/enums) before impls and
   functions, top-down — the reader sees the API first.
@@ -428,13 +420,10 @@ See `anorak:rust-tests`.
 
 ## What to avoid
 
-- `unwrap()` outside tests — use `?`, or `expect("why this can't fail")` for a
-  true invariant.
-- `println!` / `eprintln!` for diagnostics — use the project's logger
-  (`tracing` or `log`).
-- `#[allow(...)]` without a comment saying why.
 - `.clone()` just to satisfy the borrow checker without checking whether a
   borrow or move works.
-- `unsafe` without a `// SAFETY:` comment.
 - `Deref` for anything that isn't a smart pointer.
-- `()` as an error type; panicking in `Drop`.
+- Panicking in `Drop`.
+- The lint-enforced ones in [linted.md](linted.md): `unwrap()`, `println!`,
+  `#[allow]` without a reason, `unsafe` without `// SAFETY:`, `()` as an
+  error type.

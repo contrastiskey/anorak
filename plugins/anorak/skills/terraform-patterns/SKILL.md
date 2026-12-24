@@ -15,7 +15,7 @@ description: >
   tool's (Packer, Nomad, Vault), or only reading Terraform without changing
   or reviewing it.
 metadata:
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 # Terraform Patterns
@@ -49,6 +49,9 @@ CLAUDE.md.
 - `validate` checks types and references, not provider-specific values or
   state. Use a linter such as TFLint for the rest; Terraform has none
   built in.
+- The rules `terraform fmt` or a TFLint rule enforces are in
+  [linted.md](linted.md). Read it with no `.tflint.hcl`, or with a preset
+  smaller than `all`; `/anorak:claude-code-setup` offers that config.
 - Check `required_version` before using a feature this skill names:
 
   | Feature | Terraform |
@@ -67,10 +70,9 @@ CLAUDE.md.
 
 ## Formatting
 
-`terraform fmt` settles most of this; write it that way to begin with.
+`terraform fmt` settles most of this ([linted.md](linted.md)); write it that
+way to begin with.
 
-- Two spaces per nesting level. Align the `=` of consecutive single-line
-  arguments.
 - Inside a block: meta-arguments first, then arguments, then nested blocks,
   then the `lifecycle` block, each group set off by one blank line. Blank
   lines also separate logical groups of arguments.
@@ -78,8 +80,8 @@ CLAUDE.md.
   related blocks of the same type (several `provisioner` blocks). Don't
   interleave block types unless they form a family (`root_block_device`,
   `ebs_block_device`).
-- Comments use `#`, never `//` or `/* */`. Write code that needs no
-  comment; add one only where the logic is complex.
+- Write code that needs no comment; add one only where the logic is
+  complex.
 
 ## Files
 
@@ -100,9 +102,8 @@ CLAUDE.md.
 
 ## Naming and order
 
-- Resource, data source, variable, output and local names are descriptive
-  nouns in `snake_case`. Don't repeat the resource type, and quote both
-  labels:
+- Names are descriptive nouns. Don't repeat the resource type, and quote
+  both labels:
 
   ```hcl
   resource "aws_instance" "web_api" {} # not: resource aws_instance webAPI-aws-instance
@@ -134,8 +135,8 @@ CLAUDE.md.
 
 - Add a variable only for a value that changes between deployments. Too many
   variables, and too many locals, make code hard to follow.
-- Every variable has a `type` and a `description`, in that order, then
-  `default` (give an optional variable a reasonable one), `sensitive`, and
+- A variable's arguments come in this order: `type`, `description`,
+  `default` (give an optional variable a reasonable one), `sensitive`, then
   `validation` blocks.
 - Add `validation` only for uniquely restrictive requirements, with an
   `error_message` that states the rule:
@@ -152,7 +153,7 @@ CLAUDE.md.
     }
   }
   ```
-- Every output has a `description` (a `type` first where supported), then
+- An output's arguments: `description` (a `type` first where supported),
   `value`, then `sensitive`. In a reusable module, descriptions are one or
   two sentences on purpose.
 - Mark passwords, keys and tokens `sensitive = true`. That only hides them
@@ -192,9 +193,8 @@ CLAUDE.md.
 ## Versions
 
 - Pin Terraform, providers and modules.
-- Root configurations: set a minimum `required_version` that covers every
-  feature used, pin providers in `required_providers`, and commit
-  `.terraform.lock.hcl`.
+- Root configurations: the minimum `required_version` covers every feature
+  used, and `.terraform.lock.hcl` is committed.
 
   ```hcl
   terraform {

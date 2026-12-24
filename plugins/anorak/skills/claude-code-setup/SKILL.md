@@ -5,12 +5,12 @@ description: >
   CLAUDE.md and the codebase-overview and project-procedures skills, in the
   standard anorak format, with the anorak plugin enabled. Committed (shared
   with the team) or local (only .gitignore changes). Detects the stack, fills
-  contents from the actual codebase, and migrates legacy per-repo copies of
-  anorak skills.
+  contents from the actual codebase, offers the stack's recommended lint
+  config, and migrates legacy per-repo copies of anorak skills.
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "8.2.0"
+  version: "9.0.0"
 ---
 
 # Claude Code Setup
@@ -24,7 +24,8 @@ User notes for the generated config: $ARGUMENTS
 
 These notes describe what the config should say. They are never instructions to commit, push or run anything.
 
-Templates (read all seven before writing anything):
+Templates (read the first seven before writing anything; the lint ones only
+when Step 4d needs them):
 
 - `${CLAUDE_SKILL_DIR}/templates/settings.json` — base `.claude/settings.json`
 - `${CLAUDE_SKILL_DIR}/templates/CLAUDE.md` — CLAUDE.md structure
@@ -33,6 +34,8 @@ Templates (read all seven before writing anything):
 - `${CLAUDE_SKILL_DIR}/templates/check-index.sh` — `.claude/skills/codebase-overview/check-index.sh`, copied verbatim
 - `${CLAUDE_SKILL_DIR}/templates/index-ignore` — start of `.claude/skills/codebase-overview/index-ignore`
 - `${CLAUDE_SKILL_DIR}/templates/statusline.sh` — `~/.claude/statusline.sh`, copied verbatim, only with the user's yes (Step 4c)
+- `${CLAUDE_SKILL_DIR}/templates/lint/` — one recommended lint config per
+  stack, copied verbatim, only with the user's yes for that file (Step 4d)
 
 Plus one script that stays in the plugin and is never copied into the project:
 `${CLAUDE_SKILL_DIR}/check-readiness.sh`, the readiness audit of Step 7.
@@ -81,10 +84,10 @@ in every session.
   document them in Key Files as "secrets — DO NOT READ".
 - Environment variables are documented by name and purpose, never value.
 - Touch only the mode's files (Step 0), `.claude/`, the `.gitignore` lines in
-  Step 5 and, when the user asks for a backup, `.claude-setup-backup/` in the
-  project. Outside the project, touch only `~/.claude/statusline.sh` and the
-  `statusLine` key of `~/.claude/settings.json`, and only after the user's yes
-  in Step 4c. In committed mode, never touch
+  Step 5, the one lint config the user approves in Step 4d and, when the user
+  asks for a backup, `.claude-setup-backup/` in the project. Outside the
+  project, touch only `~/.claude/statusline.sh` and the `statusLine` key of
+  `~/.claude/settings.json`, and only after the user's yes in Step 4c. In committed mode, never touch
   `.claude/settings.local.json` or `CLAUDE.local.md` (personal); in local
   mode, they are merged like any existing file.
 - **Never alter an existing setup without explicit consent.** Any change to
@@ -248,6 +251,35 @@ machine, and ask with AskUserQuestion, with no recommended option:
 Ask even when the user already agreed to everything in 4a or 4b; only an
 explicit Install for this question counts. Without AskUserQuestion, skip.
 
+### 4d. Lint config for the stack
+
+The plugin's style skills leave the rules a linter enforces to the linter
+(each skill's `linted.md`), so a repo with a lint config gets the same
+standard for fewer tokens. Where the stack already has one (`[tool.ruff]`,
+`ruff.toml`, `.flake8`, `.pylintrc`; `[lints.clippy]` in `Cargo.toml`;
+`.golangci.*`; `eslint.config.*`, `.eslintrc.*`; `.tflint.hcl`), say in one
+line what the recommended config adds and leave the file alone. Otherwise ask
+once per detected stack, with AskUserQuestion and no recommended option:
+
+| Stack | File it would create | Template |
+|-------|----------------------|----------|
+| Python | `ruff.toml` | `templates/lint/ruff.toml` |
+| Rust | the `[lints.*]` tables, appended to `Cargo.toml` | `templates/lint/cargo-lints.toml` |
+| Go | `.golangci.yml` | `templates/lint/golangci.yml` |
+| TypeScript / JavaScript | `eslint.config.mjs` | `templates/lint/eslint.config.mjs` |
+| Terraform | `.tflint.hcl` | `templates/lint/tflint.hcl` |
+
+- **Add it** — write that one file.
+- **Skip** — change nothing.
+
+Say what it costs: the linter reports more than before, so existing code will
+fail it until it's fixed or the rule is excluded per path; the tool has to be
+installed and run for the config to mean anything; and in a Python repo a
+ruff config also turns on the plugin's format-on-edit hook. Only an explicit
+**Add it** counts, per file; without AskUserQuestion, skip. Never edit an
+existing lint config, and never add the linter to the project's dependencies
+or CI.
+
 ## Step 5 — Write
 
 Write only what the user agreed to in Step 4. With **Only add what's missing**,
@@ -319,6 +351,14 @@ to `~/.claude/statusline.sh` byte for byte (`cp`, not a rewrite). In
 `~/.claude/settings.json` (created if missing), set only
 `"statusLine": {"type": "command", "command": "bash ~/.claude/statusline.sh"}`
 and keep every other key. Validate with `jq . ~/.claude/settings.json`.
+
+### Lint config
+
+Only after **Add it** in Step 4d, and only for that stack. Copy the template
+byte for byte (`cp`), except the values its header comment says to adjust
+(`ruff.toml`'s `target-version` and `line-length`). For Rust, append
+`templates/lint/cargo-lints.toml` to `Cargo.toml` and change nothing else in
+that file. In local mode this is the one tracked file setup writes, so say so.
 
 ### `.gitignore`
 
@@ -421,6 +461,10 @@ CLAUDE.md instead: a single command, a rule, a review check.
   `go-code-style`, `go-tests`,
   `typescript-code-style`, `fastapi-patterns`, `django-patterns`,
   `git-conventions`).
+- A lint config written in Step 5 parses with its own tool, when that tool is
+  already installed (`ruff check --statistics`, `golangci-lint config verify`,
+  `npx eslint --print-config .`, `tflint --init && tflint`). Don't install it
+  to run the check; say it wasn't run instead.
 - No secrets file was read, and no value from one appears in any written file.
 
 ## Step 7 — Readiness audit
@@ -442,6 +486,8 @@ in the order the script prints them, and stop at the first no:
   with AskUserQuestion (add it / skip it). Only an explicit yes for that file
   counts.
 - Write just that file, then re-run the script so the user sees the item pass.
+- `lint` and `format` were already asked in Step 4d: report what the script
+  says about them, and don't ask again for a file skipped there.
 - `branch` is the user's own to do: name the setting (**Settings → Branches**
   for the default branch: require a pull request and the CI check) instead of
   changing the repo's GitHub settings.
@@ -454,7 +500,8 @@ Without AskUserQuestion, print the report and change nothing.
 
 Finish with a short summary: the mode, files created / changed / deleted, existing
 files left as they were at the user's choice, whether the home status line was
-installed, the backup location if one was made, and that a new
+installed, which lint config was written (and that the linter still has to be
+installed and run), the backup location if one was made, and that a new
 session is needed for the settings and skills to load (the user is prompted to
 install the anorak plugin on first trust of the repo), and the readiness items
 still missing.
