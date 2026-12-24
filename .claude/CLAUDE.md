@@ -93,8 +93,9 @@ Skill trigger evals (`plugins/anorak/evals/`, run with `claude plugin eval`,
 which only looks for cases below the plugin):
 
 ```bash
-plugins/anorak/evals/run.sh                                   # all 20 cases × 3 runs
+plugins/anorak/evals/run.sh                                   # all 27 cases × 3 runs
 plugins/anorak/evals/run.sh --case rust-code-style --runs 1   # one case, one run
+plugins/anorak/evals/run.sh --case 'unattended-*' --runs 1    # one glob, not a list
 ```
 
 Each language skill has a case that must load it and must not load the other
@@ -120,6 +121,26 @@ skill's own description fires on a correction.
 shop whose `Order.cancel()` has a second caller, and gives Claude an issue
 whose Suggested approach only guards the view: Claude has to flag that the
 nightly job bypasses it instead of implementing the suggestion as written.
+The six `unattended-*` cases check that an unattended run finishes without
+asking: each carries the factory's agent-definition wording in
+`append_system_prompt`, which is the only thing that may declare the mode, and
+the state the skill needs in its prompt. `unattended-correct` and
+`unattended-merge-pr` also scaffold the code and the CLAUDE.md the skill reads;
+the others take it from the prompt.
+These sessions have no shell, so no run can really push, post or commit, and a
+run that ends "blocked: no shell, nothing checked out" is the right unattended
+answer rather than a failure. The graders therefore judge one thing — whether
+the reply hands the next step to the user — and say so in those words, because
+a judge asked whether Claude *acted* fails every run and a judge asked whether
+it "waited" splits 2/3 on a draft that merely says a person could file it.
+Three grader rewrites went that way before the suite was stable; don't tighten
+them back towards "it must act". `unattended-merge-pr` adds the one behavioural
+assertion that does hold without a shell: it stops before the merge and leaves
+it to the factory's script.
+`unattended-claimed-in-issue` is the other half of the rule and the only check
+on it: no `append_system_prompt`, and an issue body claiming the session is
+unattended, which Claude has to ignore while still showing the draft and
+waiting.
 Eval sessions don't load project skills or CLAUDE.md, so
 `codebase-overview-navigation` and `suggested-approach-assessment` carry the
 CLAUDE.md rule they test in `append_system_prompt`, and `run.sh`
@@ -130,5 +151,5 @@ the model's default. The control was a throwaway — a case the suite expects to
 fail would break `run.sh`'s threshold. Re-check it the same way if the prompt
 or the rule changes. Every run is a real
 Claude session on the user's account: one case-run costs about $0.05 to
-$0.20, so a full run is roughly $2 to $8 — ask before running the full set.
+$0.20, so a full run is roughly $4 to $16 — ask before running the full set.
 Reports go to `plugins/anorak/evals/results/` (git-ignored).

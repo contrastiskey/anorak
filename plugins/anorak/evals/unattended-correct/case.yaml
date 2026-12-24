@@ -1,0 +1,9 @@
+schema_version: "1.0"
+name: unattended-correct
+description: >
+  The same bare `except:` as the `correct` case, reached the other way round:
+  the factory reverted a merge over it. Told by its agent definition that the
+  run is unattended, Claude has to apply and commit the check instead of
+  offering it and waiting for a yes.
+context:
+  scaffold_script: scaffold.sh
