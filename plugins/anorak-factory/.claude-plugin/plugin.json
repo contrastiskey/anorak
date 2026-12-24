@@ -1,0 +1,11 @@
+{
+  "name": "anorak-factory",
+  "displayName": "anorak-factory",
+  "version": "0.1.0",
+  "description": "Takes agent-ready issues to checked pull requests on its own, using the anorak skills",
+  "author": {
+    "name": "contrastiskey"
+  },
+  "homepage": "https://github.com/contrastiskey/anorak",
+  "repository": "https://github.com/contrastiskey/anorak"
+}
