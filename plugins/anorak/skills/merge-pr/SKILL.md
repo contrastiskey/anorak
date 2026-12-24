@@ -11,7 +11,7 @@ description: >
   (use git-conventions), answering review comments without merging (use
   address-pr-feedback), or only reviewing a PR without merging.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Merge PR
@@ -90,7 +90,10 @@ Report what you found and what it implies before the first write.
    deploy trigger. Tag the merge commit on the base branch, not the branch
    head that no longer exists after a squash.
 8. **Clean up.** Delete the remote branch if the repo does not do it itself,
-   then locally: `git checkout <base> && git pull && git branch -d <branch>`.
+   then locally: `git checkout <base> && git pull`. A squash or rebase merge
+   rewrites the commits, so `git branch -d` refuses the branch as unmerged —
+   check the content landed with `git diff <branch> <merge sha>` (empty) and
+   then `git branch -D <branch>`. Never `-D` a branch whose diff is not empty.
 9. **Report** the merge commit, the tag and release URLs, the issue that
    closed, and anything a CI run still has to finish.
 
