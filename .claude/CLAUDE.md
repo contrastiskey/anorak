@@ -8,8 +8,9 @@ here.
 
 ## Releasing a change
 
-1. Change skills/hooks, then bump `version` in
-   `plugins/anorak/.claude-plugin/plugin.json`.
+1. Change skills/hooks, then bump `version` in the plugin's
+   `.claude-plugin/plugin.json` — `plugins/anorak/` for the skills and hooks,
+   `plugins/anorak-factory/` for the runner.
 2. For each changed skill, bump `metadata.version` in its `SKILL.md`
    frontmatter (semver: major for changed behavior or triggers, minor for new
    rules, patch for wording fixes). A new skill starts at `1.0.0`.
@@ -17,9 +18,9 @@ here.
    for the marketplace) and the tests below that cover the change.
 4. Commit and push to `master`; users pick it up with
    `/plugin marketplace update anorak`.
-5. Tag the release with `claude plugin tag plugins/anorak --push`, which checks
+5. Tag the release with `claude plugin tag plugins/<name> --push`, which checks
    that `plugin.json` and the marketplace entry agree and creates
-   `anorak--v<version>`. That is the tag format — the plain `v0.14.0` to
+   `<name>--v<version>`. That is the tag format — the plain `v0.14.0` to
    `v0.20.0` tags predate it and stay as they are, because GitHub Releases
    point at them.
 
@@ -43,6 +44,52 @@ README Contents table.
 `socratic-tutor` is vendored the same way, from `socratic-tutor/SKILL.md` in
 [janestreet/agent_skills](https://github.com/janestreet/agent_skills); its
 `LICENSE` is upstream's `LICENSE.md`.
+
+## The factory
+
+`anorak-factory` ([#6](https://github.com/contrastiskey/anorak/issues/6)) takes
+an `agent-ready` issue to a checked pull request without a person in between.
+
+It depends on `anorak` from this same marketplace and uses those skills rather
+than copies of them; the unattended mode they carry is declared by the agent
+definitions in `plugins/anorak-factory/templates/agents/`, which is the only
+place that may declare it.
+
+Three scripts, and the split between them is the point. `run-agent.sh` is the
+only one that calls a model, so a Codex or opencode version swaps that file and
+keeps everything else. `checks.sh` is what the runner reproduces for itself —
+the repo's own commands, the proof each category needs, the tamper guard — and
+the agent's own report never counts as evidence. `factory.sh` decides what
+runs, in what order, and what counts as proof: the switch, the queue, the
+preflight, the budget, the log and the report. Every one of them fails closed,
+so a check it cannot read counts as failed and a switch it cannot read counts
+as off.
+
+The factory cannot run on this repo. `check-readiness.sh` reports six of eight
+items missing here (no coverage, lint, format or type checks, no branch
+protection, no overview), and setup refuses to turn the factory on below a full
+pass, so the trial runs on `eetc_data_hub`. That also means nothing in
+`plugins/anorak-factory/` is exercised end to end by this repo's own CI — the
+tests drive the scripts' decisions, not a real run.
+
+```bash
+python3 tests/test_factory.py   # 55 cases, stdlib only like the hook tests
+```
+
+They build a temp git repo and put a fake `gh` on `PATH` that answers from a
+route table, so nothing reaches the network and nothing calls a model. What
+they cover is refusals: the switch is off unless the repository variable reads
+exactly `on` (and off when it cannot be read at all), the preflight turns away
+an outsider's issue, a closed one, one with none or several categories, one
+blocked by an open issue and one another PR already covers — while letting the
+factory pick its own PR back up. The tamper guard holds a protected path, a
+removed or skipped test and an over-size diff, and allows the one exception:
+File Index lines naming files the PR itself adds. The proofs are run for real
+against a small package — a bug fix whose test fails on the base and passes on
+the head, a test that already passed, a test that only fails to import, and
+maintenance with a test quietly dropped. The schema cases check that an agent's
+word is read only through its schema, including that a reviewer's verdict has
+to match its own findings.
 
 ## Submitting to the plugin directory
 
