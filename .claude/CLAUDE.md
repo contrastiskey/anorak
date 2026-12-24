@@ -82,7 +82,7 @@ Skill trigger evals (`plugins/anorak/evals/`, run with `claude plugin eval`,
 which only looks for cases below the plugin):
 
 ```bash
-plugins/anorak/evals/run.sh                                   # all 14 cases × 3 runs
+plugins/anorak/evals/run.sh                                   # all 15 cases × 3 runs
 plugins/anorak/evals/run.sh --case rust-code-style --runs 1   # one case, one run
 ```
 
@@ -94,7 +94,11 @@ skills: the same request ("let users cancel a pending order") in a Django
 project and in a FastAPI one, each loading its own skill and not the other's.
 `codebase-overview-navigation` scaffolds a small project with an overview in
 the setup template's format and checks that Claude finds a file through its
-File Index, without Glob or Grep. Eval sessions don't load project skills or CLAUDE.md, so the case
+File Index, without Glob or Grep. `correct` scaffolds a package with `ruff`
+configured but `E722` off and two bare `except:` clauses, one of them in the
+file the prompt corrects: it carries no CLAUDE.md rule, so it checks that the
+skill's own description fires on a correction.
+Eval sessions don't load project skills or CLAUDE.md, so the case
 points Claude at the overview with `append_system_prompt`, and `run.sh`
 passes `--scaffold`. Every run is a real
 Claude session on the user's account: one case-run costs about $0.05 to
