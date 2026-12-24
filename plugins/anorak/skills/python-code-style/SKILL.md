@@ -11,7 +11,7 @@ description: >
   or working in a non-Python language.
 user-invocable: false
 metadata:
-  version: "2.0.1"
+  version: "3.0.0"
 ---
 
 # Python Code Style
@@ -32,6 +32,10 @@ Project-specific commands live in the repo's CLAUDE.md.
 
 - The repo's linter (ruff, pylint, flake8) and type checker (mypy, pyright,
   pyrefly) pass. Never loosen their config to get a change through.
+- The rules a stock ruff rule enforces are in [linted.md](linted.md), by
+  code. Read it with no linter configured (no `[tool.ruff]`, `ruff.toml`,
+  `.flake8`, `.pylintrc`), or for the groups a config leaves out;
+  `/anorak:claude-code-setup` offers one that selects all of them.
 - A suppression is line-level, names the rule, and says why when the rule
   name doesn't:
   `x = lookup()  # type: ignore[no-untyped-call]  # vendored, no stubs`.
@@ -66,15 +70,6 @@ Project-specific commands live in the repo's CLAUDE.md.
 
 ## Imports
 
-- At the top of the file, after the module docstring. Groups in this order,
-  separated by a blank line, each sorted alphabetically by module path:
-  `__future__`, standard library, third party, then the project's own
-  packages.
-- Absolute imports with the full package path
-  (`from myproject.billing import invoices`), not relative ones.
-- One module per `import` line: `import os` and `import sys`, never
-  `import os, sys`. `from x import a, b` is fine.
-- No wildcard imports (`from x import *`).
 - Import the module when a bare name wouldn't say where it comes from:
   `json.loads(...)`, not `loads(...)`. Importing classes directly is fine
   (`from pathlib import Path`). Names from `typing` and `collections.abc` are
@@ -96,11 +91,10 @@ Project-specific commands live in the repo's CLAUDE.md.
 | Module or class constant | `CAPS_WITH_UNDER` | `_CAPS_WITH_UNDER` |
 | Type alias | `CapWords` | `_CapWords` |
 
-- Module files are `.py`, with no dashes in the name.
 - Acronyms in `CapWords` keep all capitals: `HTTPServerError`, not
   `HttpServerError` (PEP 8).
-- Exceptions end in `Error` when they signal errors, without repeating the
-  module name (`billing.InvoiceError`, not `billing.BillingInvoiceError`).
+- An exception's name doesn't repeat its module's
+  (`billing.InvoiceError`, not `billing.BillingInvoiceError`).
 - One leading `_` marks internal names. Avoid `__name` mangling.
 - Descriptive names in proportion to their scope. Single letters only for
   loop counters (`i`, `j`), `e` for a caught exception, `f` for a file in a
@@ -115,34 +109,18 @@ Project-specific commands live in the repo's CLAUDE.md.
 
 ### Truth tests and comparisons
 
-- `x is None` / `x is not None`, never `== None`. Write `if x is not None:`
-  when `0`, `''` or `[]` are valid values.
+- Write `if x is not None:` when `0`, `''` or `[]` are valid values.
 - Empty sequences are false: `if not users:`, not `if len(users) == 0:`.
-- Never compare booleans to `True` / `False`, with `==` or `is`.
 - Compare a value known to be an integer explicitly (`if count == 0:`), so
   a `None` isn't mistaken for zero.
-- `x is not y`, not `not x is y`. `isinstance(x, int)`, not
-  `type(x) == int`. `s.startswith('a')` / `s.endswith('z')`, not slicing.
+- `s.startswith('a')` / `s.endswith('z')`, not slicing.
 - A NumPy array has no truth value; test `arr.size`.
 
 ### Functions
 
-- No mutable or import-time-evaluated defaults:
-
-  ```python
-  def add_tags(item: Item, tags: Sequence[str] = ()) -> None: ...
-
-  def schedule(job: Job, at: datetime.datetime | None = None) -> None:
-      if at is None:
-          at = datetime.datetime.now(tz=datetime.timezone.utc)
-  ```
-
-  Not `tags: list[str] = []` or `at=datetime.datetime.now()`.
-- Returns are consistent: if any `return` gives a value, every exit does,
-  with an explicit `return None`.
-- `def`, never `name = lambda ...`. Lambdas only for one-line expressions.
-  `operator.mul` over `lambda x, y: x * y`, and a comprehension over
-  `map` / `filter` with a lambda.
+- Lambdas only for one-line expressions: `operator.mul` over
+  `lambda x, y: x * y`, and a comprehension over `map` / `filter` with a
+  lambda.
 - Prefer focused functions. Past about 40 lines, look for a split, but only if it makes sense logically.
 - Avoid over-abstraction and small functions that wrap only one statement.
 - Nest a function only to close over a local value. To hide a helper, make
@@ -189,29 +167,11 @@ Project-specific commands live in the repo's CLAUDE.md.
   argument, `TypeError`, `KeyError`). Custom exceptions inherit from
   `Exception`, never `BaseException`. Shape the hierarchy around what
   callers need to tell apart.
-- Never `assert` to validate input or control flow; `python -O` strips
-  asserts. Asserts are for tests and for internal invariants the code
-  doesn't depend on.
-- Never a bare `except:`. Catch `Exception` only to re-raise, or at an
-  isolation boundary (a thread's top level, a request handler) that logs
-  it.
+- Catch `Exception` only to re-raise, or at an isolation boundary (a
+  thread's top level, a request handler) that logs it.
 - Catch the specific exception, around the smallest possible `try` body.
-  Put the success path in `else:`:
-
-  ```python
-  try:
-      value = cache[key]
-  except KeyError:
-      return load(key)
-  else:
-      return render(value)
-  ```
-
-- Translate an exception with `raise NewError(...) from err` so the cause
-  stays in the traceback. Use `from None` only after copying the relevant
-  details into the new exception.
-- No `return`, `break` or `continue` inside `finally`; they discard an
-  in-flight exception.
+- `raise NewError(...) from None` only after copying the relevant details
+  into the new exception.
 - Error messages match the actual condition, mark interpolated values, and
   stay greppable: `raise ValueError(f'Not a probability: {p=}')`.
 
@@ -223,8 +183,7 @@ Project-specific commands live in the repo's CLAUDE.md.
 - A context manager that does more than acquire and release is entered
   through a named method: `with conn.begin_transaction():`, not
   `with conn:`.
-- Every network call sets a timeout (`requests` has none by default) and
-  checks the status: `response.raise_for_status()`.
+- Every network call checks the status: `response.raise_for_status()`.
 
 ### Strings
 
@@ -238,28 +197,13 @@ Project-specific commands live in the repo's CLAUDE.md.
 
 ### Logging
 
-- One module-level logger: `logger = logging.getLogger(__name__)`. Use
-  logging, not `print`, for diagnostics.
-- Pass a constant pattern with `%` placeholders and the values as arguments,
-  never an f-string, so disabled levels cost nothing and the pattern stays
-  searchable:
-
-  ```python
-  logger.info('Loaded %d rows from %s', count, path)
-  ```
-
-- Inside `except`, `logger.exception(...)` records the traceback.
+- One module-level logger: `logger = logging.getLogger(__name__)`.
 
 ## Type annotations
 
 - Annotate every function signature in new or changed code, public APIs
   first. Skip `self`, `cls` and `__init__`'s `-> None`.
-- `X | None`, not `Optional[X]` or `Union[X, None]`, with `None` last. Never
-  an implicit optional: `name: str = None` is `name: str | None = None`.
-- Built-in generics (`list[int]`, `dict[str, int]`, `tuple[int, ...]`,
-  `type[User]`). Abstract types come from `collections.abc`
-  (`Sequence`, `Mapping`, `Iterable`, `Callable`), never from `typing`
-  (`List`, `Dict`, `Iterable`).
+- In a union, `None` comes last.
 - Parameters take abstract types (`Sequence[str]`, `Mapping[str, int]`,
   `Iterable[Row]`); return values are concrete (`list[str]`,
   `dict[str, int]`).
@@ -289,19 +233,16 @@ Project-specific commands live in the repo's CLAUDE.md.
 
 ## Docstrings
 
-- Always `"""`. The summary line sits on the opening line, fits in one line,
-  and ends with a period. More detail follows after one blank line.
-- Required on every module, every public class, function and method, and on
-  any function that is long or not obvious. Not needed on test methods or on
-  `@override` methods that don't change the base contract.
-- Summary mood: imperative (`"""Return the active users."""`, PEP 257).
-  A file that consistently uses the descriptive form (`Returns ...`) keeps
-  it. A `@property` reads like an attribute: `"""The table path."""`.
+- Required on any function that is long or not obvious, beyond the public
+  API the linter covers. Not needed on test methods or on `@override`
+  methods that don't change the base contract.
+- A file that consistently uses the descriptive summary form (`Returns ...`)
+  keeps it. A `@property` reads like an attribute: `"""The table path."""`.
 - A docstring says how to call the function and what it does, not how it
   works. Note side effects such as mutating an argument.
 - Sections, each with a 4-space hanging indent:
-  - `Args:`, one entry per parameter (`*args` and `**kwargs` included), no
-    types when the signature is annotated.
+  - `Args:`, including `*args` and `**kwargs`, with no types when the
+    signature is annotated.
   - `Returns:` (`Yields:` for generators), omitted when the summary already
     starts with "Return" and says it all, or when the function returns
     `None`.
@@ -335,8 +276,6 @@ Project-specific commands live in the repo's CLAUDE.md.
   An exception's docstring says what it represents, not when it's raised.
 - A decorated function's docstring describes the behavior after
   decoration.
-- No blank line after a function docstring. One blank line after a class
-  docstring, before the first method.
 
 ## Comments
 
@@ -345,6 +284,5 @@ Project-specific commands live in the repo's CLAUDE.md.
   is a lowercase identifier. A short inline comment may be less formal.
 - Block comments are indented with the code, `# ` followed by text. Inline
   comments sit at least two spaces after the code, and sparingly.
-- `TODO` links to an issue, not a person:
-  `# TODO(github.com/org/repo/issues/123): Drop once clients send v2.`
-  A deferred task names a specific date or event.
+- A `TODO` links to an issue, not a person, and a deferred task names a
+  specific date or event.

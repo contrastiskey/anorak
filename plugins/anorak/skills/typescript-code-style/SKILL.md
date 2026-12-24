@@ -13,7 +13,7 @@ description: >
   DO NOT TRIGGER when: working in another language, or only reading code
   without making changes.
 metadata:
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 # TypeScript Code Style
@@ -38,6 +38,9 @@ system section.
 - Code type-checks with zero errors and passes the repo's linter. Never
   loosen `tsconfig.json` or the lint config, and never add a suppression, to
   get a change through.
+- The rules an ESLint rule enforces are in [linted.md](linted.md), by rule
+  name. Read it when the project has no `eslint.config.*` / `.eslintrc.*`, or
+  lints with something else; `/anorak:claude-code-setup` offers a config.
 - Write code that passes `strict`, even where the repo hasn't enabled it: no
   implicit `any`, and `null` / `undefined` handled.
 - The formatter owns quotes, semicolons, indentation, wrapping and trailing
@@ -104,8 +107,7 @@ From the guide's policy section:
 - Rename an import (`import {from as observableFrom} from 'rxjs';`) only for
   a collision, a generated name or an unclear name. For collisions a
   namespace import is often better.
-- *(TS)* `import type {Foo}` or `import {type Foo, Bar}` for symbols used only
-  as types. Re-export types with `export type {Foo} from './foo';`.
+- *(TS)* Re-export types with `export type {Foo} from './foo';`.
 - ES modules only. No `namespace Foo {}`, `/// <reference>` or
   `import x = require()` *(TS)*, and no `require()` outside `.cjs` files.
 - Named exports only, no `export default`. A default export has no canonical
@@ -123,20 +125,12 @@ From the guide's policy section:
 
 ## Language features
 
-### Variables
-
-- `const` by default, `let` only when reassigned, never `var`.
-- One variable per declaration: no `let a = 1, b = 2;`.
-- Never use a variable before its declaration.
-
 ### Arrays
 
 - No `Array()` / `new Array()`. Use literals, or
   `Array.from<number>({length: 5}).fill(0)` for a sized array.
 - No non-index properties on arrays. Use a `Map` or an object.
-- Spread only iterables into arrays and only plain objects into objects.
-  Never spread `null`, `undefined`, primitives, arrays into objects, or class
-  instances (only own enumerable properties copy):
+- A spread guarded by `&&` spreads `false` when the guard fails:
 
   ```ts
   const bar = [5, ...(shouldUseFoo && foo)];  // bad: throws when shouldUseFoo is false
@@ -154,23 +148,14 @@ From the guide's policy section:
   `xs.slice()`, `xs.concat()`, `s.trim()`, `s.toLowerCase()` and
   `s.replace()` on a line of their own do nothing. To loop for side effects,
   use `for...of`, not `map`.
-- `xs.includes(x)` over `xs.indexOf(x) !== -1`, `xs.find(f)` over
-  `xs.filter(f)[0]`, and `s.startsWith()` / `s.endsWith()` over index math or
-  a regex.
+- `xs.find(f)` over `xs.filter(f)[0]`.
 
 ### Objects
 
-- No `Object()` constructor. Use literals.
-- Iterate with `for (const [key, value] of Object.entries(obj))`, or
-  `Object.keys` / `Object.values`. `for...in` only on dict-style objects,
-  filtered with `hasOwnProperty`, and never on arrays (it yields the indices,
-  as strings).
 - Don't mix quoted (or computed) keys with unquoted keys in one object. A
   computed key counts as quoted unless it's a symbol (`[Symbol.iterator]`).
 - A dict-style object (one typed with an index signature) is read with
   brackets, `counts['apples']`. Dotted access is for declared properties.
-- No `delete obj[key]` with a computed key. Use a `Map` for keys that come
-  and go.
 - Destructured parameters: one level of unquoted shorthand, defaults on the
   left, and `= {}` when the whole object is optional:
 
@@ -194,17 +179,6 @@ prototypes and decorators.
   `const foo = () => {}`. Use an arrow when the variable needs a type
   annotation: `const search: SearchFn = (source, sub) => {...};`. Nested
   functions may be either; inside methods prefer arrows, which keep `this`.
-- No function expressions (`function () {}` as a value). Use arrows, except
-  for generators and code that must rebind `this`.
-- A concise arrow body only when its value is used:
-
-  ```ts
-  promise.then(v => console.log(v));  // bad: leaks console.log's return value
-  promise.then(v => {
-    console.log(v);
-  });
-  ```
-
 - Pass an arrow that forwards arguments explicitly, not a bare named
   function, unless the function was written as that callback:
   `['11', '5', '10'].map(parseInt)` is `[11, NaN, 2]`.
@@ -227,19 +201,6 @@ prototypes and decorators.
 
 ### Async code
 
-- Every promise is awaited, returned, or given a rejection handler. A
-  deliberate fire-and-forget handles its own failure and says so with `void`:
-  `void save().catch(reportError);`.
-- A promise is always truthy, so never use one as a condition, in `&&` /
-  `||`, or in `expect(...).toBeTruthy()`. Await it first:
-  `if (await isReady())`.
-- Don't pass an async function where the caller ignores the promise it
-  returns. `xs.forEach(async x => {...})` doesn't wait, and a rejection in an
-  async event listener goes unhandled. Use `for (const x of xs) await f(x);`
-  in sequence, or `await Promise.all(xs.map(f));` concurrently.
-- `await` only promises. Mark a function `async` only if it awaits.
-- Inside `try`, write `return await promise;`, so `catch` and `finally` see
-  the rejection.
 - A `.catch(e => ...)` parameter is `unknown`, exactly like
   `catch (e: unknown)`.
 
@@ -250,10 +211,8 @@ prototypes and decorators.
 - No `\` line continuations inside strings; concatenate with `+`. Template
   literals over complex concatenation.
 - Number prefixes are lowercase `0x`, `0o`, `0b`. No other leading zeros.
-- Never turn an object without a meaningful `toString()` into a string (in
-  a template, with `+` or `String()`); it prints `[object Object]`.
 - Coerce with `String(x)`, `Boolean(x)`, `!!x` or a template literal, not
-  `'' + x`. Never `new String()`, `new Boolean()` or `new Number()`.
+  `'' + x`.
 - Parse numbers with `Number()` and check the result:
 
   ```ts
@@ -265,44 +224,26 @@ prototypes and decorators.
   `'12 dwarves'` as `12`. `parseInt(s, 16)` only for non-decimal radixes,
   after checking the digits. For integers, `Math.trunc(Number(s))` after the
   check. Note that `Number('')` and `Number(' ')` are `0`.
-- `Number.isNaN(x)`, never `x === NaN`, which is always false.
-- No `!!` in `if` / `while` / `for` conditions; they already coerce.
 - Never coerce an enum to a boolean (the first member is `0`, falsy).
   Compare: `level !== SupportLevel.NONE`.
-- `??` for defaults, not `||`, when `0`, `''` or `false` are valid values:
-  `const pageSize = options.pageSize ?? 20;`. `a?.b` over `a && a.b`.
 
 ### Control flow
 
-- Braces around every `if` / `else` / `for` / `while` / `do` body, with the
-  first statement on its own line. Only exception: an `if` that fits on one
-  line (`if (x) x.doFoo();`).
-- No assignment inside a condition. If it's truly clearer, double the
-  parentheses: `while ((x = next()))`.
 - Arrays: `for (const x of xs)`, or `for (const [i, x] of xs.entries())` when
   the index matters. `forEach` and indexed `for` are allowed.
-- Every `switch` has a `default` group, last, even if empty. A non-empty
-  `case` ends in `break`, `return` or `throw`, never falls through. Over a
-  union, the `default` proves every case is handled (see Unions below).
-- `===` / `!==` only. Exception: `x == null` matches both `null` and
-  `undefined`.
-- No condition the types make pointless: `if (user)` on a non-nullable
-  `User`, or `?.` on a value that can't be nullish.
+- Over a union, a `switch`'s `default` proves every case is handled (see
+  Unions below).
 - Add grouping parentheses whenever precedence isn't obvious. None around
   the whole operand of `return`, `throw`, `typeof`, `delete`, `void`,
   `case`, `in`, `of` or `yield`.
 
 ### Errors
 
-- Throw only `Error` or a subclass, always with `new` and a message:
-  `throw new Error('...')`. Reject promises the same way:
-  `Promise.reject(new Error('...'))`. A thrown string has no stack trace.
 - Subclass `Error` when callers need more than a message. Throw rather than
   return error objects or fill in error containers.
 - `catch (e: unknown)` and assume an `Error`: narrow with `instanceof Error`
   and rethrow anything else. Handle non-`Error` values only from an API known
   to throw them, with a comment naming it.
-- An empty `catch` has a comment saying why doing nothing is right.
 - Keep `try` blocks to the calls that throw and move the rest after. Wrapping
   a whole loop is fine.
 - In tests, never `try { f(); fail(); } catch {}`, because the `catch`
@@ -313,26 +254,18 @@ prototypes and decorators.
 - `x as Foo` and `y!` only silence the compiler; nothing checks them at
   runtime. Prefer a real check (`if (x instanceof Foo)`, `if (y)`). When an
   assertion is safe for a reason that isn't obvious, give it in a comment.
-  Never `!` after `?.` or `??`, and never an assertion that doesn't change
-  the type.
-- `as` syntax, never `<Foo>x`. A double cast goes through `unknown`, not
-  `any`: `x as unknown as Foo`.
-- Type an object literal with an annotation, not an assertion:
-  `const foo: Foo = {...}` reports misspelled or removed fields,
-  `{...} as Foo` doesn't. For a returned literal, annotate the return type.
+- A double cast goes through `unknown`, not `any`: `x as unknown as Foo`.
 
 ### Never
 
 - Rely on automatic semicolon insertion. End statements with `;` unless the
   formatter config strips them.
 - `const enum` *(TS)*. Use `enum`, or a union under `erasableSyntaxOnly`.
-- `debugger` in committed code, or `with`.
+- `with`.
 - Language features outside the current ECMAScript spec (proposals,
   transpiler-only extensions). Runtime-specific APIs (Node, Chrome) only in
   code that targets that runtime.
-- Modify builtin objects or their prototypes. Add globals unless a
-  third-party API requires them.
-- Call APIs marked `@deprecated` in new code.
+- Add a global unless a third-party API requires it.
 
 ## DOM and security
 
@@ -400,8 +333,6 @@ sinks and the safe alternatives.
 
 ### Object types
 
-- `interface` for object shapes, not `type Foo = {...}`. `type` is for
-  unions, tuples, functions and other non-object types.
 - Annotate a value that implements an interface where it's declared,
   `const dog: Animal = {...}`, so a mismatch is reported there and not at a
   distant call site.
@@ -445,10 +376,6 @@ sinks and the safe alternatives.
 
 ### Arrays and dictionaries
 
-- `T[]` / `readonly T[]` when `T` is simple (letters, digits, dots:
-  `string[]`, `ns.Item[]`, `string[][]`). Otherwise `Array<T>` /
-  `ReadonlyArray<T>`: `Array<string|number>`, `Array<{n: number}>`,
-  `ReadonlyArray<string[]>`.
 - Prefer `Map` and `Set` to index signatures. When you do use an index
   signature, name the key: `{[userName: string]: number}`. Use
   `Record<K, V>` when the keys are known in advance.
@@ -468,21 +395,13 @@ sinks and the safe alternatives.
 - Use the simplest construct that works. Some repetition beats a clever
   mapped or conditional type: `interface User extends FoodPreferences` over
   `Pick<User, 'a'|'b'>`, which IDE rename and find-references can't follow.
-- No `any`. Use a precise type, an interface, a generic, or `unknown`
+- Instead of `any`: a precise type, an interface, a generic, or `unknown`
   narrowed with a type guard. When `any` is legitimate (a partial test mock),
   suppress the lint warning on that line with a comment saying why.
-- No `{}` type: `unknown` for opaque values, `Record<string, T>` for
-  dictionaries, `object` for any non-primitive.
-- Never `String`, `Number`, `Boolean`, `Object` or `Function` as types. Use
-  `string`, `number`, `boolean`, `object`, or a function signature
-  (`(id: string) => void`).
-- A type parameter relates at least two things: two parameters, or a
-  parameter and the return type. One that appears once is the concrete type
-  or `unknown`, and one that appears only in the return type
+- A type parameter that appears only in the return type
   (`function get<T>(): T`) is a hidden cast. When calling an existing
   return-only generic, pass the type argument explicitly.
-- No `@ts-ignore`, `@ts-expect-error` or `@ts-nocheck`; fix the type error.
-  In tests, prefer a cast with a comment over `@ts-expect-error`. A lint
+- In tests, prefer a cast with a comment over `@ts-expect-error`. A lint
   suppression names the rule and says why:
   `// eslint-disable-next-line @typescript-eslint/no-explicit-any -- partial mock`.
 

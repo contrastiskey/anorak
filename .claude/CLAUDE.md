@@ -23,6 +23,17 @@ here.
    `v0.20.0` tags predate it and stay as they are, because GitHub Releases
    point at them.
 
+## Lint instead of prose
+
+A style skill's `linted.md` holds the rules a stock linter rule enforces, by
+rule code, and the matching config lives in
+`plugins/anorak/skills/claude-code-setup/templates/lint/`. Before moving a
+rule there, run the linter on a file that breaks the rule and see the code
+fire: several rules that look stock are preview-only (ruff's `E261`), are
+turned off by a convention (ruff's `D401` under `google`) or are suppressed
+on public API (clippy's `ref_option`). None of these linters is in CI, so the
+check is manual.
+
 `security-audit` is vendored: replace `plugins/anorak/skills/security-audit/`
 with upstream's `skills/security-audit/` (`cp -RL`, keep `LICENSE`), re-add and
 bump

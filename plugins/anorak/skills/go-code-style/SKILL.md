@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: working in a non-Go language, or only reading code
   without making changes.
 metadata:
-  version: "2.0.1"
+  version: "3.0.0"
 ---
 
 # Go Code Style
@@ -48,16 +48,15 @@ repo's CLAUDE.md.
 
 - Format with `goimports` (gofmt plus import grouping), as Uber's editors
   do on save. Don't hand-format against it.
-- Code passes `go vet` and the repo's linters. Uber's minimum set is
-  `errcheck`, `goimports`, `revive` (golint's successor), `govet` and
-  `staticcheck`, run through `golangci-lint`
-  ([example config](https://github.com/uber-go/guide/blob/master/.golangci.yml)).
-  That config sets `exclude-use-default: false`, turning off golangci-lint's
-  default exclusions, so unchecked `Close` / `Flush` errors and exported
-  names without doc comments are reported too. Lint the same way across the
-  codebase. Never loosen the config to get a change through; a suppression
-  sits on the narrowest line, names the check and says why:
+- Code passes `go vet` and the repo's linters, run the same way across the
+  codebase. Uber's minimum set is `errcheck`, `goimports`, `revive` (golint's
+  successor), `govet` and `staticcheck`, through `golangci-lint`. Never
+  loosen the config to get a change through; a suppression sits on the
+  narrowest line, names the check and says why:
   `//nolint:errcheck // best-effort cleanup`.
+- The rules those linters enforce are in [linted.md](linted.md), by linter
+  and check. Read it when the module has no `.golangci.*` config, or for the
+  linters it leaves out; `/anorak:claude-code-setup` offers one.
 - Soft line limit of 99 characters: wrap before it when you can, but a
   longer line is allowed.
 - Check the `go` line in `go.mod` before using a feature this skill names:
@@ -196,9 +195,8 @@ fixed:
 
 - Exported error variables and types are part of the package's API. Export
   them only when callers need `errors.Is` or `errors.As`.
-- Error variables are `ErrXxx` or `errXxx`; error types are `XxxError` or
-  `xxxError`. The `err` prefix replaces the `_` prefix for unexported
-  globals.
+- Error types are `XxxError` or `xxxError`. For unexported globals the `err`
+  prefix replaces the `_` prefix.
 
   ```go
   var ErrCouldNotOpen = errors.New("could not open")
@@ -248,8 +246,6 @@ fixed:
   	tz = time.UTC // the user doesn't exist
   }
   ```
-- Type assertions use the comma-ok form, `t, ok := i.(string)`, and handle
-  `!ok`. The one-result form panics on the wrong type.
 
 ## Panics and exiting
 
@@ -363,22 +359,15 @@ fixed:
 - Check packages that start goroutines for leaks with
   `go.uber.org/goleak` in their tests.
 
-## Marshaled structs
-
-- Every field marshaled to JSON, YAML or another tag-named format has an
-  explicit tag: ``Price int `json:"price"` ``. The serialized form is a
-  contract with other systems; the tag keeps a Go rename from breaking it.
-
 ## Naming
 
-- Don't use predeclared identifiers (`error`, `string`, `len`, `new`, `min`,
-  `max`, `any`) as names, struct fields included: `err error` and
-  `str string`, not `error error` and `string string`.
+- Don't name a struct field after a predeclared identifier either
+  (`error`, `string`, `len`, `max`, `any`).
 - Package names are lowercase with no capitals or underscores, short,
   singular (`net/url`, not `net/urls`), not `common`, `util`, `shared` or
   `lib`, and need no rename at most call sites.
-- Functions are `MixedCaps`. Test functions may use underscores to group
-  cases: `TestMyFunction_WhatIsBeingTested`.
+- Test functions may use underscores to group cases:
+  `TestMyFunction_WhatIsBeingTested`.
 - Unexported top-level `var`s and `const`s start with `_` (`_defaultPort`),
   so a use reads as global and deleting a local of the same name can't
   silently switch to the global. Unexported error variables use `err`
@@ -388,8 +377,6 @@ fixed:
 
 ## Imports
 
-- Two groups separated by a blank line: standard library, then everything
-  else (goimports' default).
 - Alias an import when its package name doesn't match the last element of
   its path (`client "example.com/client-go"`,
   `trace "example.com/trace/v2"`), or when two imports collide. Never
@@ -506,29 +493,18 @@ Only on hot paths:
 ## Baseline from Code Review Comments and Effective Go
 
 Uber builds on [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments)
-and [Effective Go](https://go.dev/doc/effective_go) without repeating them;
-its linters (golint, now revive) enforce most of these:
+and [Effective Go](https://go.dev/doc/effective_go) without repeating them.
+revive and staticcheck enforce all of that baseline except one rule, so it
+lives in [linted.md](linted.md) — initialisms, receiver names, error
+strings, `ctx` first, doc comments on exported names. The exception:
 
-- Initialisms keep one case: `ServeHTTP`, `userID`, `parseURL`; never
-  `ServeHttp` or `userId`.
-- A receiver's name reflects its type, often a one- or two-letter
-  abbreviation (`c` for `Client`), the same in every method; never `this`
-  or `self`.
 - Getters have no `Get` prefix: `Owner()` and `SetOwner()` (Effective Go).
-- Error strings aren't capitalized (unless they start with a proper noun or
-  acronym) and don't end with punctuation, because they get wrapped:
-  `errors.New("could not open")`.
-- A function that takes a `context.Context` takes it as its first
-  parameter, `ctx`. Don't store one in a struct.
-- Every exported name has a doc comment, a full sentence that starts with
-  the name: `// Open creates a connection.`
 
 ## What to avoid
 
 - `panic` in production paths; `os.Exit`, `log.Fatal` or zap's `Fatal`
   outside `main`, or more than once in it.
-- Logging an error and returning it; "failed to" in error context;
-  one-result type assertions.
+- Logging an error and returning it; "failed to" in error context.
 - Fire-and-forget goroutines; goroutines started from `init`.
 - Embedded mutexes, `new(sync.Mutex)`; embedding in exported structs just
   to skip delegate methods; raw integers with `sync/atomic` functions
@@ -538,9 +514,7 @@ its linters (golint, now revive) enforce most of these:
   copying it.
 - Channel buffers bigger than one without a reason; enums whose zero value
   is a valid member by accident.
-- `int` seconds or milliseconds instead of `time.Duration`; marshaled fields
-  without tags.
-- Predeclared identifiers as names; unexported top-level `var`s and
-  `const`s without `_`.
+- `int` seconds or milliseconds instead of `time.Duration`.
+- Unexported top-level `var`s and `const`s without `_`.
 - Returning `[]int{}`, checking `s == nil`, `User{}` for a zero value,
   `new(T)` for structs.
