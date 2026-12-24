@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "anorak",
-      "source": "./",
+      "source": "./plugins/anorak",
       "description": "Shared Claude Code conventions, skills and hooks for any project"
     }
   ]

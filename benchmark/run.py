@@ -195,7 +195,7 @@ def setup(run_dir, state, repo):
     if state["arm"] == "plugin":
         plugins = run_dir / "plugins"
         for part in (".claude-plugin", "hooks", "skills"):
-            shutil.copytree(REPO / part, plugins / "anorak" / part)
+            shutil.copytree(REPO / "plugins" / "anorak" / part, plugins / "anorak" / part)
         for dep in COMPANIONS:
             shutil.copytree(
                 latest_version(PLUGIN_CACHE / dep),

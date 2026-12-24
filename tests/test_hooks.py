@@ -9,8 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-HOOKS = ROOT / "hooks"
+PLUGIN = Path(__file__).resolve().parent.parent / "plugins" / "anorak"
+HOOKS = PLUGIN / "hooks"
 
 
 def run_hook(name, payload, env=None):
@@ -249,7 +249,7 @@ class Statusline(unittest.TestCase):
                 shim.chmod(0o755)
                 path = f"{bin_dir}:{path}"
             result = subprocess.run(
-                ["bash", str(ROOT / "skills/claude-code-setup/templates/statusline.sh")],
+                ["bash", str(PLUGIN / "skills/claude-code-setup/templates/statusline.sh")],
                 input=json.dumps(self.PAYLOAD),
                 capture_output=True,
                 text=True,
@@ -342,7 +342,7 @@ class OfferPonytail(unittest.TestCase):
 class CheckOverviewIndex(unittest.TestCase):
     """The setup template's check-index.sh and the Stop hook that runs it, in a temp git repo."""
 
-    TEMPLATES = ROOT / "skills/claude-code-setup/templates"
+    TEMPLATES = PLUGIN / "skills/claude-code-setup/templates"
     INDEX = "## Architecture\n\n- `NotAPath` — a bullet outside the index\n\n## File Index\n\n"
 
     def setUp(self):
