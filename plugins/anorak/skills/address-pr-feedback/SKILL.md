@@ -41,9 +41,13 @@ Three sources, all of them (commands below):
 - review bodies submitted with an approval or a change request
 - plain PR comments
 
-Unresolved means GitHub's own `isResolved: false`. Skip resolved and
-`isOutdated` threads, and skip threads whose last comment is already your
-answer with nothing new after it. Say how many you skipped and why.
+Unresolved means GitHub's own `isResolved: false`, and that is the only filter.
+An `isOutdated` thread is one whose line moved under it, which is not an answer
+— a reviewer's objection to code that was then rewritten nearby still stands and
+still blocks the merge — so it gets a verdict like any other, noting that the
+line moved. The one thread to pass over is the one whose last comment is
+already your answer with nothing new after it. Say how many you passed over and
+why, and list the outdated ones separately so the count is visible.
 
 A bot reviewer (`gemini-code-assist`, `coderabbitai`, `github-advanced-security`
 and the like) gets the same treatment as a human: same verdicts, same replies,
@@ -129,21 +133,28 @@ gh api graphql -F owner="$owner" -F repo="$repo" -F pr="$pr" -f query='
         comments(first:20){ nodes{ databaseId author{login} body } }
       } } } } }' \
   --jq '.data.repository.pullRequest.reviewThreads.nodes[]
-        | select(.isResolved == false and .isOutdated == false)'
+        | select(.isResolved == false)'
 ```
+
+Every listing truncates silently, which on a PR with a pile of comments is
+indistinguishable from having fewer: `--paginate` the REST calls, and check the
+GraphQL counts against their caps — 100 threads, 20 comments in a thread, where
+the newest comments are the ones that decide whether you already answered. At
+the cap, page with `pageInfo`/`after` or say which threads you could not read.
 
 ```bash
 gh api repos/{owner}/{repo}/pulls/$pr/comments --paginate \
   --jq '.[] | {id, in_reply_to_id, user: .user.login, path, line, body}'
-gh api repos/{owner}/{repo}/pulls/$pr/reviews \
+gh api repos/{owner}/{repo}/pulls/$pr/reviews --paginate \
   --jq '.[] | select(.body != "") | {user: .user.login, state, body}'
-gh api repos/{owner}/{repo}/issues/$pr/comments \
+gh api repos/{owner}/{repo}/issues/$pr/comments --paginate \
   --jq '.[] | {user: .user.login, body}'                # plain PR comments
 ```
 
 Write every reply body to a file and pass it with `-F body=@file`, so the `@`
-tag, quoting and newlines survive — `-f body='@name ...'` makes `gh` read a
-file named `name ...`. Keep the files in the session's scratchpad.
+tag, quoting and newlines survive: `-F` reads `@<path>` as a filename, while
+`-f` would send the `@…` text itself. Keep the files in the session's
+scratchpad.
 
 ```bash
 gh api repos/{owner}/{repo}/pulls/$pr/comments/<root comment id>/replies \
