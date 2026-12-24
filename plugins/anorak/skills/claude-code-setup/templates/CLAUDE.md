@@ -94,8 +94,9 @@ The overview says only what exists and where; commands, testing rules and
 review rules go in this file, and a multi-step procedure goes in the
 `project-procedures` skill, which loads only when that task comes up.
 
-**N. YOU MUST load and apply the git-conventions skill before creating commits or PRs**
-Skill: `anorak:git-conventions`
+**N. YOU MUST load the git-conventions skill before creating a commit, and the create-pr skill before opening a PR**
+Skills: `anorak:git-conventions` (commit messages, branch names),
+`anorak:create-pr` (PR title, description, opening it)
 <Optional branching policy, e.g. "Small project — work and commit directly on
 `master`. Only branch or open a PR when the user explicitly asks.">
 

@@ -93,7 +93,7 @@ Skill trigger evals (`plugins/anorak/evals/`, run with `claude plugin eval`,
 which only looks for cases below the plugin):
 
 ```bash
-plugins/anorak/evals/run.sh                                   # all 16 cases × 3 runs
+plugins/anorak/evals/run.sh                                   # all 18 cases × 3 runs
 plugins/anorak/evals/run.sh --case rust-code-style --runs 1   # one case, one run
 ```
 
@@ -103,6 +103,9 @@ case, an unrelated question, must load no anorak skill. The two issue skills
 each have a case that loads one and not the other, as do the two framework
 skills: the same request ("let users cancel a pending order") in a Django
 project and in a FastAPI one, each loading its own skill and not the other's.
+`create-pr` and `git-conventions` are the same pair: opening a PR loads
+`create-pr` and no other anorak skill, and a commit-message request loads
+`git-conventions` and not `create-pr`.
 `codebase-overview-navigation` scaffolds a small project with an overview in
 the setup template's format and checks that Claude finds a file through its
 File Index, without Glob or Grep. `correct` scaffolds a package with `ruff`

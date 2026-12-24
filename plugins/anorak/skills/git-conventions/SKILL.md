@@ -1,21 +1,22 @@
 ---
 name: git-conventions
 description: >
-  Git commit message conventions, PR title and description format, and
-  branch naming.
-  TRIGGER when: writing a commit message, running git commit, creating a PR
-  or PR title, naming a branch, or reviewing/suggesting a commit message —
-  including small or fixup commits.
-  DO NOT TRIGGER when: only reading git history or diffs.
+  Git commit message conventions and branch naming.
+  TRIGGER when: writing a commit message, running git commit, naming a
+  branch, or reviewing/suggesting a commit message — including small or
+  fixup commits.
+  DO NOT TRIGGER when: only reading git history or diffs, or opening a pull
+  request (use create-pr).
 metadata:
-  version: "1.0.1"
+  version: "2.0.0"
 ---
 
 # Git Conventions
 
 Whether to commit on the default branch or on a branch + PR is set per repo in
 its CLAUDE.md. When it says nothing, only create a branch or PR when the user
-asks.
+asks. Opening the PR itself — its title, description and the issue it closes —
+is `anorak:create-pr`.
 
 ## Commit Messages
 
@@ -74,10 +75,6 @@ Now groups by order ID before matching.
 - Trailing period on the subject line
 - Multiple unrelated changes in one commit — split them
 
-## Pull Request Titles
-
-Same format as commit messages: `<type>(<scope>): <description>`
-
 ## Branch Naming
 
 ```
@@ -89,20 +86,3 @@ feat/price-history-endpoint
 fix/trade-matcher-partial-fills
 refactor/order-fetching-service
 ```
-
-## PR Description Template
-
-```markdown
-## What
-<one sentence: what does this PR do>
-
-## Changes
-- <key change 1>
-- <key change 2>
-
-## Additional Info
-- <additional note 1>
-- <additional note 2>
-```
-
-Keep it short. If the PR title + diff are self-explanatory, a one-liner suffices.
