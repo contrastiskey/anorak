@@ -1,0 +1,109 @@
+#!/bin/bash
+# The only place in the factory that calls a model. Swap this script for a
+# Codex or opencode version and the queue, the checks, the merge and the
+# report stay as they are.
+#   run-agent.sh --definition <file.md> --prompt <file> --repo <dir>
+#                [--stream <file.jsonl>] [--result <file.json>]
+#                [--config <file>]
+# The definition's frontmatter sets the model, the effort and the tools; its
+# body becomes the session's appended system prompt, which is the only thing
+# that may tell a skill the run is unattended.
+# Prints the agent's last message to stdout.
+# Exit: 0 finished, 2 bad usage, 3 the agent errored or refused, 4 usage limit.
+set -uo pipefail
+
+[ "${1:-}" = --help ] && { awk 'NR > 1 && !/^#/ { exit } NR > 1 { print substr($0, 3) }' "$0"; exit 0; }
+
+definition= prompt= repo= stream= result= config=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --definition) definition=$2; shift 2 ;;
+    --prompt) prompt=$2; shift 2 ;;
+    --repo) repo=$2; shift 2 ;;
+    --stream) stream=$2; shift 2 ;;
+    --result) result=$2; shift 2 ;;
+    --config) config=$2; shift 2 ;;
+    *) echo "run-agent.sh: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+for required in definition prompt repo; do
+  [ -n "${!required}" ] || { echo "run-agent.sh: --$required is required" >&2; exit 2; }
+  [ "$required" = repo ] || [ -f "${!required}" ] || { echo "run-agent.sh: no such file: ${!required}" >&2; exit 2; }
+done
+[ -d "$repo" ] || { echo "run-agent.sh: no such directory: $repo" >&2; exit 2; }
+stream=${stream:-$(mktemp -t anorak-factory-stream)}
+
+# frontmatter <key>: the scalar value of a key in the definition's frontmatter
+frontmatter() {
+  awk -v key="$1" '
+    NR == 1 && $0 == "---" { inside = 1; next }
+    inside && $0 == "---" { exit }
+    inside && index($0, key ":") == 1 { sub("^" key ":[ \t]*", ""); print; exit }
+  ' "$definition"
+}
+# the body, which is everything after the frontmatter
+system_prompt() { awk 'body { print } /^---$/ { if (++fences == 2) body = 1 }' "$definition"; }
+
+model=$(frontmatter model)
+effort=$(frontmatter effort)
+tools=$(frontmatter tools | tr -d ' ' | tr ',' '\n' | grep . )
+[ -n "$model" ] && [ -n "$effort" ] && [ -n "$tools" ] || {
+  echo "run-agent.sh: $definition needs model, effort and tools in its frontmatter" >&2
+  exit 2
+}
+
+# Read is granted repo-wide, so the credentials an agent must never see are
+# denied by path. A rule path that starts with // is absolute.
+denied=()
+if [ -n "$config" ] && [ -f "$config" ]; then
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    denied+=("Read(/${path/#\~/$HOME}/**)")
+  done < <(jq -r '.agent.denied_reads // [] | .[]' "$config")
+fi
+
+# --tools fixes the built-in tools, --permission-mode dontAsk denies every call
+# no rule allows (so no WebFetch, no subagents, nothing to prompt a person
+# who is not there), and --strict-mcp-config with an empty config starts no MCP
+# server, whatever the machine has configured.
+mapfile -t tool_list <<<"$tools"
+(
+  cd "$repo" || exit 2
+  claude -p "$(cat "$prompt")" \
+    --append-system-prompt "$(system_prompt)" \
+    --model "$model" --effort "$effort" \
+    --output-format stream-json --verbose \
+    --tools "${tool_list[@]}" \
+    --allowedTools "${tool_list[@]}" \
+    ${denied[0]+--disallowedTools} ${denied[0]+"${denied[@]}"} \
+    --permission-mode dontAsk \
+    --strict-mcp-config --mcp-config '{"mcpServers":{}}'
+) >"$stream" 2>"$stream.err"
+status=$?
+
+# One result event ends a finished run. Its absence means the run did not
+# finish, which counts as a failure like any other missing evidence.
+event=$(jq -c 'select(.type == "result")' "$stream" 2>/dev/null | tail -1)
+text=$(jq -r '.result // ""' <<<"${event:-{\}}" 2>/dev/null)
+cost=$(jq -r '.total_cost_usd // 0' <<<"${event:-{\}}" 2>/dev/null)
+turns=$(jq -r '.num_turns // 0' <<<"${event:-{\}}" 2>/dev/null)
+subtype=$(jq -r '.subtype // "none"' <<<"${event:-{\}}" 2>/dev/null)
+is_error=$(jq -r '.is_error // true' <<<"${event:-{\}}" 2>/dev/null)
+
+# shortcut: a usage limit is recognised from the text the CLI prints, because
+# there is no machine-readable signal for it; widen the pattern if a future
+# version words it differently.
+limit=false
+grep -qiE 'usage limit|rate limit|quota exceeded|limit reached' "$stream" "$stream.err" 2>/dev/null && limit=true
+
+if [ -n "$result" ]; then
+  jq -n --arg text "$text" --argjson cost "${cost:-0}" --argjson turns "${turns:-0}" \
+    --arg subtype "$subtype" --argjson limit "$limit" --argjson status "$status" \
+    '{text: $text, cost_usd: $cost, turns: $turns, subtype: $subtype,
+      usage_limit: $limit, exit_status: $status}' >"$result"
+fi
+
+printf '%s\n' "$text"
+[ "$limit" = true ] && exit 4
+[ -n "$event" ] && [ "$is_error" = false ] && [ "$subtype" = success ] || exit 3
+exit 0
