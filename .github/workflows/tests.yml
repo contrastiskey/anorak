@@ -6,10 +6,12 @@ on:
     branches: [master]
   workflow_dispatch:
 
-# A force-push supersedes its own PR run; master runs are kept, one per merge.
+# A new run supersedes the ref's previous one. Keeping master runs instead
+# backfires: one waiting for a macOS runner holds the group, and GitHub then
+# cancels the pending runs behind it, so the newest commit is checked last.
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   hooks:
