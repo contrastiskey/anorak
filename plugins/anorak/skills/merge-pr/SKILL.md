@@ -119,7 +119,8 @@ gh api repos/{owner}/{repo}/pulls/$pr \
          head: .head.ref, sha: .head.sha}'
 gh api repos/{owner}/{repo}/commits/<head sha>/check-runs --paginate \
   --jq '.check_runs[] | "\(.conclusion // .status) \(.name)"'
-gh api repos/{owner}/{repo}/commits/<head sha>/status --jq .state
+gh api repos/{owner}/{repo}/commits/<head sha>/status \
+  --jq '{state, total_count}'
 gh api repos/{owner}/{repo}/pulls/$pr/reviews --paginate \
   --jq 'group_by(.user.login)[] | max_by(.submitted_at) | "\(.user.login) \(.state)"'
 ```
@@ -133,7 +134,9 @@ Green is not "every conclusion is `success`": `skipped` and `neutral` pass for
 a required check too, and `queued` or `in_progress` means wait, not fail. Both
 listings matter — `check-runs` is the Checks API, `status` the legacy commit
 statuses some integrations still post, and a missing one reads as absent
-rather than red. Reviews need the latest state *per reviewer*, hence the
+rather than red. A repo with no legacy statuses at all answers `pending` with
+`total_count: 0`, which is not a failure: read the count before believing the
+state. Reviews need the latest state *per reviewer*, hence the
 `group_by` above: the raw list keeps every event, so an old `APPROVED` sits
 there after the same reviewer requested changes. `mergeable_state: blocked` is
 GitHub's own verdict on all of this, and is worth trusting over re-deriving
