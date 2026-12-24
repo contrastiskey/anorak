@@ -3,9 +3,9 @@ name: address-pr-feedback
 description: >
   Works through a pull request's unresolved review comments: collects every
   open thread on the PR (the current branch's, or one the user names), gives
-  each comment a verdict — fix, reject or needs clarification — then makes and
-  pushes the fixes and replies in every thread, each reply starting by tagging
-  the comment's author.
+  each comment one of two verdicts — fix or reject — then makes and pushes the
+  fixes and replies in every thread, each reply starting by tagging the
+  comment's author.
   TRIGGER when: the user asks to address, handle, respond to or resolve PR
   review comments or feedback (including a bot reviewer's), or asks what is
   still open on a PR; also run before merging a PR.
@@ -59,12 +59,16 @@ about what the code does, and a reviewer reading a diff sees less than you do.
 |---------|------|
 | **fix** | the comment is right, and the change belongs in this PR |
 | **reject** | wrong about the code, already handled elsewhere, against a project convention, or real but out of this PR's scope (then it is an issue, not a fix) |
-| **needs clarification** | the intent is genuinely ambiguous, or it offers options with a trade-off only the reviewer can settle |
+
+There is no third verdict: every comment is fixed or rejected, and the call you
+make is final. An ambiguous comment is decided from the code — take the reading
+the code supports, act on it, and say which reading you took in the reply, so
+the reviewer can come back if they meant the other one. A comment that offers
+two options is a choice, not a question: pick one and say why.
 
 Prefer **fix** when the change is small and the reviewer is right. Prefer
 **reject** over a fix you disagree with: a change made only to clear a thread
-is how a PR grows the code nobody wanted. "Needs clarification" is for real
-ambiguity, not for avoiding a judgment you can make from the code.
+is how a PR grows the code nobody wanted.
 
 **Show the whole verdict list and get approval before step 4.** Replies are
 public and can't be unposted, and a reviewer reads a wrong rejection as an
@@ -75,18 +79,14 @@ argument. One yes covers the list; a verdict the user changes is re-shown.
 Every reply starts by tagging the author of the comment being replied to —
 `@gemini-code-assist`, `@octocat` — so they are notified. Then:
 
-- **fix** — make the smallest change that answers it, run the tests and
-  lint that cover it, commit per
-  `anorak:git-conventions` (one commit per concern, not one per comment),
-  push once at the end, then reply naming the commit:
+- **fix** — make the smallest change that answers it, run the tests and lint
+  that cover it, commit per `anorak:git-conventions` (one commit per concern,
+  not one per comment), push once at the end, then reply naming the commit:
   `@<author> Fixed in <sha>: <what changed>.`
 - **reject** — reply with the reason, from the code, not from preference:
   `@<author> <why it doesn't apply>` — the behaviour the comment missed, the
   convention it conflicts with, or the issue the out-of-scope part now lives
   in. No fix, no commit.
-- **needs clarification** — reply with the specific question and the options
-  you see: `@<author> <question>?` Leave the thread open and list it as
-  blocking in step 5.
 
 Reply in the thread the comment is in, so it stays attached to its line. Where
 GitHub has no thread (a review body, a plain PR comment), reply as a PR comment
@@ -97,9 +97,9 @@ reviewer.
 ## 5. Report
 
 A line per comment: author, where, verdict, what you did. Then what still
-blocks a merge — threads waiting on clarification, checks rerunning after the
-push. When `anorak:merge-pr` called this, hand that list back to it; an open
-clarification stops the merge.
+blocks a merge — a check rerunning after the push, a reviewer's own re-approval
+if the repo requires one. When `anorak:merge-pr` called this, hand that list
+back to it.
 
 ## Commands
 

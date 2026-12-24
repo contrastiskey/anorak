@@ -45,10 +45,10 @@ Report what you found and what it implies before the first write.
    of these failing: stop and say which. Never merge a red PR, and never
    re-run or ignore a failing check to get past it.
 2. **Clear the review feedback.** Run `anorak:address-pr-feedback` on the PR.
-   Every open thread gets a verdict, a fix or a reply; a thread waiting on the
-   reviewer's clarification stops the merge until the user says to go ahead
-   without it. Merging over unanswered feedback is the most common way a merge
-   goes wrong, so this is not skipped because the user said only "merge it".
+   Every open thread gets a verdict — fixed or rejected — and a reply, so
+   nothing is merged over feedback nobody answered. That is the most common
+   way a merge goes wrong, so this is not skipped because the user said only
+   "merge it".
 3. **Finish the branch's own work.** What the repo requires *on the branch*
    before merge: a version bump, a changelog entry, a generated file, a doc
    table. Commit it per `anorak:git-conventions` and let the checks rerun.
