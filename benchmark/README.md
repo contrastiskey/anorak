@@ -115,9 +115,9 @@ says the result is anecdotal.
 
 ## Run it
 
-Needs `claude`, `git`, `uv` and `tar`, network access to GitHub and PyPI, and the
-anorak plugin installed once (its ponytail copy comes from your plugin
-cache).
+Needs `claude`, `git`, `uv` and `tar`, network access to GitHub and PyPI, and
+both `anorak` and `ponytail` installed once (the plugin arm's ponytail copy
+comes from your plugin cache).
 
 ```bash
 # 1. Build and check the measuring stick, free (a few minutes): clones Wagtail,

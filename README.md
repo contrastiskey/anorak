@@ -21,10 +21,11 @@ work instead of on noise.
   Skills load only when a task needs them and review agents run on Sonnet.
   Errors still reach Claude in full, and the style skills, formatter and
   conventions keep the code to standard.
-- **Simple code, no over-engineering.** The bundled `ponytail` plugin pushes
-  Claude to the simplest solution that works: reuse what's there, standard
-  library before new dependencies, no speculative abstractions. Less code to
-  review and maintain, and fewer tokens spent writing it.
+- **Simple code, no over-engineering.** `ponytail`, the optional companion
+  plugin anorak offers you, pushes Claude to the simplest solution that works:
+  reuse what's there, standard library before new dependencies, no speculative
+  abstractions. Less code to review and maintain, and fewer tokens spent
+  writing it.
 - **A map of the codebase.** Setup writes a `codebase-overview` skill: a
   complete file index (one line per file, saying what it's for) plus the
   architecture, data flows and external services, so Claude opens the right
@@ -88,6 +89,7 @@ what makes a small budget go far.
 | hook | `hooks/trim-output.sh` | shrinks what Claude sees from *successful* noisy commands: installs (`pip`, `uv`, `poetry`, `npm`, `pnpm`, `yarn`) and `docker build` keep their first/last lines plus warnings and summaries; `cargo build/check/clippy/doc` drop crate progress lines; git diffs/logs replace each lockfile's diff with one line |
 | hook | `hooks/review-agents-on-sonnet.sh` | runs `/simplify`'s review agents (reuse, simplification, efficiency, altitude) on Sonnet instead of the session's model; other agents, and calls that already pick a model, are untouched |
 | hook | `hooks/check-overview-index.sh` | `Stop`: in a project set up by `/anorak:claude-code-setup`, runs `.claude/skills/codebase-overview/check-index.sh`; when files are missing from the File Index or listed but gone, Claude fixes the index (once per session for the same report) |
+| hook | `hooks/offer-ponytail.sh` | `SessionStart`: when the optional [`ponytail`](#optional-companion-ponytail) plugin isn't installed, shows you the one command that installs it. The message is yours only, never Claude's context, and nothing else changes |
 
 The trim hook runs after the command (`PostToolUse`), so commands run
 unchanged under the normal permission rules. Failed commands aren't trimmed,
@@ -159,7 +161,6 @@ hide the home one.
 From a terminal, without opening Claude Code:
 
 ```bash
-claude plugin marketplace add DietrichGebert/ponytail
 claude plugin marketplace add contrastiskey/anorak
 claude plugin install anorak@anorak
 ```
@@ -172,9 +173,6 @@ who trusts the repo is prompted to install it:
   "extraKnownMarketplaces": {
     "anorak": {
       "source": { "source": "github", "repo": "contrastiskey/anorak" }
-    },
-    "ponytail": {
-      "source": { "source": "github", "repo": "DietrichGebert/ponytail" }
     }
   },
   "enabledPlugins": { "anorak@anorak": true }
@@ -184,13 +182,22 @@ who trusts the repo is prompted to install it:
 Or inside Claude Code:
 
 ```
-/plugin marketplace add DietrichGebert/ponytail
 /plugin marketplace add contrastiskey/anorak
 /plugin install anorak@anorak
 ```
 
-`anorak` depends on `ponytail@ponytail`; installing it installs and enables
-ponytail too, and disabling ponytail disables `anorak`.
+### Optional companion: ponytail
+
+[`ponytail`](https://github.com/DietrichGebert/ponytail) keeps Claude on the
+simplest change that works. `anorak` recommends it but doesn't require it:
+everything here installs, loads and works without it, and each session shows
+you the command below until you have it (that offer goes to you, not into
+Claude's context). Install it from a terminal:
+
+```bash
+claude plugin marketplace add DietrichGebert/ponytail
+claude plugin install ponytail@ponytail
+```
 
 ## Update
 

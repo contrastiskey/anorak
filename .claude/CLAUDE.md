@@ -38,11 +38,6 @@ Pre-check with `claude plugin validate . --profile directory --strict`, which
 needs Claude Code 2.1.305+. The portal's own **Validate** is authoritative and
 additionally checks the README, the licence and name availability.
 
-One thing to settle when submitting: `dependencies` names `ponytail@ponytail`,
-in another marketplace, and a directory install ships only this plugin folder.
-If the portal can't resolve it, drop the hard dependency and make ponytail a
-documented companion install.
-
 ## Local testing
 
 ```bash
@@ -85,6 +80,4 @@ points Claude at the overview with `append_system_prompt`, and `run.sh`
 passes `--scaffold`. Every run is a real
 Claude session on the user's account: one case-run costs about $0.05 to
 $0.20, so a full run is roughly $2 to $8 — ask before running the full set.
-The script evaluates a temp copy of the plugin without `dependencies`,
-because the isolated eval session can't install ponytail and would silently
-skip the plugin. Reports go to `evals/results/` (git-ignored).
+Reports go to `evals/results/` (git-ignored).

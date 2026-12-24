@@ -42,7 +42,8 @@ PYTHON = "3.13"
 # Setup and work both run on Opus, the model used for real development.
 MODEL = "opus"
 PLUGIN_CACHE = Path.home() / ".claude" / "plugins" / "cache"
-DEPENDENCIES = ("ponytail/ponytail",)
+# anorak only recommends ponytail, but the plugin arm is the whole recommended setup.
+COMPANIONS = ("ponytail/ponytail",)
 SETUP_PROMPT = "/anorak:claude-code-setup"
 # Left out of the plugin arm after setup: both arms get the same permissions and
 # sandbox from the runner. The runner also skips the status line: it is display only.
@@ -195,7 +196,7 @@ def setup(run_dir, state, repo):
         plugins = run_dir / "plugins"
         for part in (".claude-plugin", "hooks", "skills"):
             shutil.copytree(REPO / part, plugins / "anorak" / part)
-        for dep in DEPENDENCIES:
+        for dep in COMPANIONS:
             shutil.copytree(
                 latest_version(PLUGIN_CACHE / dep),
                 plugins / dep.split("/")[1],

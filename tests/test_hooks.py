@@ -296,6 +296,49 @@ class ReviewAgentsOnSonnet(unittest.TestCase):
         self.assertIsNone(self.model(description="Reuse review", model="opus"))
 
 
+class OfferPonytail(unittest.TestCase):
+    """The SessionStart offer, against a fake CLAUDE_CONFIG_DIR."""
+
+    def setUp(self):
+        self.config = Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.config)])
+        (self.config / "plugins").mkdir()
+
+    def offer(self, installed=None, text=None):
+        """Returns the hook's output with ``installed`` as the plugin list, or ``text`` raw."""
+        path = self.config / "plugins" / "installed_plugins.json"
+        if text is not None:
+            path.write_text(text)
+        elif installed is not None:
+            path.write_text(json.dumps({"version": 2, "plugins": {k: [] for k in installed}}))
+        return run_hook("offer-ponytail.sh", {"hook_event_name": "SessionStart", "source": "startup"},
+                        env={"CLAUDE_CONFIG_DIR": str(self.config)})
+
+    def test_silent_when_ponytail_is_installed_from_any_marketplace(self):
+        for installed in [["ponytail@ponytail"], ["ponytail@anorak", "anorak@anorak"]]:
+            with self.subTest(installed=installed):
+                self.assertEqual(self.offer(installed), "")
+
+    def test_offer_names_one_install_command_and_stays_out_of_context(self):
+        out = json.loads(self.offer(["anorak@anorak", "ponytailish@x", "my-ponytail@x"]))
+        # systemMessage goes to the user; anything else here would become Claude's context
+        self.assertEqual(list(out), ["systemMessage"])
+        self.assertIn("claude plugin marketplace add DietrichGebert/ponytail"
+                      " && claude plugin install ponytail@ponytail", out["systemMessage"])
+
+    def test_silent_when_the_plugin_list_cannot_be_read(self):
+        self.assertEqual(self.offer(), "")  # no file at all
+        self.assertEqual(self.offer([]), "")  # an empty list can't be real: anorak itself is in it
+        for text in ["", "not json", "{}", '{"plugins": null}', "[]"]:
+            with self.subTest(text=text):
+                self.assertEqual(self.offer(text=text), "")
+
+    def test_registered_on_session_start(self):
+        entry = json.loads((HOOKS / "hooks.json").read_text())["hooks"]["SessionStart"][0]
+        self.assertEqual(entry["matcher"], "startup|resume|clear|fork")
+        self.assertIn("offer-ponytail.sh", entry["hooks"][0]["command"])
+
+
 class CheckOverviewIndex(unittest.TestCase):
     """The setup template's check-index.sh and the Stop hook that runs it, in a temp git repo."""
 

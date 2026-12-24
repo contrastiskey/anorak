@@ -10,7 +10,7 @@ description: >
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "6.0.0"
+  version: "7.0.0"
 ---
 
 # Claude Code Setup

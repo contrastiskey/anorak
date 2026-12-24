@@ -85,12 +85,6 @@
         "source": "github",
         "repo": "contrastiskey/anorak"
       }
-    },
-    "ponytail": {
-      "source": {
-        "source": "github",
-        "repo": "DietrichGebert/ponytail"
-      }
     }
   },
   "enabledPlugins": {

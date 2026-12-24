@@ -4,9 +4,6 @@
   "owner": {
     "name": "contrastiskey"
   },
-  "allowCrossMarketplaceDependenciesOn": [
-    "ponytail"
-  ],
   "plugins": [
     {
       "name": "anorak",
