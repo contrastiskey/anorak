@@ -51,7 +51,10 @@ not to ask is their approval, so show the draft and carry on.
 
 In that mode step 5 shows the full draft and then creates the issue, and a
 request that bundles several problems becomes the one issue each that step 4
-proposes, created and linked. Steps 2 and 3 are unchanged: a duplicate is
-reported, not filed a second time. Nothing waits for an answer, so step 1 is
-the stop — where the problem itself is unclear, report it as blocked with the
-question you would have asked, and create nothing.
+proposes, created and linked. The one label never added or created is
+`agent-ready`: only a maintainer's label starts the factory's queue, so the
+agent-ready verdict goes in the report and the label stays theirs. Steps 2 and
+3 are unchanged: a duplicate is reported, not filed a second time. Nothing
+waits for an answer, so step 1 is the stop — where the problem itself is
+unclear, report it as blocked with the question you would have asked, and
+create nothing.
