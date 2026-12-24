@@ -1,5 +1,5 @@
 .idea/
 *.iml
-evals/results/
+**/evals/results/
 benchmark/.venv-tools/
 __pycache__/

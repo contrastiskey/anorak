@@ -1,25 +1,31 @@
 # anorak
 
-The `anorak` Claude Code plugin and its own marketplace. `README.md` is for
-users (what it does, install, setup); dev instructions go here.
+The `anorak` Claude Code plugin and its own marketplace. The repo root is the
+marketplace (`.claude-plugin/marketplace.json`) and each plugin lives in
+`plugins/<name>/`; `tests/` and `benchmark/` cover the repo as a whole.
+`README.md` is for users (what it does, install, setup); dev instructions go
+here.
 
 ## Releasing a change
 
-1. Change skills/hooks, then bump `version` in `.claude-plugin/plugin.json`.
+1. Change skills/hooks, then bump `version` in
+   `plugins/anorak/.claude-plugin/plugin.json`.
 2. For each changed skill, bump `metadata.version` in its `SKILL.md`
    frontmatter (semver: major for changed behavior or triggers, minor for new
    rules, patch for wording fixes). A new skill starts at `1.0.0`.
-3. Run `claude plugin validate .` and the tests below that cover the change.
+3. Run `claude plugin validate plugins/anorak` (and `claude plugin validate .`
+   for the marketplace) and the tests below that cover the change.
 4. Commit and push to `master`; users pick it up with
    `/plugin marketplace update anorak`.
-5. Tag the release with `claude plugin tag . --push`, which checks that
-   `plugin.json` and the marketplace entry agree and creates
+5. Tag the release with `claude plugin tag plugins/anorak --push`, which checks
+   that `plugin.json` and the marketplace entry agree and creates
    `anorak--v<version>`. That is the tag format — the plain `v0.14.0` to
    `v0.20.0` tags predate it and stay as they are, because GitHub Releases
    point at them.
 
-`security-audit` is vendored: replace `skills/security-audit/` with upstream's
-`skills/security-audit/` (`cp -RL`, keep `LICENSE`), re-add and bump
+`security-audit` is vendored: replace `plugins/anorak/skills/security-audit/`
+with upstream's `skills/security-audit/` (`cp -RL`, keep `LICENSE`), re-add and
+bump
 `metadata.version` in its `SKILL.md`, and update the upstream commit in the
 README Contents table.
 
@@ -31,19 +37,20 @@ README Contents table.
 
 Not submitted yet; the repo is ready for it. Submissions go through
 <https://claude.ai/directory/manage> (**Submit new** → **Plugin bundle**, a paid
-claude.ai plan): repository `contrastiskey/anorak`, plugin path empty (the plugin
-is the repo root), branch empty so it follows `master`.
+claude.ai plan): repository `contrastiskey/anorak`, plugin path
+`plugins/anorak`, branch empty so it follows `master`.
 
-Pre-check with `claude plugin validate . --profile directory --strict`, which
-needs Claude Code 2.1.305+. The portal's own **Validate** is authoritative and
-additionally checks the README, the licence and name availability.
+Pre-check with `claude plugin validate plugins/anorak --profile directory
+--strict`, which needs Claude Code 2.1.305+. The portal's own **Validate** is
+authoritative and additionally checks the README, the licence and name
+availability.
 
 ## Local testing
 
 ```bash
-claude plugin validate .
+claude plugin validate . && claude plugin validate plugins/anorak
 cd ~/PycharmProjects/eetc_data_hub
-claude --plugin-dir ~/IdeaProjects/anorak   # anorak:* skills appear next to the project's own
+claude --plugin-dir ~/IdeaProjects/anorak/plugins/anorak   # anorak:* skills join the project's own
 ```
 
 Hook tests (Python 3 stdlib, plus `bash`, `jq` and `git` like the hooks themselves).
@@ -60,11 +67,12 @@ formatter config, and
 what the setup's `check-index.sh` reports in a temp git repo and when the Stop
 hook that runs it blocks.
 
-Skill trigger evals (`evals/`, run with `claude plugin eval`):
+Skill trigger evals (`plugins/anorak/evals/`, run with `claude plugin eval`,
+which only looks for cases below the plugin):
 
 ```bash
-evals/run.sh                                   # all 14 cases × 3 runs
-evals/run.sh --case rust-code-style --runs 1   # one case, one run
+plugins/anorak/evals/run.sh                                   # all 14 cases × 3 runs
+plugins/anorak/evals/run.sh --case rust-code-style --runs 1   # one case, one run
 ```
 
 Each language skill has a case that must load it and must not load the other
@@ -80,4 +88,4 @@ points Claude at the overview with `append_system_prompt`, and `run.sh`
 passes `--scaffold`. Every run is a real
 Claude session on the user's account: one case-run costs about $0.05 to
 $0.20, so a full run is roughly $2 to $8 — ask before running the full set.
-Reports go to `evals/results/` (git-ignored).
+Reports go to `plugins/anorak/evals/results/` (git-ignored).
