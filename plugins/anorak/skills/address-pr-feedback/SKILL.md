@@ -102,9 +102,10 @@ the user has to resolve by hand.
 ## 5. Report
 
 A line per comment: author, where, verdict, what you did, resolved or not.
-Then what still blocks a merge — a check rerunning after the push, a
-reviewer's own re-approval if the repo requires one. When `anorak:merge-pr`
-called this, hand that list back to it.
+Then what still blocks a merge — a check rerunning after the push, nothing
+else. An approval the PR already has still counts: never wait for the reviewer
+to approve again because fixes went up. When `anorak:merge-pr` called this,
+hand that list back to it.
 
 ## Commands
 

@@ -43,7 +43,9 @@ Report what you found and what it implies before the first write.
 1. **Check the PR is ready.** Mergeable, checks green, approved if the repo
    requires review, no blocking label, and not a draft (commands below). Any
    of these failing: stop and say which. Never merge a red PR, and never
-   re-run or ignore a failing check to get past it.
+   re-run or ignore a failing check to get past it. One approval is enough —
+   it does not expire because step 2 pushed fixes, so never wait for a second
+   one.
 2. **Clear the review feedback.** Run `anorak:address-pr-feedback` on the PR.
    Every open thread gets a verdict — fixed or rejected — a reply and a
    resolve, so nothing is merged over feedback nobody answered. That is the
