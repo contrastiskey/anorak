@@ -82,7 +82,7 @@ Skill trigger evals (`plugins/anorak/evals/`, run with `claude plugin eval`,
 which only looks for cases below the plugin):
 
 ```bash
-plugins/anorak/evals/run.sh                                   # all 15 cases × 3 runs
+plugins/anorak/evals/run.sh                                   # all 16 cases × 3 runs
 plugins/anorak/evals/run.sh --case rust-code-style --runs 1   # one case, one run
 ```
 
@@ -98,9 +98,19 @@ File Index, without Glob or Grep. `correct` scaffolds a package with `ruff`
 configured but `E722` off and two bare `except:` clauses, one of them in the
 file the prompt corrects: it carries no CLAUDE.md rule, so it checks that the
 skill's own description fires on a correction.
-Eval sessions don't load project skills or CLAUDE.md, so the case
-points Claude at the overview with `append_system_prompt`, and `run.sh`
-passes `--scaffold`. Every run is a real
+`suggested-approach-assessment` scaffolds a
+shop whose `Order.cancel()` has a second caller, and gives Claude an issue
+whose Suggested approach only guards the view: Claude has to flag that the
+nightly job bypasses it instead of implementing the suggestion as written.
+Eval sessions don't load project skills or CLAUDE.md, so
+`codebase-overview-navigation` and `suggested-approach-assessment` carry the
+CLAUDE.md rule they test in `append_system_prompt`, and `run.sh`
+passes `--scaffold`. `suggested-approach-assessment` was checked against a
+copy of itself with that `append_system_prompt` removed: it scores 0.67 there,
+`flags-the-flaw` failing 3/3 judge votes, so the case measures the rule and not
+the model's default. The control was a throwaway — a case the suite expects to
+fail would break `run.sh`'s threshold. Re-check it the same way if the prompt
+or the rule changes. Every run is a real
 Claude session on the user's account: one case-run costs about $0.05 to
 $0.20, so a full run is roughly $2 to $8 — ask before running the full set.
 Reports go to `plugins/anorak/evals/results/` (git-ignored).
