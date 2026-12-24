@@ -533,6 +533,139 @@ class VerifyPr(FactoryCase):
         self.assertEqual((code, "not readable" in err), (1, True))
 
 
+class RunAgent(FactoryCase):
+    """The one script that calls a model, against a fake `claude`.
+
+    Nothing here starts a model: the stand-in records the arguments it was
+    given and prints the stream a finished run prints.
+    """
+
+    FAKE_CLAUDE = """#!/usr/bin/env python3
+import json, os, sys
+open(os.environ["FAKE_CLAUDE_ARGV"], "w").write("\\n".join(sys.argv[1:]))
+print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
+"""
+
+    RESULT = {"type": "result", "subtype": "success", "is_error": False,
+              "result": '{"outcome": "implemented", "issue": 101, "pr": 42, "summary": "did it"}',
+              "total_cost_usd": 0.37, "num_turns": 9}
+
+    def setUp(self):
+        super().setUp()
+        claude = self.bin / "claude"
+        claude.write_text(self.FAKE_CLAUDE)
+        claude.chmod(0o755)
+        self.argv_file = self.bin / "argv"
+        self.stream_file = self.bin / "stream.jsonl"
+        self.set_stream(self.RESULT)
+        self.definition = self.repo / "agent.md"
+        self.definition.write_text(
+            "---\n"
+            "name: factory-implementer\n"
+            "model: claude-sonnet-5-5\n"
+            "effort: medium\n"
+            "tools: Read, Bash, Edit\n"
+            "---\n\n"
+            "# Implementer\n\nThe run is unattended.\n")
+        self.prompt = self.repo / "prompt.txt"
+        self.prompt.write_text("Implement issue #101.\n")
+
+    def set_stream(self, *events):
+        self.stream_file.write_text("\n".join(json.dumps(e) for e in events) + "\n")
+
+    def run_agent(self, definition=None):
+        env = {
+            **os.environ,
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "FAKE_CLAUDE_ARGV": str(self.argv_file),
+            "FAKE_CLAUDE_STREAM": str(self.stream_file),
+            "HOME": str(self.state),
+        }
+        result = subprocess.run(
+            ["bash", str(SCRIPTS / "run-agent.sh"),
+             "--definition", str(definition or self.definition),
+             "--prompt", str(self.prompt), "--repo", str(self.repo),
+             "--config", str(self.config),
+             "--stream", str(self.state / "out.jsonl"),
+             "--result", str(self.state / "out.result.json")],
+            capture_output=True, text=True, env=env)
+        argv = self.argv_file.read_text().splitlines() if self.argv_file.exists() else []
+        return result, argv
+
+    def flag(self, argv, name):
+        """Every value of a flag, up to the next flag."""
+        if name not in argv:
+            return []
+        values = []
+        for item in argv[argv.index(name) + 1:]:
+            if item.startswith("--"):
+                break
+            values.append(item)
+        return values
+
+    def test_the_definition_decides_the_model_the_effort_and_the_tools(self):
+        result, argv = self.run_agent()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.flag(argv, "--model"), ["claude-sonnet-5-5"])
+        self.assertEqual(self.flag(argv, "--effort"), ["medium"])
+        self.assertEqual(self.flag(argv, "--tools"), ["Read", "Bash", "Edit"])
+        self.assertEqual(self.flag(argv, "--allowedTools"), ["Read", "Bash", "Edit"])
+
+    def test_the_body_is_the_system_prompt_and_the_frontmatter_is_not(self):
+        _, argv = self.run_agent()
+        appended = "\n".join(self.flag(argv, "--append-system-prompt"))
+        self.assertIn("The run is unattended.", appended)
+        self.assertNotIn("model:", appended)
+        self.assertNotIn("---", appended)
+
+    def test_the_session_can_reach_no_mcp_server_and_asks_nobody(self):
+        _, argv = self.run_agent()
+        self.assertIn("--strict-mcp-config", argv)
+        self.assertEqual(self.flag(argv, "--mcp-config"), ['{"mcpServers":{}}'])
+        self.assertEqual(self.flag(argv, "--permission-mode"), ["dontAsk"])
+
+    def test_the_configured_credential_paths_are_denied_by_absolute_path(self):
+        _, argv = self.run_agent()
+        denied = self.flag(argv, "--disallowedTools")
+        self.assertIn(f"Read(/{self.state}/.config/gh/**)", denied)
+        self.assertIn(f"Read(/{self.state}/.npmrc)", denied)   # a file, not a tree
+        self.assertTrue(all(rule.startswith("Read(/") for rule in denied), denied)
+        self.assertTrue(all("~" not in rule for rule in denied), denied)
+
+    def test_the_result_file_carries_the_usage_the_budget_is_kept_from(self):
+        result, _ = self.run_agent()
+        written = json.loads((self.state / "out.result.json").read_text())
+        self.assertEqual(written["cost_usd"], 0.37)
+        self.assertEqual(written["turns"], 9)
+        self.assertIn('"outcome": "implemented"', written["text"])
+        self.assertIn('"outcome": "implemented"', result.stdout)
+
+    def test_a_usage_limit_stops_the_queue_rather_than_the_issue(self):
+        self.set_stream({"type": "system", "subtype": "init"},
+                        {"type": "result", "subtype": "error_during_execution",
+                         "is_error": True, "result": "Claude usage limit reached"})
+        result, _ = self.run_agent()
+        self.assertEqual(result.returncode, 4)
+        self.assertTrue(json.loads((self.state / "out.result.json").read_text())["usage_limit"])
+
+    def test_a_run_that_never_finished_is_a_failure(self):
+        self.set_stream({"type": "system", "subtype": "init"})
+        self.assertEqual(self.run_agent()[0].returncode, 3)
+
+    def test_a_refusal_is_a_failure(self):
+        self.set_stream({"type": "result", "subtype": "success", "is_error": True,
+                         "result": "", "stop_reason": "refusal"})
+        self.assertEqual(self.run_agent()[0].returncode, 3)
+
+    def test_a_definition_without_a_model_is_not_run(self):
+        definition = self.repo / "thin.md"
+        definition.write_text("---\nname: thin\n---\n\nNo model here.\n")
+        result, argv = self.run_agent(definition)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("needs model, effort and tools", result.stderr)
+        self.assertEqual(argv, [])
+
+
 class Queue(FactoryCase):
     """The label is the queue."""
 
