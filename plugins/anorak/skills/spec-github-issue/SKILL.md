@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: creating a new issue (use create-github-issue), or
   implementing, triaging or only reading an issue.
 metadata:
-  version: "2.0.0"
+  version: "3.0.0"
 ---
 
 # Spec GitHub Issue
@@ -30,12 +30,13 @@ it also has the `gh api` commands.
 3. **Confirm the problem.** Look at the code only enough to check the
    problem is real and describe it accurately. Check open issues for
    overlaps to link.
-4. **Find the problem behind a prescribed solution.** Write that problem.
-   Keep the solution only if the author clearly requires it, as a limit
-   under Notes; otherwise it stays in the original description below.
+4. **Find the problem behind a prescribed solution.** Write that problem,
+   and move the solution to Suggested approach, which the format marks as a
+   suggestion. A solution the author clearly requires is a Constraint
+   instead.
 5. **Resolve ambiguity.** Ask the user what only the author can decide. What
    they can't answer goes under Notes as an open question. Never guess an
-   answer into Done when.
+   answer into Acceptance criteria.
 6. **One problem per issue.** If the original bundles several, propose a
    split: this issue keeps one, new issues take the rest.
 7. **Draft the new body** in the format, keeping the author's wording where

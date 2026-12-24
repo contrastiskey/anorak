@@ -77,7 +77,7 @@ what makes a small budget go far.
 | Component | Name | Applies to |
 |-----------|------|------------|
 | skill | `anorak:git-conventions` | every repo |
-| skill | `anorak:create-github-issue` | any GitHub repo: turns a request into a short, problem-oriented issue (Problem, Done when, Notes) that leaves exploring and fixing to whoever picks it up, with the repo's labels plus `agent-ready` when an AI agent can take it; creates it only after you approve |
+| skill | `anorak:create-github-issue` | any GitHub repo: turns a request into a short, problem-oriented issue (Problem, Constraints, Acceptance criteria, and any approach marked as a suggestion) that leaves exploring and fixing to whoever picks it up, with the repo's labels plus `agent-ready` when an AI agent can take it; creates it only after you approve |
 | skill | `anorak:spec-github-issue` | any GitHub repo: rewrites a vague existing issue into the same format, keeping every requirement and turning a prescribed solution into the problem behind it; edits it only after you approve |
 | skill | `anorak:correct` | every repo: when you correct Claude, turns the correction into the strongest check that would have caught it — a type or API, a stock lint rule, a test or a hook — shown failing on the original mistake, plus every other place the pattern appears; changes nothing without your yes |
 | skill | `anorak:python-code-style`, `anorak:python-tests` | Python |

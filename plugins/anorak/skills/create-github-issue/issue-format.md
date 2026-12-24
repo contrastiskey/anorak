@@ -9,25 +9,39 @@ are left to whoever picks it up.
 <What is wrong or missing today, who it affects and why it matters. How to
 see it: steps, an error, an example input.>
 
-## Done when
+## Constraints        ← optional
+- <What the fix must respect: what must keep working, a solution the author
+  requires, a limit on scope.>
+
+## Acceptance criteria
 - [ ] <An outcome a user, a test or a command can check.>
 
+## Suggested approach (suggestions, not requirements)        ← optional
+- <An approach the requester named, and at most one of your own: a line or
+  two each, not a plan.>
+
 ## Notes              ← optional
-- <Limits the fix must respect, related issues (#12), what is out of scope.>
+- <Related issues (#12), what is out of scope, open questions.>
 ```
 
 ## Rules
 
-- **Describe the problem, not the fix.** No plan, no files to change, no
-  steps. If the request names a solution, write the problem it solves. Keep
-  the solution only if the author requires it, as a limit under Notes.
-- **Done when is outcomes, not tasks.** "Signup rejects a 7-character
-  password with a 400", not "add a length check to `validate()`".
+- **Problem, Constraints and Acceptance criteria say what must hold**, never
+  how to get there: no plan, no files to change, no steps. An approach belongs
+  under Suggested approach; a solution the author *requires* is a Constraint.
+- **Suggested approach is a suggestion, and says so.** Keep the heading's
+  "(suggestions, not requirements)" word for word, so the implementer knows it
+  may pick something else. A line or two per idea, no file-by-file design: the
+  implementer still explores and decides. Drop the section when there is
+  nothing to suggest — it is never what makes an issue ready.
+- **Acceptance criteria are outcomes, not tasks**, ideally as a test or a
+  command: "Signup rejects a 7-character password with a 400", not "add a
+  length check to `validate()`".
 - **Only state what you know.** A `path:line` is fine where it shows where
   the problem appears; don't map the code for the implementer. Don't guess:
   ask the user or leave it out.
-- **Short.** A few sentences of Problem, a few Done when items. No filler, no
-  restating the title.
+- **Short.** A few sentences of Problem, a few Acceptance criteria items. No
+  filler, no restating the title.
 
 ## Labels
 
@@ -38,8 +52,8 @@ create new ones, except `agent-ready` below.
 Add `agent-ready` (or the repo's own label for it) when an AI agent can take
 the issue end to end, that is when all of these hold:
 
-- Problem and Done when are clear, and Done when is checkable by a test or a
-  command.
+- Problem and Acceptance criteria are clear, and the criteria are checkable by
+  a test or a command. A Suggested approach never stands in for them.
 - It fits in one PR.
 - No decision is left to a human: no open question, no product, design or
   security policy call.

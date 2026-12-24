@@ -19,6 +19,15 @@ Whatever the task's size, load `codebase-overview` before you Glob or Grep for
 where something lives: its File Index names every file in the repo. Search only
 for what the index doesn't name, such as a call site or a symbol inside a file.
 
+**2. Assess a suggested approach before you implement it**
+When an issue, a ticket or a detailed prompt says *how* to solve something,
+only its problem, constraints and acceptance criteria are binding; a suggested
+approach, the files it names and the design it describes are suggestions.
+Before writing code, check the approach: does it solve the whole problem, is
+there a simpler or safer way, what could it break (other callers, existing
+data, users). Say what you found and what you would do instead, and agree on
+it first. Never follow a plan you believe is wrong to the letter.
+
 <!-- LANGUAGE RULES: keep the block for the repo's language, delete the rest.
      Python → python-code-style + python-tests. Rust → rust-code-style +
      rust-tests.
@@ -27,25 +36,25 @@ for what the index doesn't name, such as a call site or a symbol inside a file.
      frontend) → keep each one's blocks, numbered in sequence. No anorak skill
      for the language (e.g. C#) → drop these rules. -->
 
-**2. YOU MUST load and apply the python-code-style skill before writing any Python code**
+**N. YOU MUST load and apply the python-code-style skill before writing any Python code**
 Skill: `anorak:python-code-style`
 
-**3. YOU MUST load and apply the python-tests skill before writing, editing, or generating tests**
+**N. YOU MUST load and apply the python-tests skill before writing, editing, or generating tests**
 Skill: `anorak:python-tests`
 
-**2. YOU MUST load and apply the rust-code-style skill before writing or modifying any Rust code**
+**N. YOU MUST load and apply the rust-code-style skill before writing or modifying any Rust code**
 Skill: `anorak:rust-code-style`
 
-**3. YOU MUST load and apply the rust-tests skill before writing or modifying any Rust test**
+**N. YOU MUST load and apply the rust-tests skill before writing or modifying any Rust test**
 Skill: `anorak:rust-tests`
 
-**2. YOU MUST load and apply the go-code-style skill before writing or modifying any Go code**
+**N. YOU MUST load and apply the go-code-style skill before writing or modifying any Go code**
 Skill: `anorak:go-code-style`
 
-**3. YOU MUST load and apply the go-tests skill before writing or modifying any Go test**
+**N. YOU MUST load and apply the go-tests skill before writing or modifying any Go test**
 Skill: `anorak:go-tests`
 
-**2. YOU MUST load and apply the typescript-code-style skill before writing or modifying any TypeScript or JavaScript code**
+**N. YOU MUST load and apply the typescript-code-style skill before writing or modifying any TypeScript or JavaScript code**
 Skill: `anorak:typescript-code-style`
 
 <!-- FRAMEWORK RULE: only for FastAPI or Django projects. -->
