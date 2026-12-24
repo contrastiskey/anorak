@@ -29,3 +29,4 @@ jobs:
       # Python 3, bash, git and jq are preinstalled on both runners, and the
       # tests are stdlib only.
       - run: python3 tests/test_hooks.py
+      - run: python3 tests/test_factory.py
