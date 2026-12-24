@@ -1,0 +1,92 @@
+{
+  "categories": [
+    "maintenance",
+    "performance",
+    "bug",
+    "security"
+  ],
+  "switch_variable": "ANORAK_FACTORY",
+  "checks": {
+    "tests": null,
+    "lint": null,
+    "format": null,
+    "types": null,
+    "smoke": null,
+    "benchmark": null
+  },
+  "limits": {
+    "usd_per_issue": 2.0,
+    "usd_per_day": 8.0,
+    "issues_per_run": 3,
+    "changed_files": 20,
+    "changed_lines": 400
+  },
+  "agent": {
+    "denied_reads": [
+      "~/.config/gh/**",
+      "~/.config/gcloud/**",
+      "~/.npmrc",
+      "~/.ssh/**",
+      "~/.aws/**",
+      "~/.docker/config.json",
+      "~/.config/anorak-factory/**"
+    ]
+  },
+  "guard": {
+    "protected_paths": [
+      ".github/**",
+      ".githooks/**",
+      ".pre-commit-config.yaml",
+      "CODEOWNERS",
+      "**/CODEOWNERS",
+      "CLAUDE.md",
+      "**/CLAUDE.md",
+      "AGENTS.md",
+      "**/AGENTS.md",
+      ".claude/**",
+      "ruff.toml",
+      ".ruff.toml",
+      ".flake8",
+      ".pylintrc",
+      "mypy.ini",
+      ".mypy.ini",
+      "pyrightconfig.json",
+      "tsconfig.json",
+      "eslint.config.*",
+      ".eslintrc*",
+      ".golangci.*",
+      "clippy.toml",
+      ".prettierrc*",
+      "rustfmt.toml",
+      ".rustfmt.toml",
+      "biome.json",
+      "codecov.yml",
+      ".codecov.yml",
+      "pyproject.toml",
+      "setup.cfg",
+      "setup.py",
+      "requirements*.txt",
+      "poetry.lock",
+      "uv.lock",
+      "Pipfile*",
+      "package.json",
+      "package-lock.json",
+      "yarn.lock",
+      "pnpm-lock.yaml",
+      "Cargo.toml",
+      "Cargo.lock",
+      "go.mod",
+      "go.sum",
+      "Gemfile",
+      "Gemfile.lock",
+      "**/migrations/**",
+      "**/migrate/**",
+      "alembic/**",
+      "**/auth/**",
+      "**/authentication/**",
+      "**/permissions.py",
+      "**/security/**"
+    ],
+    "extra_protected_paths": []
+  }
+}
