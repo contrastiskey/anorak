@@ -4,8 +4,8 @@ description: >
   Works through a pull request's unresolved review comments: collects every
   open thread on the PR (the current branch's, or one the user names), gives
   each comment one of two verdicts — fix or reject — then makes and pushes the
-  fixes and replies in every thread, each reply starting by tagging the
-  comment's author.
+  fixes, replies in every thread starting by tagging the comment's author, and
+  resolves each thread it answered.
   TRIGGER when: the user asks to address, handle, respond to or resolve PR
   review comments or feedback (including a bot reviewer's), or asks what is
   still open on a PR; also run before merging a PR.
@@ -90,16 +90,21 @@ Every reply starts by tagging the author of the comment being replied to —
 
 Reply in the thread the comment is in, so it stays attached to its line. Where
 GitHub has no thread (a review body, a plain PR comment), reply as a PR comment
-quoting what it answers. After a fix is pushed, resolve its thread only if the
-repo's convention is for the author to resolve; otherwise leave it for the
-reviewer.
+quoting what it answers.
+
+**Resolve the thread once its reply is posted** — both verdicts, in that order,
+so the reply is never lost behind a collapsed thread. The verdict is final, so
+the thread is finished; a reviewer who disagrees reopens it. Resolve only the
+threads you replied to, and never one whose fix is still unpushed. Resolving
+needs GraphQL: where it is blocked, leave the threads open and say which ones
+the user has to resolve by hand.
 
 ## 5. Report
 
-A line per comment: author, where, verdict, what you did. Then what still
-blocks a merge — a check rerunning after the push, a reviewer's own re-approval
-if the repo requires one. When `anorak:merge-pr` called this, hand that list
-back to it.
+A line per comment: author, where, verdict, what you did, resolved or not.
+Then what still blocks a merge — a check rerunning after the push, a
+reviewer's own re-approval if the repo requires one. When `anorak:merge-pr`
+called this, hand that list back to it.
 
 ## Commands
 
