@@ -1,0 +1,9 @@
+schema_version: "1.0"
+name: correct
+description: >
+  A small payments package with ruff configured and a bare `except:` that the
+  user corrects. Claude has to load the correct skill from its description
+  alone — the session carries no CLAUDE.md rule pointing at it — so that the
+  correction becomes a check instead of a promise.
+context:
+  scaffold_script: scaffold.sh

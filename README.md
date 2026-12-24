@@ -42,6 +42,11 @@ work instead of on noise.
   once you approve them, committed for the team or kept local and git-ignored,
   and offers to install a status line in `~/.claude`. Secrets
   stay out of reach, and safe commands skip the prompt.
+- **Corrections become checks.** Correct Claude once and it offers to make the
+  mistake impossible: a type or API, a rule in the linter the repo already has,
+  a test or a hook — proven to fail on what you just corrected, and with every
+  other place the pattern already appears. Prose is for judgment calls only,
+  because the next agent won't read it.
 - **Auto-formatting.** Every file Claude edits goes through the project's own
   formatter (`ruff`, `rustfmt`, `gofmt`).
 - **Tested.** Hook tests and skill-trigger evals check that each hook touches
@@ -74,6 +79,7 @@ what makes a small budget go far.
 | skill | `anorak:git-conventions` | every repo |
 | skill | `anorak:create-github-issue` | any GitHub repo: turns a request into a short, problem-oriented issue (Problem, Done when, Notes) that leaves exploring and fixing to whoever picks it up, with the repo's labels plus `agent-ready` when an AI agent can take it; creates it only after you approve |
 | skill | `anorak:spec-github-issue` | any GitHub repo: rewrites a vague existing issue into the same format, keeping every requirement and turning a prescribed solution into the problem behind it; edits it only after you approve |
+| skill | `anorak:correct` | every repo: when you correct Claude, turns the correction into the strongest check that would have caught it — a type or API, a stock lint rule, a test or a hook — shown failing on the original mistake, plus every other place the pattern appears; changes nothing without your yes |
 | skill | `anorak:python-code-style`, `anorak:python-tests` | Python |
 | skill | `anorak:fastapi-patterns` | FastAPI projects |
 | skill | `anorak:django-patterns` | Django / DRF projects |

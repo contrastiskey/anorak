@@ -58,7 +58,7 @@ Skill: `anorak:fastapi-patterns`
 modifying models, serializers, views, or services**
 Skill: `anorak:django-patterns`
 
-<!-- ALWAYS: the last three rules, renumbered to follow the ones above. -->
+<!-- ALWAYS: the last four rules, renumbered to follow the ones above. -->
 
 **N. YOU MUST run /simplify once per task when it changes 100+ lines of production code**
 Count only production code: source files, templates and front-end code, new
@@ -68,6 +68,12 @@ works and reaches 100 lines, invoke the `/simplify` skill to review the
 changed code for reuse, quality, and efficiency, fix any issues found, then
 re-run the affected tests. Run it once per task, and skip it for smaller
 changes.
+
+**N. YOU MUST offer a deterministic check when the user corrects you**
+Skill: `anorak:correct`
+After you fix what the user corrected, load the skill and offer the strongest
+check that would have caught it — a type or API, a lint rule, a test or a hook
+— proven to fail on the original mistake. Prose is for judgment calls only.
 
 **N. YOU MUST keep the codebase-overview skill accurate**
 Its File Index lists every file: when you add, remove, or rename one, update
