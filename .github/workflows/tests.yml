@@ -4,14 +4,23 @@ on:
   pull_request:
   push:
     branches: [master]
+  workflow_dispatch:
+
+# A force-push supersedes its own PR run; master runs are kept, one per merge.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   hooks:
     # The hooks run on both, and macOS and Linux differ in sed, grep and jq.
+    # GitHub drops a macOS job that waits 15 minutes for a runner, which this
+    # repo hits whenever a few PRs are open, so a PR gates on Linux and macOS
+    # checks the merge (or a manual run).
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7

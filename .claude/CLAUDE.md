@@ -67,6 +67,11 @@ formatter config, and
 what the setup's `check-index.sh` reports in a temp git repo and when the Stop
 hook that runs it blocks.
 
+CI runs them on Linux for a pull request and on both platforms for a push to
+master: GitHub drops a macOS job that waits 15 minutes for a runner, which this
+repo hits whenever a few PRs are open. So run them here before merging a hook
+change — this is a macOS machine, which is the half CI doesn't gate on.
+
 Skill trigger evals (`plugins/anorak/evals/`, run with `claude plugin eval`,
 which only looks for cases below the plugin):
 
