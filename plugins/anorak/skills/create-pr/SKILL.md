@@ -8,15 +8,17 @@ description: >
   (PR, MR) for a branch or for finished work, or asks what goes in a PR
   description.
   DO NOT TRIGGER when: writing a commit message or naming a branch (use
-  git-conventions), or reviewing, updating or merging an existing PR.
+  git-conventions), merging an existing PR (use merge-pr), or reviewing or
+  updating one.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Create PR
 
 This skill owns the PR standard: the title, the description and the act of
-opening the PR. Commits and branch names are `anorak:git-conventions`.
+opening the PR. Commits and branch names are `anorak:git-conventions`;
+merging it, with everything that follows, is `anorak:merge-pr`.
 
 Whether a change goes on the default branch or on a branch + PR is set per repo
 in its CLAUDE.md. When it says nothing, only open a PR when the user asks.
