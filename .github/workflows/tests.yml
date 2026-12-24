@@ -1,0 +1,20 @@
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+jobs:
+  hooks:
+    # The hooks run on both, and macOS and Linux differ in sed, grep and jq.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      # Python 3, bash, git and jq are preinstalled on both runners, and the
+      # tests are stdlib only.
+      - run: python3 tests/test_hooks.py
