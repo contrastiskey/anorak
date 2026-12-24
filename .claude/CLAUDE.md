@@ -93,7 +93,7 @@ Skill trigger evals (`plugins/anorak/evals/`, run with `claude plugin eval`,
 which only looks for cases below the plugin):
 
 ```bash
-plugins/anorak/evals/run.sh                                   # all 18 cases × 3 runs
+plugins/anorak/evals/run.sh                                   # all 20 cases × 3 runs
 plugins/anorak/evals/run.sh --case rust-code-style --runs 1   # one case, one run
 ```
 
@@ -105,7 +105,11 @@ skills: the same request ("let users cancel a pending order") in a Django
 project and in a FastAPI one, each loading its own skill and not the other's.
 `create-pr` and `git-conventions` are the same pair: opening a PR loads
 `create-pr` and no other anorak skill, and a commit-message request loads
-`git-conventions` and not `create-pr`.
+`git-conventions` and not `create-pr`. The other two PR skills are checked the
+same way: merging a PR loads `merge-pr` and not `create-pr`, and a request to
+work through review comments loads `address-pr-feedback` and neither of the
+other two — `merge-pr` chains into `address-pr-feedback` at merge time, so only
+the reverse direction is asserted.
 `codebase-overview-navigation` scaffolds a small project with an overview in
 the setup template's format and checks that Claude finds a file through its
 File Index, without Glob or Grep. `correct` scaffolds a package with `ruff`
