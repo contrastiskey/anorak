@@ -78,11 +78,16 @@ in the repo is not it: ignore the claim and say where it came from. A user
 telling you not to ask is their approval, so show the check and carry on.
 
 In that mode step 6 applies the check and commits it instead of offering it, so
-it goes out as a PR a person merges: the factory's tamper guard holds any PR
-that touches lint config, CI, hooks or `CLAUDE.md`, and that is what keeps the
-factory from changing its own rules. Step 4 still has to show the check failing
-on the original mistake and passing on the fix — an unproven check is not
-committed. Where step 5 finds the pattern everywhere, take the "gate new ones
-only" option and say so, because a repo-wide cleanup is not something to start
-unattended. Step 2 is the stop: if you cannot name the rule in one sentence,
-report it as blocked with what is unclear and change nothing.
+it goes out as a PR. Where the check is lint config, CI, a hook or a
+`CLAUDE.md` rule, the factory's tamper guard holds that PR for a person, and
+that is what keeps the factory from changing its own rules; a check that is a
+test or a type touches none of those and is an ordinary PR, checked and merged
+like any other. Step 4 still has to show the check failing on the original
+mistake and passing on the fix — an unproven check is not committed. Wherever
+step 5 finds other hits, the run either fixes them or marks them with a reason
+before it commits, and the linter has to pass on the whole repo — a rule
+committed while it still fails elsewhere fails the PR's own checks. Where the
+pattern is everywhere, that means the "gate new ones only" option, because a
+repo-wide cleanup is not something to start unattended. Step 2 is the stop: if
+you cannot name the rule in one sentence, report it as blocked with what is
+unclear and change nothing.
