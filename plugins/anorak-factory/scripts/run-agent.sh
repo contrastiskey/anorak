@@ -31,7 +31,7 @@ for required in definition prompt repo; do
   [ "$required" = repo ] || [ -f "${!required}" ] || { echo "run-agent.sh: no such file: ${!required}" >&2; exit 2; }
 done
 [ -d "$repo" ] || { echo "run-agent.sh: no such directory: $repo" >&2; exit 2; }
-stream=${stream:-$(mktemp -t anorak-factory-stream)}
+stream=${stream:-$(mktemp "${TMPDIR:-/tmp}/anorak-factory-stream.XXXXXX")} || exit 2
 
 # frontmatter <key>: the scalar value of a key in the definition's frontmatter
 frontmatter() {
@@ -58,7 +58,7 @@ denied=()
 if [ -n "$config" ] && [ -f "$config" ]; then
   while IFS= read -r path; do
     [ -n "$path" ] || continue
-    denied+=("Read(/${path/#\~/$HOME}/**)")
+    denied+=("Read(/${path/#\~/$HOME})")
   done < <(jq -r '.agent.denied_reads // [] | .[]' "$config")
 fi
 
@@ -66,7 +66,10 @@ fi
 # no rule allows (so no WebFetch, no subagents, nothing to prompt a person
 # who is not there), and --strict-mcp-config with an empty config starts no MCP
 # server, whatever the machine has configured.
-mapfile -t tool_list <<<"$tools"
+tool_list=()
+while IFS= read -r tool; do
+  [ -n "$tool" ] && tool_list+=("$tool")
+done <<<"$tools"
 (
   cd "$repo" || exit 2
   claude -p "$(cat "$prompt")" \
@@ -88,7 +91,7 @@ text=$(jq -r '.result // ""' <<<"${event:-{\}}" 2>/dev/null)
 cost=$(jq -r '.total_cost_usd // 0' <<<"${event:-{\}}" 2>/dev/null)
 turns=$(jq -r '.num_turns // 0' <<<"${event:-{\}}" 2>/dev/null)
 subtype=$(jq -r '.subtype // "none"' <<<"${event:-{\}}" 2>/dev/null)
-is_error=$(jq -r '.is_error // true' <<<"${event:-{\}}" 2>/dev/null)
+is_error=$(jq -r 'if has("is_error") then .is_error else true end' <<<"${event:-{\}}" 2>/dev/null)
 
 # shortcut: a usage limit is recognised from the text the CLI prints, because
 # there is no machine-readable signal for it; widen the pattern if a future
