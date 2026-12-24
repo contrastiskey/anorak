@@ -105,7 +105,7 @@ prove_fail_then_pass() {
   tests=$(changed_tests "$base" "$head")
   [ -n "$tests" ] || { echo "prove: the PR changes no test file" >&2; return 1; }
 
-  local work; work=$(mktemp -d -t anorak-factory-base)
+  local work; work=$(mktemp -d "${TMPDIR:-/tmp}/anorak-factory-base.XXXXXX") || return 1
   git -C "$dir" worktree add --detach --quiet "$work" "$base" || return 1
   # the new test, against the code as it was
   local t
@@ -138,7 +138,8 @@ prove_benchmark() {
   command=$(setting .checks.benchmark); target=${FACTORY_BENCHMARK_TARGET:-}
   [ -n "$command" ] || { echo "prove: no benchmark command configured" >&2; return 1; }
   [ -n "$target" ] || { echo "prove: the issue names no improvement to reach" >&2; return 1; }
-  local work before after; work=$(mktemp -d -t anorak-factory-bench)
+  local work before after
+  work=$(mktemp -d "${TMPDIR:-/tmp}/anorak-factory-bench.XXXXXX") || return 1
   git -C "$dir" worktree add --detach --quiet "$work" "$base" || return 1
   before=$( (cd "$work" && eval "$command") 2>/dev/null | tail -1 )
   git -C "$dir" worktree remove --force "$work" >/dev/null 2>&1
