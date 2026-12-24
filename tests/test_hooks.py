@@ -428,5 +428,126 @@ class CheckOverviewIndex(unittest.TestCase):
         self.assertIn("check-overview-index.sh", hooks["Stop"][0]["hooks"][0]["command"])
 
 
+class CheckReadiness(unittest.TestCase):
+    """The readiness audit script, on repos built to hit each status."""
+
+    SCRIPT = PLUGIN / "skills/claude-code-setup/check-readiness.sh"
+
+    def setUp(self):
+        self.repo = Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.repo)])
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+
+    def write(self, path, text="x\n"):
+        (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / path).write_text(text)
+
+    def audit(self, *args):
+        """Returns (exit code, {item: (status, detail)})."""
+        result = subprocess.run(["bash", str(self.SCRIPT), *args], cwd=self.repo,
+                                capture_output=True, text=True)
+        if args == ("--json",):
+            items = {i["item"]: (i["status"], i["detail"]) for i in json.loads(result.stdout)["items"]}
+        else:
+            items = {}
+            for line in result.stdout.splitlines():
+                status, item, detail = line.split(None, 2)
+                items[item] = (status, detail)
+        return result.returncode, items
+
+    def status(self, *args):
+        code, items = self.audit(*args)
+        return code, {item: status for item, (status, _) in items.items()}
+
+    def python_project(self):
+        self.write("pyproject.toml", "[tool.ruff]\n[tool.mypy]\n"
+                                     "[tool.pytest.ini_options]\naddopts = '--cov=app --cov-fail-under=80'\n")
+        self.write("app/main.py")
+        self.write("tests/test_main.py")
+        self.write(".github/workflows/ci.yml", "on:\n  pull_request:\njobs:\n  t:\n    steps:\n"
+                                               "      - run: pytest\n")
+        self.write(".claude/skills/codebase-overview/SKILL.md", "## File Index\n\n- `app/main.py` — it\n")
+
+    def test_configured_python_project_passes_everything_it_can_check(self):
+        self.python_project()
+        code, status = self.status()
+        # branch protection needs a GitHub remote, which a temp repo has no
+        self.assertEqual(status, {"tests": "pass", "coverage": "pass", "lint": "pass", "format": "pass",
+                                  "types": "pass", "ci": "pass", "branch": "unknown", "overview": "pass"})
+        self.assertEqual(code, 2)  # nothing missing, one unknown left
+
+    def test_empty_repo_reports_every_item_missing(self):
+        code, items = self.audit()
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(items), ["branch", "ci", "coverage", "format", "lint", "overview", "tests", "types"])
+        self.assertEqual([i for i, (s, _) in items.items() if s == "missing"],
+                         ["coverage", "lint", "format", "types", "ci", "overview"])
+        self.assertIn("claude-code-setup", items["overview"][1])
+
+    def test_json_matches_the_text_report(self):
+        self.python_project()
+        self.assertEqual(self.audit("--json"), self.audit())
+
+    def test_coverage_without_a_minimum_is_unknown(self):
+        self.write("pyproject.toml", "[tool.pytest.ini_options]\naddopts = '--cov=app'\n")
+        self.assertEqual(self.status()[1]["coverage"], "unknown")
+
+    def test_go_project_gets_tests_and_types_from_the_toolchain(self):
+        self.write("go.mod", "module x\n\ngo 1.23\n")
+        self.write("main_test.go")
+        self.write(".golangci.yml")
+        code, status = self.status()
+        self.assertEqual((status["tests"], status["types"], status["lint"]), ("pass", "pass", "pass"))
+
+    def test_rust_tests_count_only_when_the_crate_has_any(self):
+        self.write("Cargo.toml", "[package]\nname = 'x'\n")
+        self.write("src/lib.rs", "pub fn f() {}\n")
+        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+        self.assertEqual(self.status()[1]["tests"], "missing")
+        self.write("src/lib.rs", "pub fn f() {}\n\n#[test]\nfn t() {}\n")
+        subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
+        self.assertEqual(self.audit()[1]["tests"], ("pass", "cargo test"))
+
+    def test_django_project_uses_its_own_test_command(self):
+        self.write("manage.py")
+        self.write("pyproject.toml", "[tool.pytest.ini_options]\n")
+        self.write("app/tests/test_views.py")
+        self.assertEqual(self.audit()[1]["tests"], ("pass", "python manage.py test"))
+
+    def test_overview_without_a_file_index_and_foreign_ci_are_unknown(self):
+        self.write(".claude/skills/codebase-overview/SKILL.md", "## Architecture\n")
+        self.write(".gitlab-ci.yml", "test:\n  script: pytest\n")
+        code, items = self.audit()
+        self.assertEqual(items["overview"][0], "unknown")
+        self.assertEqual(items["ci"][0], "unknown")
+        self.assertIn("GitHub Actions only", items["ci"][1])
+
+    def test_a_makefile_target_counts_as_the_test_command(self):
+        self.write("Makefile", "test:\n\tpytest\n")
+        self.assertEqual(self.audit()[1]["tests"], ("pass", "make test (Makefile)"))
+
+    def test_a_multiline_gh_error_stays_one_padded_column(self):
+        # in Actions gh's "gh: ..." message is followed by an indented hint; a
+        # detail starting with spaces can't survive the padded text report
+        bin_dir = Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(bin_dir)])
+        (bin_dir / "gh").write_text(
+            "#!/bin/bash\n"
+            "echo 'gh: To use GitHub CLI in a GitHub Actions workflow, set the"
+            " GH_TOKEN environment variable. Example:' >&2\n"
+            "echo '  env:' >&2\n"
+            "echo '    GH_TOKEN: ${{ github.token }}' >&2\n"
+            "exit 1\n")
+        (bin_dir / "gh").chmod(0o755)
+        self.addCleanup(os.environ.__setitem__, "PATH", os.environ["PATH"])
+        os.environ["PATH"] = f"{bin_dir}:{os.environ['PATH']}"
+
+        self.python_project()
+        status, detail = self.audit()[1]["branch"]
+        self.assertEqual(status, "unknown")
+        self.assertTrue(detail.startswith("To use GitHub CLI"), detail)
+        self.assertEqual(self.audit("--json"), self.audit())
+
+
 if __name__ == "__main__":
     unittest.main()

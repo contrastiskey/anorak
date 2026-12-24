@@ -54,7 +54,7 @@ claude --plugin-dir ~/IdeaProjects/anorak/plugins/anorak   # anorak:* skills joi
 ```
 
 Hook tests (Python 3 stdlib, plus `bash`, `jq` and `git` like the hooks themselves).
-Run them after every hook change:
+Run them after every change to a hook or to one of the setup skill's scripts:
 
 ```bash
 python3 tests/test_hooks.py
@@ -65,7 +65,13 @@ test hook rewrites and approves (and which must pass through), what the trim
 hook cuts or leaves alone, that the format hook is a no-op without a
 formatter config, and
 what the setup's `check-index.sh` reports in a temp git repo and when the Stop
-hook that runs it blocks.
+hook that runs it blocks. They also cover `check-readiness.sh`, which is not a
+hook: what it reports in temp repos for a fully configured Python project, an
+empty repo and the Django, Go and Rust paths, and that its `--json` output
+matches its text report. `branch` is `unknown` there — a temp repo has no
+GitHub remote, so no test touches the network; one case puts a fake `gh` on
+`PATH` that prints the multi-line error Actions gives, to keep an indented
+detail out of the padded text report.
 
 CI runs them on Linux for a pull request and on both platforms for a push to
 master: GitHub drops a macOS job that waits 15 minutes for a runner, which this
