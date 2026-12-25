@@ -3,7 +3,7 @@ name: setup
 description: >
   Sets a repo up for the factory and reports whether it may be switched on:
   runs anorak's own setup in committed mode, writes the config, the two agent
-  definitions and the agent sandbox profile, adds the labels and the switch,
+  definitions and the agent's deny rules, adds the labels and both switches,
   then refuses to turn the factory on until the readiness audit passes in
   full and the default branch's rules are confirmed.
   TRIGGER when: the user asks to set up, install, configure or switch on
@@ -12,7 +12,7 @@ description: >
   anorak:claude-code-setup), or running the factory's queue, which is
   `factory.sh run`.
 metadata:
-  version: "3.0.0"
+  version: "3.0.1"
 ---
 
 # Factory setup
@@ -39,7 +39,7 @@ could change.
 
 2. **Run `anorak:claude-code-setup` in committed mode first.** The factory
    needs what it writes — the project's `CLAUDE.md`, the File Index, the hooks
-   and the sandboxed settings. Do not continue until it has finished.
+   and the permission rules. Do not continue until it has finished.
 
 3. **Write the factory's own files** from
    `${CLAUDE_PLUGIN_ROOT}/templates/`:
