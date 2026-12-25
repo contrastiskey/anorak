@@ -100,8 +100,14 @@ of its own buys accident containment (a confused run cannot reach another repo)
 and legible authorship, nothing more. Without one the agent uses the owner's
 `gh` and `git`, the normal shape for a factory on someone's machine; with one,
 `run-agent.sh` withholds the stored login, the global git config and the
-keychain, and refuses an `ssh` origin. Either way the commits are authored by
-`anorak-factory`.
+keychain, and refuses an `ssh` origin. Either way the repo's owner authors the
+work and the agent co-authors it: `run-agent.sh` passes the configured
+`user.name` and `user.email` through as author and committer — a token run
+suppresses the global config, which is why it reads them rather than leaving
+git to find them — and the implementer's definition ends each commit message
+with a `Co-Authored-By: anorak-factory` trailer. The person stays answerable
+for what lands; the trailer is what makes an unattended run greppable
+afterwards.
 
 `agent.bash` is not in that list on purpose. It grants Bash per command, and
 `run-agent.sh` refuses to start rather than fall back to a bare `Bash` grant
@@ -170,7 +176,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 163 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 165 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a

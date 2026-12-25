@@ -63,6 +63,17 @@ update, so the branch is clean when you finish.
 5. Commit per `anorak:git-conventions` and open the PR with `anorak:create-pr`,
    linking the issue. Push only your own branch.
 
+   End every commit message with the co-author trailer, after a blank line:
+
+   ```
+   Co-Authored-By: anorak-factory <anorak-factory@users.noreply.github.com>
+   ```
+
+   The repo's owner is the author of the work and stays answerable for it; the
+   trailer is what says a run of the factory wrote it, and what
+   `git log --grep='Co-Authored-By: anorak-factory'` finds later. Do not change
+   the author or committer of a commit.
+
 Never merge, never push to the default branch, never change a workflow file,
 the factory's own config or another repo. Those are refused by the token you
 have; do not work around a refusal.
