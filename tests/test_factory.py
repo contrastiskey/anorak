@@ -688,6 +688,7 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
         self.prompt.write_text("Implement issue #101.\n")
         self.token = "ghp_agent_only"
         self.settings = FACTORY / "templates" / "agent-settings.json"
+        self.git("remote", "add", "origin", "https://github.com/owner/repo.git")
 
     def set_stream(self, *events):
         self.stream_file.write_text("\n".join(json.dumps(e) for e in events) + "\n")
@@ -804,11 +805,34 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
 
     def test_git_authenticates_from_the_environment_not_from_disk(self):
         self.run_agent()
-        helper = subprocess.run(
-            ["git", "-C", str(self.repo), "config", "--local", "credential.helper"],
-            capture_output=True, text=True).stdout
-        self.assertIn("password=$GH_TOKEN", helper)
+        seen = json.loads(self.env_file.read_text())
+        self.assertEqual(seen["GIT_CONFIG_COUNT"], "2")
+        self.assertEqual(seen["GIT_CONFIG_KEY_0"], "credential.helper")
+        self.assertEqual(seen["GIT_CONFIG_VALUE_0"], "")   # clears any keychain helper
+        self.assertIn("password=$GH_TOKEN", seen["GIT_CONFIG_VALUE_1"])
+
+    def test_the_persons_repo_is_left_as_it_was(self):
+        before = (self.repo / ".git" / "config").read_text()
+        self.run_agent()
+        # a helper written here would outlive the run and answer the person's
+        # own sessions with an empty password instead of letting git prompt
+        self.assertEqual((self.repo / ".git" / "config").read_text(), before)
         self.assertNotIn(self.token, (self.repo / ".git" / "config").read_text())
+
+    def test_the_agent_can_commit(self):
+        seen = json.loads(self.run_agent() and self.env_file.read_text())
+        # with no global config there is no identity, and git refuses to commit
+        for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL",
+                    "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+            self.assertTrue(seen.get(key), key)
+
+    def test_an_ssh_origin_is_refused(self):
+        # over ssh the token is never used: the push would run as the person
+        self.git("remote", "set-url", "origin", "git@github.com:owner/repo.git")
+        result, argv = self.run_agent()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("can only push over https", result.stderr)
+        self.assertEqual(argv, [])
 
     def test_without_its_own_token_no_agent_is_started(self):
         self.token = None
@@ -1012,12 +1036,11 @@ class AgentProfile(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIn(path, denied)
 
-    def test_gh_stays_inside_the_sandbox(self):
-        # outside it, gh would read the person's login whatever denyRead says
-        for command in self.PROFILE["sandbox"]["excludedCommands"]:
-            with self.subTest(command=command):
-                self.assertFalse(command.startswith("gh"), command)
-                self.assertFalse(command.startswith("docker"), command)
+    def test_nothing_is_excluded_from_the_sandbox(self):
+        # an excluded command runs outside the sandbox, and one flag turns it
+        # into any command at all: `git fetch --upload-pack='cat ~/.config/gh/...'`
+        # is handed to a shell by git itself
+        self.assertEqual(self.PROFILE["sandbox"]["excludedCommands"], [])
 
     def test_only_the_hosts_the_work_needs_are_reachable(self):
         domains = self.PROFILE["sandbox"]["network"]["allowedDomains"]
@@ -1100,13 +1123,22 @@ class Setup(FactoryCase):
     def test_a_set_up_repo_still_waits_on_the_readiness_audit(self):
         self.install()
         code, items = self.check()
-        self.assertEqual(code, 2)   # unknowns left, which is not a pass
+        self.assertEqual(code, 1)   # the temp repo has no tests, lint or CI
         self.assertEqual(items["config"][0], "pass")
         self.assertEqual(items["agents"][0], "pass")
         self.assertEqual(items["profile"][0], "pass")
         self.assertEqual(items["switch"][0], "pass")
         self.assertEqual(items["branch"][0], "pass")
-        self.assertEqual(items["readiness"][0], "unknown")
+        self.assertEqual(items["readiness"][0], "missing")
+        self.assertEqual(items["token"][0], "unknown")
+
+    def test_the_readiness_audit_is_found_without_being_told_where(self):
+        # the installed layout puts anorak under its own version directory, so
+        # a path built from dirname(CLAUDE_PLUGIN_ROOT) pointed nowhere
+        self.install()
+        kind, detail = self.check()["readiness" in {} or 1]["readiness"]
+        self.assertNotEqual(kind, "unknown", detail)
+        self.assertNotIn("not found", detail)
 
     def test_the_readiness_audit_is_read_when_it_is_given(self):
         self.install()
@@ -1139,11 +1171,52 @@ class Setup(FactoryCase):
         self.assertEqual(kind, "missing")
         self.assertIn("read repo settings", detail)
 
-    def test_a_restricted_token_is_as_far_as_a_probe_can_go(self):
+    def test_an_unconfirmed_token_is_unknown(self):
         kind, detail = self.check()[1]["token"]
         self.assertEqual(kind, "unknown")
         self.assertIn("factory-bot", detail)
         self.assertIn("Contents: write and Pull requests: write", detail)
+
+    def test_a_confirmed_token_passes(self):
+        self.write_config(agent={"token_login": "factory-bot", "token_confirmed": True})
+        kind, detail = self.check()[1]["token"]
+        self.assertEqual(kind, "pass")
+        self.assertIn("factory-bot", detail)
+
+    def test_a_confirmation_for_another_account_does_not_count(self):
+        self.write_config(agent={"token_login": "someone-else", "token_confirmed": True})
+        kind, detail = self.check()[1]["token"]
+        self.assertEqual(kind, "unknown")
+        self.assertIn("the config confirms someone-else", detail)
+
+    def test_a_fully_set_up_repo_can_be_switched_on(self):
+        # the gate's exit 0, which is the only state setup may switch on from
+        self.install()
+        self.write_config(agent={"token_login": "factory-bot", "token_confirmed": True})
+        readiness = self.bin / "check-readiness.sh"
+        readiness.write_text("#!/bin/bash\necho 'pass tests everything'\nexit 0\n")
+        readiness.chmod(0o755)
+        code, items = self.check("--readiness", str(readiness))
+        self.assertEqual(code, 0, items)
+        self.assertTrue(all(status == "pass" for status, _ in items.values()), items)
+
+    def test_a_profile_with_an_exclusion_is_refused(self):
+        self.install()
+        profile = json.loads(self.profile.read_text())
+        profile["sandbox"]["excludedCommands"] = ["git fetch *"]
+        self.profile.write_text(json.dumps(profile))
+        kind, detail = self.check()[1]["profile"]
+        self.assertEqual(kind, "missing")
+        self.assertIn("outside the sandbox: git fetch *", detail)
+
+    def test_the_whole_deny_set_is_required_not_a_sample(self):
+        self.install()
+        profile = json.loads(self.profile.read_text())
+        profile["sandbox"]["filesystem"]["denyRead"].remove("~/.claude/.credentials.json")
+        self.profile.write_text(json.dumps(profile))
+        kind, detail = self.check()[1]["profile"]
+        self.assertEqual(kind, "missing")
+        self.assertIn("~/.claude/.credentials.json", detail)
 
     def test_a_profile_that_lets_commands_leave_the_sandbox_is_refused(self):
         self.install()
