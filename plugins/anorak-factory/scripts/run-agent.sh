@@ -74,6 +74,20 @@ fi
   echo "run-agent.sh: ANORAK_FACTORY_AGENT_TOKEN is not set — refusing to run an agent with the person's own credentials" >&2
   exit 2
 }
+# The agent's credentials only work over HTTPS, and an ssh remote would push
+# with the person's key instead, as the person.
+origin_url=$(git -C "$repo" remote get-url origin 2>/dev/null)
+case ${origin_url:-none} in
+  https://*) ;;
+  *) echo "run-agent.sh: origin is '${origin_url:-unset}'; the agent can only push over https" >&2
+     exit 2 ;;
+esac
+
+# Everything git needs, in the environment and nowhere else: writing the
+# helper into .git/config would outlive the run and break the person's own
+# sessions, where GH_TOKEN is unset and this helper would answer with an empty
+# password instead of letting git prompt. Entry 0 clears any helper the repo
+# or the machine already configured, including a keychain.
 agent_env=(
   "GH_TOKEN=$ANORAK_FACTORY_AGENT_TOKEN"
   "GITHUB_TOKEN=$ANORAK_FACTORY_AGENT_TOKEN"
@@ -81,11 +95,18 @@ agent_env=(
   "GIT_CONFIG_GLOBAL=/dev/null"
   "GIT_CONFIG_SYSTEM=/dev/null"
   "GIT_TERMINAL_PROMPT=0"
+  "GIT_CONFIG_COUNT=2"
+  "GIT_CONFIG_KEY_0=credential.helper"
+  "GIT_CONFIG_VALUE_0="
+  "GIT_CONFIG_KEY_1=credential.helper"
+  'GIT_CONFIG_VALUE_1=!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+  # with no global config there is no identity either, and `git commit` would
+  # fail with "unable to auto-detect email address"
+  "GIT_AUTHOR_NAME=${ANORAK_FACTORY_AGENT_NAME:-anorak-factory}"
+  "GIT_AUTHOR_EMAIL=${ANORAK_FACTORY_AGENT_EMAIL:-anorak-factory@users.noreply.github.com}"
+  "GIT_COMMITTER_NAME=${ANORAK_FACTORY_AGENT_NAME:-anorak-factory}"
+  "GIT_COMMITTER_EMAIL=${ANORAK_FACTORY_AGENT_EMAIL:-anorak-factory@users.noreply.github.com}"
 )
-# A helper that answers from the environment, so the token is never written to
-# .git/config and no keychain or stored login is consulted.
-git -C "$repo" config --local credential.helper \
-  '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' || exit 2
 
 # --tools fixes the built-in tools, --permission-mode dontAsk denies every call
 # no rule allows (so no WebFetch, no subagents, nothing to prompt a person
