@@ -13,7 +13,7 @@
     {
       "name": "anorak-factory",
       "source": "./plugins/anorak-factory",
-      "description": "Takes agent-ready issues to checked pull requests on its own, using the anorak skills"
+      "description": "Takes agent-ready issues to merged pull requests on its own, using the anorak skills"
     }
   ]
 }

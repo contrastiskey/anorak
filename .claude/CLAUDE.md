@@ -55,11 +55,15 @@ than copies of them; the unattended mode they carry is declared by the agent
 definitions in `plugins/anorak-factory/templates/agents/`, which is the only
 place that may declare it.
 
-Three scripts, and the split between them is the point. `run-agent.sh` is the
+Four scripts, and the split between them is the point. `run-agent.sh` is the
 only one that calls a model, so a Codex or opencode version swaps that file and
 keeps everything else. `checks.sh` is what the runner reproduces for itself —
 the repo's own commands, the proof each category needs, the tamper guard — and
-the agent's own report never counts as evidence. `factory.sh` decides what
+the agent's own report never counts as evidence. `merge.sh` is the only writer to the default
+branch and the only thing that can take a merge back, which is why it is not in
+the queue script: it re-reads every piece of evidence against GitHub before it
+writes, merges one at a time onto a green branch, and reverts through a pull
+request of its own when a merge turns the branch red. `factory.sh` decides what
 runs, in what order, and what counts as proof: the switch, the queue, the
 preflight, the budget, the log and the report. Every one of them fails closed,
 so a check it cannot read counts as failed and a switch it cannot read counts
@@ -102,6 +106,26 @@ broken). Ask `has("key")` or compare the raw value instead. The same pass found
 `mapfile` (bash 4; macOS ships 3.2) and `mktemp -t <prefix>` (BSD only, and CI
 caught that one on Linux).
 
+Two switches, both repository variables. `ANORAK_FACTORY` governs whether
+anything runs; `ANORAK_FACTORY_MERGING` governs only the merge, so the factory
+can keep working through its queue while merging is paused — which is how setup
+leaves it. A revert pauses merging and only the owner clears it, and `merge.sh
+watch` deliberately reads neither switch, because undoing a bad merge is not
+work a switch governs. `factory.sh run` calls it before it reads either one.
+
+The speed limit is a count, not a ladder: the allowance is `per_day_at_start +
+streak / clean_merges_for_one_more`, capped at `per_day_most`, where the streak
+is the consecutive merges since the last revert that have outlived their
+category's settling period. A merge still inside that period counts neither
+way, which is why five fresh merges still allow only one a day. The evidence a
+merge relies on names the commit it was gathered on, and `git patch-id
+--verbatim` is what lets a rebase keep its review: same patch, same verdict.
+
+`merge.method` must be `squash` or `merge`, because a revert has to be one
+commit or one mainline; `rebase` is refused rather than reverted as a range.
+This repo itself rebase-merges, which is another reason the factory cannot run
+here.
+
 The factory cannot run on this repo. `check-readiness.sh` reports six of eight
 items missing here (no coverage, lint, format or type checks, no branch
 protection, no overview), and setup refuses to turn the factory on below a full
@@ -110,7 +134,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 118 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 148 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
