@@ -328,10 +328,13 @@ sandbox is the only thing that holds a command rather than a tool call — it is
 what stops the script above, limits where a command may write, and limits which
 hosts it may reach. Without one, the allow list and the prompts are the whole
 fence: a command you approve can do anything your shell can do. The allow list
-is therefore read-only commands plus `git add` and `git commit`, and that is
-why a broad rule like `Bash(git *)` is listed as a finding above rather than
-added for convenience — it would approve `git fetch --upload-pack='<any
-command>'`.
+is therefore commands that cannot execute another program or write a file, plus
+`git add` and `git commit` — the same bar as the paragraph above, and it rules
+out more than it looks. `Bash(git *)` would approve `git fetch
+--upload-pack='<any command>'`; `rg --pre` runs a command per file searched;
+`uniq <in> <out>` overwrites its second argument; a `sed -n` script writes with
+`w <file>`, and `sed -n -i` matches a `sed -n *` rule anyway. None of those
+belongs on an allow list once nothing else is holding commands.
 
 If a project needs the fence back, add a `sandbox` block with `enabled: true`,
 `autoAllowBashIfSandboxed: true` so sandboxed commands stop prompting,
