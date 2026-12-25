@@ -25,6 +25,28 @@ state_dir() {
 
 say() { printf '%s\n' "$*" >&2; }
 
+# trust_config <base>: the config and the agent definitions, copied out of the
+# default branch to a directory the agent cannot write. The working tree is
+# the branch the implementer had Write and Bash on, so reading them from there
+# would let a PR set every check command to `true`, empty the protected paths
+# and rewrite the reviewer that judges it.
+trust_config() {
+  local base=$1 dir role
+  dir="$(state_dir)/trusted"
+  rm -rf "$dir" && mkdir -p "$dir/agents" || return 1
+  git show "origin/$base:.claude/anorak-factory.json" >"$dir/anorak-factory.json" 2>/dev/null || {
+    say "trust: origin/$base has no .claude/anorak-factory.json"; return 1; }
+  jq -e . "$dir/anorak-factory.json" >/dev/null 2>&1 || {
+    say "trust: the config on origin/$base is not valid JSON"; return 1; }
+  for role in factory-implementer factory-reviewer; do
+    git show "origin/$base:.claude/agents/$role.md" >"$dir/agents/$role.md" 2>/dev/null || {
+      say "trust: origin/$base has no .claude/agents/$role.md"; return 1; }
+  done
+  FACTORY_CONFIG=$dir/anorak-factory.json
+  FACTORY_AGENTS=$dir/agents
+  export FACTORY_CONFIG FACTORY_AGENTS
+}
+
 # ------------------------------------------------------------- the switch
 
 # switched_on: the repository variable is the one switch, and it is checked
@@ -137,11 +159,14 @@ open_pr_for() {
     --jq ".[] | select(.body // \"\" | test(\"(Closes|Refs|Fixes) #$1\\\\b\")) | .number" 2>/dev/null | head -1
 }
 
-# own_pr_for <issue>: the same, but only when it is on the factory's own branch,
-# which is how an interrupted run picks its work back up at the checks
+# own_pr_for <issue>: the same, but only a PR on this repo's own branch of that
+# name — how an interrupted run picks its work back up at the checks. A fork
+# can open a PR from a branch called anything it likes, so the head repository
+# is what makes it ours.
 own_pr_for() {
   gh api 'repos/{owner}/{repo}/pulls?state=open&per_page=100' --paginate \
-    --jq ".[] | select(.head.ref == \"$(branch_for "$1")\") | .number" 2>/dev/null | head -1
+    --jq ".[] | select(.head.ref == \"$(branch_for "$1")\"
+                       and .head.repo.full_name == .base.repo.full_name) | .number" 2>/dev/null | head -1
 }
 
 # ------------------------------------------------------------- the agents
@@ -228,15 +253,15 @@ work_on() {
   local dir; dir="$(state_dir)/issues/$issue"; mkdir -p "$dir"
   export FACTORY_LOG_DIR=$dir
   local base; base=$(gh api repos/{owner}/{repo} --jq .default_branch 2>/dev/null)
-  [ -n "$base" ] || { say "#$issue: cannot read the default branch"; return 1; }
+  [ -n "$base" ] || { say "#$issue: cannot read the default branch"; return 3; }
 
   local pr; pr=$(own_pr_for "$issue")
   if [ -n "$pr" ]; then
     say "#$issue: picking up its own PR #$pr at the checks"
   else
     [ "$dry" = true ] && { say "#$issue: dry run, would implement $category"; return 0; }
-    git fetch --quiet origin "$base" || { say "#$issue: cannot fetch $base"; return 1; }
-    git switch --quiet -C "$(branch_for "$issue")" "origin/$base" || return 1
+    git fetch --quiet origin "$base" || { say "#$issue: cannot fetch $base"; return 3; }
+    git switch --quiet -C "$(branch_for "$issue")" "origin/$base" || return 3
 
     local prompt text json
     prompt="$dir/implementer.prompt"; prompt_for "$issue" "$category" "$prompt"
@@ -261,25 +286,56 @@ work_on() {
     esac
   fi
 
-  # From here the agent's word counts for nothing: GitHub says what the PR is,
-  # and the checks run on the commit it points at.
+  # From here the agent's word counts for nothing, and neither does whatever
+  # is lying in the working tree: GitHub says what the PR is, and every check
+  # runs on a fresh checkout of the commit it points at.
+  check_and_review "$issue" "$pr" "$category" "$base"
+}
+
+# prepare_head <pr> <sha>: a clean worktree detached at exactly the commit the
+# PR points at. Prints its path.
+prepare_head() {
+  local pr=$1 sha=$2 work fetched
+  git fetch --quiet origin "+refs/pull/$pr/head:refs/anorak-factory/pr-$pr" || {
+    say "cannot fetch the head of PR #$pr"; return 1; }
+  fetched=$(git rev-parse "refs/anorak-factory/pr-$pr")
+  [ "$fetched" = "$sha" ] || { say "PR #$pr moved while it was being read"; return 1; }
+  work=$(mktemp -d "${TMPDIR:-/tmp}/anorak-factory-head.XXXXXX") || return 1
+  git worktree add --detach --quiet "$work" "$sha" || { rmdir "$work"; return 1; }
+  printf '%s' "$work"
+}
+
+# The checks, the proof, the guard and the review, in a subshell so that the
+# worktree goes away on every path out. Returns 0 checked, 1 left unmerged,
+# 2 the queue must stop, 3 the run could not be carried out at all.
+check_and_review() (
+  local issue=$1 pr=$2 category=$3 base=$4
+  local dir; dir="$(state_dir)/issues/$issue"
+  local work=
+  # shellcheck disable=SC2064  # $work is read at trap time, by name
+  trap '[ -n "$work" ] && git worktree remove --force "$work" >/dev/null 2>&1' EXIT
+
   local head
   head=$(verify_pr "$pr" "$(branch_for "$issue")" "$issue") || {
     record "$issue" blocked "$category" "PR #$pr did not verify" "$pr"; return 1; }
   set_status "$head" pending "running the factory's checks"
-  git fetch --quiet origin "$base"
+  git fetch --quiet origin "$base" || { say "#$issue: cannot fetch $base"; return 3; }
+  work=$(prepare_head "$pr" "$head") || return 3
   local merge_base; merge_base=$(git merge-base "origin/$base" "$head")
 
   local failures
-  if ! failures=$(run_checks "$PWD" 2>&1); then
+  if ! failures=$(run_checks "$work" 2>&1); then
     say "#$issue: the checks failed — one repair attempt"
+    git worktree remove --force "$work" >/dev/null 2>&1; work=
     local prompt text
     prompt="$dir/repair.prompt"; prompt_for "$issue" "$category" "$prompt" "$failures"
     text=$(run_agent "$issue" repair "$FACTORY_AGENTS/factory-implementer.md" "$prompt")
     case $? in 4) say "#$issue: a usage limit stopped the repair"; return 2 ;; esac
     head=$(verify_pr "$pr" "$(branch_for "$issue")" "$issue") || {
       record "$issue" blocked "$category" "PR #$pr did not verify after the repair" "$pr"; return 1; }
-    if ! failures=$(run_checks "$PWD" 2>&1); then
+    work=$(prepare_head "$pr" "$head") || return 3
+    merge_base=$(git merge-base "origin/$base" "$head")
+    if ! failures=$(run_checks "$work" 2>&1); then
       set_status "$head" failure "the checks failed after one repair"
       record "$issue" failed "$category" "checks failed after one repair" "$pr"
       return 1
@@ -287,7 +343,7 @@ work_on() {
   fi
 
   local proof
-  if ! proof=$(prove "$category" "$merge_base" "$head" "$PWD" 2>&1); then
+  if ! proof=$(prove "$category" "$merge_base" "$head" "$work" 2>&1); then
     set_status "$head" failure "no proof for a $category change"
     record "$issue" failed "$category" "no proof: $proof" "$pr"
     return 1
@@ -319,7 +375,7 @@ work_on() {
   set_status "$head" success "checked: $proof"
   record "$issue" checked "$category" "$proof" "$pr"
   return 0
-}
+)
 
 record() {  # record <issue> <state> <category> <detail> <pr>
   local dir; dir="$(state_dir)/issues/$1"; mkdir -p "$dir"
@@ -341,6 +397,11 @@ run() {
       *) say "run: unknown argument $1"; return 2 ;;
     esac
   done
+  local base; base=$(gh api repos/{owner}/{repo} --jq .default_branch 2>/dev/null)
+  [ -n "$base" ] || { say "run: cannot read the default branch"; return 1; }
+  git fetch --quiet origin "$base" || { say "run: cannot fetch $base"; return 1; }
+  trust_config "$base" || return 1
+
   local limit worked=0 issue category
   limit=$(setting .limits.issues_per_run 3)
   for issue in ${only:-$(queue)}; do
@@ -350,7 +411,10 @@ run() {
     category=$(preflight "$issue") || continue
     work_on "$issue" "$category" "$dry"; local result=$?
     worked=$((worked + 1))
+    # 2 stops the queue and 3 could not be carried out at all; both keep the
+    # label, because an issue nothing was recorded against is not done with
     [ "$result" = 2 ] && break
+    [ "$result" = 3 ] && { say "#$issue: left in the queue, nothing was recorded"; continue; }
     [ "$dry" = true ] || unlabel "$issue"
   done
 }

@@ -96,8 +96,16 @@ is_error=$(jq -r 'if has("is_error") then .is_error else true end' <<<"${event:-
 # shortcut: a usage limit is recognised from the text the CLI prints, because
 # there is no machine-readable signal for it; widen the pattern if a future
 # version words it differently.
+# It is read from the error stream and from a failed run's own result, never
+# from the transcript: that holds the issue text and every tool result, so a
+# repo with the words "rate limit" in it would stop the queue on every pass.
 limit=false
-grep -qiE 'usage limit|rate limit|quota exceeded|limit reached' "$stream" "$stream.err" 2>/dev/null && limit=true
+said_limit='usage limit|rate limit|quota exceeded|limit reached'
+if grep -qiE "$said_limit" "$stream.err" 2>/dev/null; then
+  limit=true
+elif [ "$is_error" = true ] && grep -qiE "$said_limit" <<<"$text"; then
+  limit=true
+fi
 
 if [ -n "$result" ]; then
   jq -n --arg text "$text" --argjson cost "${cost:-0}" --argjson turns "${turns:-0}" \
