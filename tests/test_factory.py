@@ -27,15 +27,17 @@ routes = json.loads(open(os.environ["FAKE_GH_ROUTES"]).read())
 with open(os.environ["FAKE_GH_LOG"], "a") as log:
     log.write(" ".join(args) + "\n")
 
-method, path, filt, rest = "GET", None, None, []
+method, path, filt, rest, explicit = "GET", None, None, [], False
 i = 0
 while i < len(args):
     if args[i] == "-X":
-        method = args[i + 1]; i += 2
+        method = args[i + 1]; explicit = True; i += 2
     elif args[i] == "--jq":
         filt = args[i + 1]; i += 2
     elif args[i] in ("-f", "-F", "--field", "--raw-field"):
         rest.append(args[i + 1]); i += 2
+        if method == "GET" and not explicit:
+            method = "POST"      # gh infers it from the fields, like the real one
     elif args[i] in ("api", "--paginate", "--silent"):
         i += 1
     else:
@@ -1012,6 +1014,16 @@ class QueueLoop(FactoryCase):
     def test_a_usage_limit_keeps_the_issue_and_stops_the_queue(self):
         self.assertNotIn("-X DELETE", self.loop(2)[2])
 
+    def test_a_pile_of_checked_prs_stops_new_work(self):
+        # three checked PRs waiting to merge is the default ceiling
+        for issue in (91, 92, 93):
+            d = self.state / "anorak-factory" / "owner-repo" / "issues" / str(issue)
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "checked.json").write_text(json.dumps({"issue": issue, "pr": issue}))
+        code, err, log = self.loop(0)
+        self.assertIn("checked PR(s) waiting to merge", err)
+        self.assertNotIn("-X DELETE", log)   # it never got as far as an issue
+
 
 class AgentProfile(unittest.TestCase):
     """The sandbox profile, which is what stops a shell command.
@@ -1239,6 +1251,319 @@ class Setup(FactoryCase):
     def test_the_json_report_says_the_same_as_the_text_one(self):
         self.install()
         self.assertEqual(self.check("--json"), self.check())
+
+
+class Merging(FactoryCase):
+    """The merge, which is the one step that cannot be taken back.
+
+    Every case here asks the same thing from a different angle: with this one
+    condition missing, does anything reach the default branch?
+    """
+
+    GREEN = {"check_runs": [{"conclusion": "success", "name": "tests"}]}
+    RED = {"check_runs": [{"conclusion": "failure", "name": "tests"}]}
+
+    def setUp(self):
+        super().setUp()
+        self.issue_dir = self.state / "anorak-factory" / "owner-repo" / "issues" / "101"
+        self.issue_dir.mkdir(parents=True, exist_ok=True)
+        self.head = "a" * 40
+        self.base_sha = "b" * 40
+        self.evidence()
+        self.review()
+        self.merge_routes()
+
+    def evidence(self, **overrides):
+        (self.issue_dir / "checked.json").write_text(json.dumps({
+            "issue": 101, "pr": 42, "category": "bug", "head": self.head,
+            "base_sha": self.base_sha, "merge_base": "c" * 40,
+            "proof": "a test that fails on the base", "patch_id": "d" * 40,
+            "at": "2026-12-25T00:00:00Z", **overrides}))
+
+    def review(self, verdict="nothing_blocking"):
+        (self.issue_dir / "review.json").write_text(json.dumps(
+            {"verdict": verdict, "pr": 42, "findings": [], "patch_id": "d" * 40}))
+
+    def merge_routes(self, **overrides):
+        routes = {
+            "repos/{owner}/{repo}": {**REPO_ROUTE, "private": False},
+            "repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY_MERGING": {"value": "on"},
+            "repos/{owner}/{repo}/pulls/42": {
+                "state": "open", "draft": False, "body": "Closes #101",
+                "head": {"ref": "fix/issue-101", "sha": self.head,
+                         "repo": {"full_name": "owner/repo"}},
+                "base": {"ref": "main", "repo": {"full_name": "owner/repo"}}},
+            f"repos/{{owner}}/{{repo}}/commits/main": {"sha": self.base_sha},
+            f"repos/{{owner}}/{{repo}}/commits/{self.base_sha}/check-runs": self.GREEN,
+            "PUT repos/{owner}/{repo}/pulls/42/merge": {"merged": True, "sha": "e" * 40},
+            **overrides,
+        }
+        self.set_routes({k: v for k, v in routes.items() if v is not None})
+
+    def merging(self, snippet):
+        return self.call("merge.sh", snippet)
+
+    def merged_anything(self):
+        return "pulls/42/merge" in self.gh_log.read_text()
+
+    # ---- every condition, one at a time ----------------------------------
+
+    def test_a_complete_record_is_ready(self):
+        code, out, err = self.merging("ready 101")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(out, "")
+
+    def refuses(self, because):
+        code, out, _ = self.merging("ready 101")
+        self.assertEqual(code, 1, out)
+        self.assertIn(because, out)
+        self.merging("merge 101")
+        self.assertFalse(self.merged_anything(), "it merged anyway")
+
+    def test_without_evidence_nothing_is_merged(self):
+        (self.issue_dir / "checked.json").unlink()
+        self.refuses("no evidence of a passing check")
+
+    def test_without_a_proof_nothing_is_merged(self):
+        self.evidence(proof="")
+        self.refuses("no proof recorded")
+
+    def test_without_a_review_nothing_is_merged(self):
+        (self.issue_dir / "review.json").unlink()
+        self.refuses("no review recorded")
+
+    def test_a_blocking_review_stops_the_merge(self):
+        self.review(verdict="blocked")
+        self.refuses("does not say nothing_blocking")
+
+    def test_a_pr_that_moved_is_not_merged_on_old_evidence(self):
+        self.merge_routes(**{"repos/{owner}/{repo}/pulls/42": {
+            "state": "open", "draft": False, "body": "Closes #101",
+            "head": {"ref": "fix/issue-101", "sha": "f" * 40,
+                     "repo": {"full_name": "owner/repo"}},
+            "base": {"ref": "main", "repo": {"full_name": "owner/repo"}}}})
+        self.refuses("the checks passed on")
+
+    def test_a_pr_that_no_longer_verifies_is_not_merged(self):
+        self.merge_routes(**{"repos/{owner}/{repo}/pulls/42": None})
+        self.refuses("does not verify any more")
+
+    def test_merging_paused_stops_the_merge(self):
+        self.merge_routes(**{
+            "repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY_MERGING": {"value": "paused"}})
+        self.refuses("merging is paused")
+
+    def test_an_unreadable_pause_switch_stops_the_merge(self):
+        self.merge_routes(**{
+            "repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY_MERGING": None})
+        self.refuses("merging is paused")
+
+    def test_a_red_default_branch_stops_the_merge(self):
+        self.merge_routes(**{
+            f"repos/{{owner}}/{{repo}}/commits/{self.base_sha}/check-runs": self.RED})
+        self.refuses("not green")
+
+    def test_a_default_branch_with_no_checks_at_all_stops_the_merge(self):
+        self.merge_routes(**{
+            f"repos/{{owner}}/{{repo}}/commits/{self.base_sha}/check-runs": {"check_runs": []}})
+        self.refuses("not green")
+
+    def test_a_base_that_moved_stops_the_merge(self):
+        self.merge_routes(**{"repos/{owner}/{repo}/commits/main": {"sha": "9" * 40},
+                             "repos/{owner}/{repo}/commits/9999999999999999999999999999999999999999/check-runs": self.GREEN})
+        self.refuses("moved since the checks ran")
+
+    def test_a_merge_method_that_cannot_be_reverted_stops_the_merge(self):
+        self.write_config(merge={"method": "rebase"})
+        self.refuses("cannot be reverted as one commit")
+
+    def test_the_daily_limit_stops_the_merge(self):
+        log = self.state / "anorak-factory" / "owner-repo" / "merges.jsonl"
+        log.write_text(json.dumps({
+            "at": __import__("datetime").datetime.now(
+                __import__("datetime").UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "event": "merged", "issue": 99, "pr": 1, "category": "bug",
+            "sha": "1" * 40, "before": "2" * 40, "method": "squash"}) + "\n")
+        self.refuses("the limit is 1")
+
+    # ---- the merge itself -------------------------------------------------
+
+    def test_a_ready_pr_is_merged_with_its_exact_sha(self):
+        code, out, err = self.merging("merge 101")
+        self.assertEqual(code, 0, err)
+        self.assertIn("e" * 40, out)
+        log = self.gh_log.read_text()
+        self.assertIn("pulls/42/merge", log)
+        self.assertIn(f"sha={self.head}", log)
+        self.assertIn("merge_method=squash", log)
+
+    def test_the_merge_is_written_to_the_ledger(self):
+        self.merging("merge 101")
+        entry = json.loads((self.state / "anorak-factory" / "owner-repo" / "merges.jsonl")
+                           .read_text().splitlines()[-1])
+        self.assertEqual(entry["event"], "merged")
+        self.assertEqual((entry["issue"], entry["pr"], entry["sha"]), (101, 42, "e" * 40))
+
+
+class SpeedLimit(FactoryCase):
+    """It merges from the first day, slowly, and a revert sends it back."""
+
+    def setUp(self):
+        super().setUp()
+        self.log = self.state / "anorak-factory" / "owner-repo" / "merges.jsonl"
+        self.log.parent.mkdir(parents=True, exist_ok=True)
+        self.log.write_text("")
+
+    def ago(self, hours):
+        import datetime
+        return (datetime.datetime.now(datetime.UTC)
+                - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def entry(self, event, hours, category="bug", **extra):
+        with self.log.open("a") as f:
+            f.write(json.dumps({"at": self.ago(hours), "event": event,
+                                "category": category, "issue": 1, "sha": "1" * 40,
+                                **extra}) + "\n")
+
+    def allowance(self):
+        code, out, err = self.call("merge.sh", "limit")
+        self.assertEqual(code, 0, err)
+        return int(out)
+
+    def test_it_starts_at_one_a_day(self):
+        self.assertEqual(self.allowance(), 1)
+
+    def test_five_clean_merges_in_a_row_buy_one_more(self):
+        for _ in range(5):
+            self.entry("merged", 72)      # bug settles after 48 hours
+        self.assertEqual(self.allowance(), 2)
+
+    def test_it_never_goes_past_the_ceiling(self):
+        for _ in range(100):
+            self.entry("merged", 72)
+        self.assertEqual(self.allowance(), 5)
+
+    def test_a_merge_still_settling_counts_neither_way(self):
+        for _ in range(5):
+            self.entry("merged", 1)       # inside the 48-hour window
+        self.assertEqual(self.allowance(), 1)
+
+    def test_a_revert_sends_the_limit_back_to_the_start(self):
+        for _ in range(10):
+            self.entry("merged", 96)
+        self.assertEqual(self.allowance(), 3)
+        self.entry("reverted", 72)
+        self.assertEqual(self.allowance(), 1)
+
+    def test_clean_merges_after_a_revert_build_the_streak_again(self):
+        self.entry("reverted", 200)
+        for _ in range(5):
+            self.entry("merged", 72)
+        self.assertEqual(self.allowance(), 2)
+
+    def test_each_category_settles_on_its_own_clock(self):
+        # security settles after 72 hours, maintenance after 24
+        for _ in range(5):
+            self.entry("merged", 36, category="security")
+        self.assertEqual(self.allowance(), 1)
+        self.log.write_text("")
+        for _ in range(5):
+            self.entry("merged", 36, category="maintenance")
+        self.assertEqual(self.allowance(), 2)
+
+
+class RevertOnRed(FactoryCase):
+    """A merge that broke the default branch comes back out."""
+
+    GREEN = {"check_runs": [{"conclusion": "success", "name": "tests"}]}
+    RED = {"check_runs": [{"conclusion": "failure", "name": "tests"}]}
+    RUNNING = {"check_runs": [{"conclusion": None, "status": "in_progress", "name": "tests"}]}
+
+    def setUp(self):
+        super().setUp()
+        self.commit({"app.py": "x = 1\n"}, "before")
+        self.remote = self.origin()
+        self.bad = self.commit({"app.py": "x = 1\nraise SystemExit(1)\n"}, "the bad merge")
+        self.git("push", "-q", "origin", "main")
+        self.log = self.state / "anorak-factory" / "owner-repo" / "merges.jsonl"
+        self.log.parent.mkdir(parents=True, exist_ok=True)
+        self.log.write_text(json.dumps({
+            "at": "2026-12-25T00:00:00Z", "event": "merged", "issue": 101, "pr": 42,
+            "category": "bug", "sha": self.bad, "before": "0" * 40,
+            "method": "squash"}) + "\n")
+        self.watch_routes(self.RED)
+
+    def watch_routes(self, state):
+        self.set_routes({
+            "repos/{owner}/{repo}": REPO_ROUTE,
+            f"repos/{{owner}}/{{repo}}/commits/{self.bad}/check-runs": state,
+            "repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY_MERGING": {"value": "on"},
+            "PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY_MERGING": {"value": "paused"},
+            "POST repos/{owner}/{repo}/pulls": {"html_url": "https://github.com/owner/repo/pull/99"},
+        })
+
+    def watch(self):
+        return self.call("merge.sh", "watch")
+
+    def events(self):
+        return [json.loads(line)["event"] for line in self.log.read_text().splitlines()]
+
+    def test_a_green_merge_is_left_alone(self):
+        self.watch_routes(self.GREEN)
+        code, _, err = self.watch()
+        self.assertEqual(code, 0)
+        self.assertIn("is green", err)
+        self.assertEqual(self.events(), ["merged"])
+
+    def test_checks_still_running_are_not_a_failure(self):
+        self.watch_routes(self.RUNNING)
+        code, _, err = self.watch()
+        self.assertEqual(code, 1)
+        self.assertIn("still running", err)
+        self.assertEqual(self.events(), ["merged"])
+
+    def test_a_red_branch_is_reverted_and_merging_is_paused(self):
+        code, _, err = self.watch()
+        self.assertEqual(code, 0, err)
+        self.assertIn("reverted", self.events())
+        self.assertIn("paused", self.events())
+        self.assertIn("opened https://github.com/owner/repo/pull/99", err)
+        # the revert really exists, on its own branch, and undoes the commit
+        branch = subprocess.run(["git", "-C", str(self.remote), "show",
+                                 f"revert/{self.bad}:app.py"],
+                                capture_output=True, text=True).stdout
+        self.assertEqual(branch, "x = 1\n")
+
+    def test_a_revert_is_not_done_twice(self):
+        self.watch()
+        before = len(self.events())
+        code, _, err = self.watch()
+        self.assertEqual(code, 0)
+        self.assertIn("already reverted", err)
+        self.assertEqual(len(self.events()), before)
+
+    def test_a_revert_happens_even_with_the_factory_switched_off(self):
+        # undoing a bad merge is not work the factory's switch governs
+        self.set_routes({
+            "repos/{owner}/{repo}": REPO_ROUTE,
+            "repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY": {"value": "off"},
+            f"repos/{{owner}}/{{repo}}/commits/{self.bad}/check-runs": self.RED,
+            "PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY_MERGING": {"value": "paused"},
+            "POST repos/{owner}/{repo}/pulls": {"html_url": "https://github.com/owner/repo/pull/99"},
+        })
+        code, _, err = self.watch()
+        self.assertEqual(code, 0, err)
+        self.assertIn("reverted", self.events())
+
+    def test_the_owner_resumes_with_one_command(self):
+        self.set_routes({
+            "repos/{owner}/{repo}": REPO_ROUTE,
+            "PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY_MERGING": {"value": "on"},
+        })
+        code, out, err = self.call("merge.sh", "resume")
+        self.assertEqual(code, 0, err)
+        self.assertIn("on", out)
+        self.assertEqual(self.events()[-1], "resumed")
 
 
 class Queue(FactoryCase):
