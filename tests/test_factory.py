@@ -842,20 +842,33 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
                     "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
             self.assertTrue(seen.get(key), key)
 
-    def test_an_ssh_origin_is_refused(self):
-        # over ssh the token is never used: the push would run as the person
-        self.git("remote", "set-url", "origin", "git@github.com:owner/repo.git")
-        result, argv = self.run_agent()
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("can only push over https", result.stderr)
-        self.assertEqual(argv, [])
-
-    def test_without_its_own_token_no_agent_is_started(self):
+    def test_without_a_token_the_agent_uses_the_persons_own_git(self):
+        # the normal shape for a factory on someone's own machine: no token to
+        # create, no credentials to rotate, and gh and git work as they do
         self.token = None
         result, argv = self.run_agent()
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("refusing to run an agent with the person's own credentials", result.stderr)
-        self.assertEqual(argv, [])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(argv)
+        seen = json.loads(self.env_file.read_text())
+        for key in ("GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR", "GIT_CONFIG_GLOBAL",
+                    "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT"):
+            self.assertNotIn(key, seen, key)
+
+    def test_the_commits_say_the_agent_made_them_either_way(self):
+        for token in (self.token, None):
+            with self.subTest(token=bool(token)):
+                self.token = token
+                self.run_agent()
+                seen = json.loads(self.env_file.read_text())
+                self.assertEqual(seen["GIT_AUTHOR_NAME"], "anorak-factory")
+                self.assertEqual(seen["GIT_TERMINAL_PROMPT"], "0")
+
+    def test_an_ssh_origin_is_only_refused_with_a_token(self):
+        # over ssh a token is never used, but the person's own key is fine
+        self.git("remote", "set-url", "origin", "git@github.com:owner/repo.git")
+        self.assertEqual(self.run_agent()[0].returncode, 2)
+        self.token = None
+        self.assertEqual(self.run_agent()[0].returncode, 0)
 
     def test_the_sandbox_profile_is_handed_to_the_session(self):
         _, argv = self.run_agent()
@@ -1135,7 +1148,9 @@ class Setup(FactoryCase):
             "repos/{owner}/{repo}": {**REPO_ROUTE, "private": False},
             "repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY": {"value": "off"},
             "repos/{owner}/{repo}/rules/branches/main": [
-                {"type": "pull_request"}, {"type": "non_fast_forward"}],
+                {"type": "pull_request", "ruleset_id": 7},
+                {"type": "non_fast_forward", "ruleset_id": 7}],
+            "repos/{owner}/{repo}/rulesets/7": {"id": 7, "bypass_actors": []},
             "user": {"login": "factory-bot"},
             **overrides,
         }
@@ -1185,10 +1200,21 @@ class Setup(FactoryCase):
     def test_a_bare_repo_is_missing_everything(self):
         self.token = None
         self.config.unlink()
-        code, status = self.status()
+        code, items = self.check()
         self.assertEqual(code, 1)
-        for item in ["config", "agents", "profile", "token"]:
-            self.assertEqual(status[item], "missing", item)
+        for item in ["config", "agents", "profile"]:
+            self.assertEqual(items[item][0], "missing", item)
+        # the credentials row is not a demand any more: with no sandbox a token
+        # of its own is not a boundary, so it reports which identity is in use
+        self.assertEqual(items["token"][0], "pass")
+        self.assertIn("runs as factory-bot", items["token"][1])
+
+    def test_no_token_and_no_login_either_is_refused(self):
+        self.token = None
+        self.ready_routes(**{"user": None})
+        kind, detail = self.check()[1]["token"]
+        self.assertEqual(kind, "missing")
+        self.assertIn("gh is not logged in", detail)
 
     def test_a_set_up_repo_still_waits_on_the_readiness_audit(self):
         self.install()
@@ -1227,6 +1253,22 @@ class Setup(FactoryCase):
         kind, detail = self.check()[1]["branch"]
         self.assertEqual(kind, "missing")
         self.assertIn("not both", detail)
+
+    def test_rules_the_agent_can_bypass_are_not_rules(self):
+        # with the agent running as the owner, an admin bypass makes the
+        # ruleset decorative — this is what replaced the token requirement
+        self.ready_routes(**{"repos/{owner}/{repo}/rulesets/7": {
+            "id": 7, "bypass_actors": [
+                {"actor_type": "RepositoryRole", "bypass_mode": "always"}]}})
+        kind, detail = self.check()[1]["branch"]
+        self.assertEqual(kind, "missing")
+        self.assertIn("can be bypassed", detail)
+        self.assertIn("RepositoryRole/always", detail)
+
+    def test_rules_with_no_bypass_pass(self):
+        kind, detail = self.check()[1]["branch"]
+        self.assertEqual(kind, "pass")
+        self.assertIn("no bypass", detail)
 
     def test_a_private_repo_without_rules_is_told_why(self):
         self.ready_routes(**{"repos/{owner}/{repo}": {**REPO_ROUTE, "private": True},

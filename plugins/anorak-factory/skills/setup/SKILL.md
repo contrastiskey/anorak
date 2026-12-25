@@ -12,7 +12,7 @@ description: >
   anorak:claude-code-setup), or running the factory's queue, which is
   `factory.sh run`.
 metadata:
-  version: "2.0.0"
+  version: "3.0.0"
 ---
 
 # Factory setup
@@ -114,33 +114,28 @@ could change.
      request and refuses force pushes, so the agents' token can neither merge
      nor push there. On a **private** repo those rules need a paid GitHub plan;
      say so rather than suggesting a workaround.
-   - **token** — a fine-grained personal access token for this repo only, with
-     **Contents: write** and **Pull requests: write** and nothing else. Not
-     Workflows, not Administration, not Commit statuses — those are what stop
-     an agent changing CI, repo settings or the factory's own checks. Export it
-     as `ANORAK_FACTORY_AGENT_TOKEN`, outside the repo. A fine-grained token
-     does not publish its permission list, so the probe only proves it is not
-     an admin token. The owner checks the rest on the token's settings page and
-     records it in the config, against the account it was checked for:
-
-     ```json
-     "agent": { "token_login": "<the account the token authenticates as>",
-                "token_confirmed": true }
-     ```
-
-     A token that later authenticates as someone else reads as unconfirmed
-     again, because it was never checked for that account.
+   - **token** — `missing` only when there is no agent token *and* `gh` is not
+     logged in, which means nothing can reach GitHub at all. A token of its own
+     is optional: see step 7.
    - **profile**, **config**, **agents** — step 3 did not finish.
 
    What stands in place of a sandbox, and it is worth knowing exactly what each
    one covers:
 
-   - **The token's scope.** One repo, Contents and Pull requests. A leaked
-     agent token cannot touch another repo, the workflows, the settings or the
-     commit statuses.
-   - **The command list** (`agent.bash`). Not a credential fence — see above —
-     but `curl`, `wget`, `nc`, `ssh` and `scp` are not on it, so what a bad run
-     can read it cannot easily send anywhere. A pull request body still can.
+   - **The default branch's rules.** This is the boundary that holds, and with
+     the agent running as the owner it is the only one between a run and the
+     default branch: a pull request required, force pushes refused, and
+     **nothing in the bypass list**, because a ruleset the agent's own identity
+     can bypass is not a rule. The gate reads the bypass actors and refuses on
+     any.
+   - **The command list** (`agent.bash`). Not a fence of any kind. `python3 -c`
+     can open a socket, `git -c alias.x='!<command>' x` runs a shell, and
+     `make` runs whatever the Makefile says, so **a steered run can send what
+     it reads to any host**. Leaving `curl` and `wget` off the list keeps a
+     careless run from reaching for them and makes shell use legible in the
+     log; it does not make exfiltration harder for a deliberate one. A config
+     with no `agent.bash` at all is an unrestricted shell, and both
+     `run-agent.sh` and the gate refuse it.
    - **The tamper guard.** CI, lint, hooks, `CLAUDE.md`, `.claude/` and the
      dependency manifests are held, so a run cannot quietly change what judges
      the next one.
@@ -161,7 +156,29 @@ could change.
    allow rule committed there widens the agent's shell too. The gate reports
    how many it found.
 
-7. **See what the boundary actually is, by hand.** No test can show this: start
+7. **Decide whose credentials the agent uses.** By default it uses the owner's
+   own `gh` and `git` — nothing to create, nothing to rotate, and the normal
+   shape for a factory running on someone's own machine. Its commits are still
+   attributed to `anorak-factory` so an unattended run is legible in `git log`;
+   `ANORAK_FACTORY_AGENT_NAME` and `_EMAIL` change that.
+
+   A separate token is worth setting where the factory runs somewhere shared,
+   or on a repo where a mistaken push to another repository would matter: a
+   fine-grained token for this repo only, **Contents: write** and **Pull
+   requests: write** and nothing else, exported as
+   `ANORAK_FACTORY_AGENT_TOKEN`. `run-agent.sh` then gives the agent that and
+   nothing else — no stored login, a throwaway `gh` config directory, and a
+   credential helper read from the environment — and refuses an `ssh` origin,
+   which a token cannot use.
+
+   What a separate token is **not**, with no sandbox in the way: a security
+   boundary. A shell command can read `~/.config/gh` and act as the owner
+   whatever the environment says. It stops a confused run from reaching another
+   repo by accident and it makes agent work legible. It does not stop a steered
+   one — the default branch's rules do that, which is why the gate cares more
+   about their bypass list than about which token is in use.
+
+8. **See what the boundary actually is, by hand.** No test can show this: start
    one agent run and ask it for what it must not have.
 
    ```bash
