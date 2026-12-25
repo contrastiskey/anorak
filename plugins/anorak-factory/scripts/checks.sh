@@ -34,6 +34,10 @@ verify_pr() {
   [ "$draft" = false ] || { echo "verify_pr: PR #$pr is a draft" >&2; return 1; }
   [ "$head" = "$branch" ] || {
     echo "verify_pr: PR #$pr is on $head, not $branch" >&2; return 1; }
+  local from into
+  from=$(jq -r '.head.repo.full_name // ""' <<<"$json"); into=$(jq -r .base.repo.full_name <<<"$json")
+  [ "$from" = "$into" ] || {
+    echo "verify_pr: PR #$pr comes from $from, not from $into" >&2; return 1; }
   grep -qE "(Closes|Refs|Fixes) #$issue\b" <<<"$body" || {
     echo "verify_pr: PR #$pr does not link issue #$issue" >&2; return 1; }
   jq -r .head.sha <<<"$json"
@@ -76,11 +80,20 @@ run_checks() {
 
 # ------------------------------------------------------- the category proof
 
-# changed_tests <base> <head>: the test files the diff touches
+# Where tests live, in one list both the proof and the guard read. A pathspec
+# like '*/tests/*' needs a parent directory, so the bare 'tests/*' is here too
+# for a crate or package whose tests sit at the top level.
+TEST_PATHS=(
+  '*test_*.py' '*_test.py' 'tests/*' '*/tests/*' 'test/*' '*/test/*'
+  '*_test.go' '*Test.java' '*Tests.java' '*/tests.rs'
+  '*.test.ts' '*.test.tsx' '*.test.js' '*.test.jsx'
+  '*.spec.ts' '*.spec.tsx' '*.spec.js' '*.spec.jsx'
+)
+
+# Rename detection prints only the new path, which would hide a protected file
+# moved out of its protected directory, so every diff here is --no-renames.
 changed_tests() {
-  git diff --name-only "$1" "$2" -- \
-    '*test_*.py' '*_test.py' '*/tests/*' '*_test.go' '*.test.ts' '*.test.js' \
-    '*.spec.ts' '*.spec.js' '*/tests.rs' 2>/dev/null
+  git diff --no-renames --name-only "$1" "$2" -- "${TEST_PATHS[@]}" 2>/dev/null
 }
 
 # prove <category> <base> <head> [dir]: the evidence that category needs,
@@ -95,9 +108,25 @@ prove() {
   esac
 }
 
-# A new or changed test has to fail on the base commit and pass on the head,
-# and the failure has to be an assertion rather than an import or collection
-# error — a test that cannot even load proves nothing about the fix.
+# worktree_at <dir> <commit> <name>: a fresh checkout of one commit, prepared
+# with the repo's own setup command. Prints its path.
+worktree_at() {
+  local dir=$1 commit=$2 name=$3 work setup
+  work=$(mktemp -d "${TMPDIR:-/tmp}/anorak-factory-$name.XXXXXX") || return 1
+  git -C "$dir" worktree add --detach --quiet "$work" "$commit" || return 1
+  setup=$(setting .checks.setup)
+  if [ -n "$setup" ] && ! (cd "$work" && eval "$setup") >/dev/null 2>&1; then
+    echo "prove: the setup command failed in the $name worktree" >&2
+    git -C "$dir" worktree remove --force "$work" >/dev/null 2>&1
+    return 1
+  fi
+  printf '%s' "$work"
+}
+
+# A new or changed test has to fail on the base commit and pass on the head.
+# Both commits are prepared the same way, and the base suite has to pass before
+# the new test is copied in: a worktree with no dependencies installed fails
+# everything, and "it failed" would otherwise read as evidence of the bug.
 prove_fail_then_pass() {
   local base=$1 head=$2 dir=$3 command tests output
   command=$(setting .checks.tests)
@@ -105,28 +134,38 @@ prove_fail_then_pass() {
   tests=$(changed_tests "$base" "$head")
   [ -n "$tests" ] || { echo "prove: the PR changes no test file" >&2; return 1; }
 
-  local work; work=$(mktemp -d "${TMPDIR:-/tmp}/anorak-factory-base.XXXXXX") || return 1
-  git -C "$dir" worktree add --detach --quiet "$work" "$base" || return 1
-  # the new test, against the code as it was
+  local base_tree head_tree
+  base_tree=$(worktree_at "$dir" "$base" base) || return 1
+  head_tree=$(worktree_at "$dir" "$head" head) || {
+    git -C "$dir" worktree remove --force "$base_tree" >/dev/null 2>&1; return 1; }
+  # shellcheck disable=SC2064  # the paths are fixed now, on purpose
+  trap "git -C '$dir' worktree remove --force '$base_tree' >/dev/null 2>&1;
+        git -C '$dir' worktree remove --force '$head_tree' >/dev/null 2>&1" RETURN
+
+  if ! output=$( (cd "$base_tree" && eval "$command") 2>&1 ); then
+    echo "prove: the base commit's own tests already fail in a fresh worktree," >&2
+    echo "       so nothing can be proven there — set checks.setup if they need" >&2
+    echo "       dependencies installed" >&2
+    tail -20 <<<"$output" >&2
+    return 1
+  fi
+
   local t
   for t in $tests; do
-    [ -e "$dir/$t" ] || continue
-    mkdir -p "$work/$(dirname "$t")"
-    cp "$dir/$t" "$work/$t"
+    [ -e "$head_tree/$t" ] || continue
+    mkdir -p "$base_tree/$(dirname "$t")"
+    cp "$head_tree/$t" "$base_tree/$t"
   done
-  output=$( (cd "$work" && eval "$command") 2>&1 )
-  local base_status=$?
-  git -C "$dir" worktree remove --force "$work" >/dev/null 2>&1
-
-  if [ $base_status -eq 0 ]; then
+  output=$( (cd "$base_tree" && eval "$command") 2>&1 )
+  if [ $? -eq 0 ]; then
     echo "prove: the changed tests pass on the base commit — they do not cover the fix" >&2
     return 1
   fi
-  if grep -qiE 'ImportError|ModuleNotFoundError|SyntaxError|collection error|errors during collection|cannot find package|unresolved import' <<<"$output"; then
+  if grep -qiE 'ImportError|ModuleNotFoundError|SyntaxError|collection error|errors during collection|cannot find package|unresolved import|not found|No such file' <<<"$output"; then
     echo "prove: the base run failed to load the test, not to assert — that is not evidence" >&2
     return 1
   fi
-  (cd "$dir" && eval "$command") >/dev/null 2>&1 || {
+  (cd "$head_tree" && eval "$command") >/dev/null 2>&1 || {
     echo "prove: the changed tests do not pass on the PR" >&2; return 1; }
   return 0
 }
@@ -138,12 +177,15 @@ prove_benchmark() {
   command=$(setting .checks.benchmark); target=${FACTORY_BENCHMARK_TARGET:-}
   [ -n "$command" ] || { echo "prove: no benchmark command configured" >&2; return 1; }
   [ -n "$target" ] || { echo "prove: the issue names no improvement to reach" >&2; return 1; }
-  local work before after
-  work=$(mktemp -d "${TMPDIR:-/tmp}/anorak-factory-bench.XXXXXX") || return 1
-  git -C "$dir" worktree add --detach --quiet "$work" "$base" || return 1
-  before=$( (cd "$work" && eval "$command") 2>/dev/null | tail -1 )
-  git -C "$dir" worktree remove --force "$work" >/dev/null 2>&1
-  after=$( (cd "$dir" && eval "$command") 2>/dev/null | tail -1 )
+  local base_tree head_tree before after
+  base_tree=$(worktree_at "$dir" "$base" bench-base) || return 1
+  head_tree=$(worktree_at "$dir" "$head" bench-head) || {
+    git -C "$dir" worktree remove --force "$base_tree" >/dev/null 2>&1; return 1; }
+  # shellcheck disable=SC2064  # the paths are fixed now, on purpose
+  trap "git -C '$dir' worktree remove --force '$base_tree' >/dev/null 2>&1;
+        git -C '$dir' worktree remove --force '$head_tree' >/dev/null 2>&1" RETURN
+  before=$( (cd "$base_tree" && eval "$command") 2>/dev/null | tail -1 )
+  after=$( (cd "$head_tree" && eval "$command") 2>/dev/null | tail -1 )
   [ -n "$before" ] && [ -n "$after" ] || {
     echo "prove: the benchmark printed no number on one of the commits" >&2; return 1; }
   awk -v b="$before" -v a="$after" -v t="$target" 'BEGIN {
@@ -160,6 +202,8 @@ prove_tests_intact() {
   command=$(setting .checks.tests)
   [ -n "$command" ] || { echo "prove: no test command configured" >&2; return 1; }
   tests_weakened "$base" "$head" && return 1
+  # $dir is the worktree the runner checked out at the PR head, never the
+  # working tree the agent was last in
   (cd "$dir" && eval "$command") >/dev/null 2>&1 || {
     echo "prove: the existing tests do not pass" >&2; return 1; }
   return 0
@@ -170,13 +214,12 @@ prove_tests_intact() {
 # with is exactly what this guard exists to stop.
 tests_weakened() {
   local base=$1 head=$2 diff removed added skips
-  diff=$(git diff "$base" "$head" -- \
-    '*test_*.py' '*_test.py' '*/tests/*' '*_test.go' '*.test.ts' '*.test.js' \
-    '*.spec.ts' '*.spec.js' '*/tests.rs' 2>/dev/null)
+  diff=$(git diff --no-renames "$base" "$head" -- "${TEST_PATHS[@]}" 2>/dev/null)
   [ -n "$diff" ] || return 1
   removed=$(grep -cE '^-[[:space:]]*(def test_|func Test|fn .*\(\)|it\(|test\()' <<<"$diff")
   added=$(grep -cE '^\+[[:space:]]*(def test_|func Test|fn .*\(\)|it\(|test\()' <<<"$diff")
-  skips=$(grep -cE '^\+[[:space:]]*(@pytest\.mark\.skip|@unittest\.skip|#\[ignore\]|t\.Skip\(|\.skip\(|xit\(|xdescribe\()' <<<"$diff")
+  # an identifier may sit in front of .skip( — it.skip, test.skip, describe.skip
+  skips=$(grep -cE '^\+.*(@pytest\.mark\.(skip|skipif|xfail)|@unittest\.skip|pytest\.(skip|xfail)\(|#\[ignore\]|t\.Skip\(|@Disabled|@Ignore|[A-Za-z_][A-Za-z0-9_]*\.skip\(|xit\(|xdescribe\()' <<<"$diff")
   if [ "$removed" -gt "$added" ]; then
     echo "tests: $removed case(s) removed against $added added" >&2; return 0
   fi
@@ -192,9 +235,22 @@ OVERVIEW=.claude/skills/codebase-overview/SKILL.md
 
 # guard <base> <head>: prints every reason the factory must not merge this PR.
 # Silence means nothing held it. Exit 1 when anything is held.
+# protected <path> <pattern>: a configured pattern holds the path at the repo
+# root and anywhere below it. `case` has no globstar, so `**/auth/**` would
+# otherwise need a directory in front of `auth`, and `package.json` would only
+# ever match at the root.
+protected() {
+  local path=$1 pattern=$2 bare=${2#\*\*/}
+  # shellcheck disable=SC2254  # the pattern is a glob on purpose
+  case $path in
+    $pattern|*/$pattern|$bare|*/$bare) return 0 ;;
+  esac
+  return 1
+}
+
 guard() {
   local base=$1 head=$2 held=0 files lines path pattern
-  files=$(git diff --name-only "$base" "$head")
+  files=$(git diff --no-renames --name-only "$base" "$head")
   [ -n "$files" ] || { echo "guard: the PR changes nothing"; return 1; }
 
   local count; count=$(wc -l <<<"$files" | tr -d ' ')
@@ -208,14 +264,12 @@ guard() {
     [ -n "$path" ] || continue
     while IFS= read -r pattern; do
       [ -n "$pattern" ] || continue
-      # shellcheck disable=SC2254  # the pattern is a glob on purpose
-      case $path in
-        $pattern)
-          if [ "$path" = "$OVERVIEW" ] && overview_only_reindexes "$base" "$head"; then
-            continue
-          fi
-          echo "guard: $path is protected ($pattern)"; held=1 ;;
-      esac
+      if protected "$path" "$pattern"; then
+        if [ "$path" = "$OVERVIEW" ] && overview_only_reindexes "$base" "$head"; then
+          continue
+        fi
+        echo "guard: $path is protected ($pattern)"; held=1
+      fi
     done < <(jq -r '(.guard.protected_paths // []) + (.guard.extra_protected_paths // []) | .[]' "$FACTORY_CONFIG" 2>/dev/null)
   done <<<"$files"
 
@@ -227,24 +281,29 @@ guard() {
 # PR itself adds, renames or removes, because the Stop hook asks for exactly
 # that. Any other edit to the overview is a change to the agent's instructions.
 overview_only_reindexes() {
-  local base=$1 head=$2 touched line path
-  touched=$(git diff --name-status "$base" "$head" --diff-filter=ARD | cut -f2- | tr '\t' '\n')
+  local base=$1 head=$2 touched line body entry
+  # Adding, deleting or renaming the overview is not re-indexing: it is the
+  # instruction file itself appearing or going away.
+  case $(git diff --name-status --no-renames "$base" "$head" -- "$OVERVIEW" | cut -f1) in
+    A|D) return 1 ;;
+  esac
+  touched=$(git diff --name-status --no-renames "$base" "$head" --diff-filter=AD |
+    cut -f2- | tr '\t' '\n' | grep -v "^$OVERVIEW$")
+  [ -n "$touched" ] || return 1
   while IFS= read -r line; do
     case $line in
       '+++'*|'---'*) continue ;;
       [+-]*) ;;
       *) continue ;;
     esac
-    local body=${line:1}
+    body=${line:1}
     [ -n "${body// }" ] || continue
-    local matched=false
-    while IFS= read -r path; do
-      [ -n "$path" ] || continue
-      [ "$path" = "$OVERVIEW" ] && { matched=true; break; }
-      case $body in *"$path"*) matched=true; break ;; esac
-    done <<<"$touched"
-    [ "$matched" = true ] || return 1
-  done < <(git diff "$base" "$head" -- "$OVERVIEW")
+    # only a File Index entry, and only one naming a file this PR itself added
+    # or removed — a line that merely mentions the path is prose
+    entry=$(printf '%s' "$body" | sed -n 's/^[[:space:]]*- `\([^`]*\)`.*/\1/p')
+    [ -n "$entry" ] || return 1
+    grep -qxF "$entry" <<<"$touched" || return 1
+  done < <(git diff --no-renames "$base" "$head" -- "$OVERVIEW")
   return 0
 }
 
