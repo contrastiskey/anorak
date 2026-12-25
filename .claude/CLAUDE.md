@@ -111,7 +111,21 @@ anything runs; `ANORAK_FACTORY_MERGING` governs only the merge, so the factory
 can keep working through its queue while merging is paused — which is how setup
 leaves it. A revert pauses merging and only the owner clears it, and `merge.sh
 watch` deliberately reads neither switch, because undoing a bad merge is not
-work a switch governs. `factory.sh run` calls it before it reads either one.
+work a switch governs. `factory.sh run` calls it before it reads either one,
+and then retries the pull requests earlier runs left checked but unmerged —
+nothing else would, because their issues have already lost the label. The pause
+is written before anything that can fail, and a local marker holds it even when
+the variable could not be written: a revert that leaves merging on is worse
+than a noisy one.
+
+Undoing is two steps, and only the second undoes anything — `watch` opens a
+revert pull request, and a later pass merges it once its own checks pass. A run
+that was cancelled rather than failed is not a failure and never triggers a
+revert, which matters because `cancel-in-progress` cancels the factory's own
+merge commit whenever something else is pushed. What is waiting to merge is
+counted from GitHub, never from the factory's own log: a pull request a person
+merged by hand is finished, and counting the log alone held the queue shut for
+good.
 
 The speed limit is a count, not a ladder: the allowance is `per_day_at_start +
 streak / clean_merges_for_one_more`, capped at `per_day_most`, where the streak
@@ -134,7 +148,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 148 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 155 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
