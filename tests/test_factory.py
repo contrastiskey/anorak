@@ -854,14 +854,28 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
                     "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT"):
             self.assertNotIn(key, seen, key)
 
-    def test_the_commits_say_the_agent_made_them_either_way(self):
+    def test_the_owner_authors_the_work_either_way(self):
+        # the person stays answerable for what lands; the agent co-authors it
+        # through the trailer its definition asks for
         for token in (self.token, None):
             with self.subTest(token=bool(token)):
                 self.token = token
                 self.run_agent()
                 seen = json.loads(self.env_file.read_text())
-                self.assertEqual(seen["GIT_AUTHOR_NAME"], "anorak-factory")
+                self.assertEqual(seen["GIT_AUTHOR_NAME"], "factory")
+                self.assertEqual(seen["GIT_AUTHOR_EMAIL"], "factory@example.com")
+                self.assertEqual(seen["GIT_COMMITTER_NAME"], "factory")
                 self.assertEqual(seen["GIT_TERMINAL_PROMPT"], "0")
+
+    def test_a_token_run_without_a_git_identity_is_refused(self):
+        # a token run suppresses the global config, so there would be nothing
+        # left to author with and the agent's first commit would fail
+        self.git("config", "--unset", "user.name")
+        self.git("config", "--unset", "user.email")
+        result, argv = self.run_agent()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("no git user.name/user.email", result.stderr)
+        self.assertEqual(argv, [])
 
     def test_an_ssh_origin_is_only_refused_with_a_token(self):
         # over ssh a token is never used, but the person's own key is fine
@@ -1114,6 +1128,12 @@ class AgentProfile(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIn(f"Read({path})", denied)
                 self.assertIn(f"Edit({path})", denied)
+
+    def test_the_implementer_is_told_to_co_author_its_commits(self):
+        definition = (FACTORY / "templates" / "agents" / "factory-implementer.md").read_text()
+        self.assertIn("Co-Authored-By: anorak-factory "
+                      "<anorak-factory@users.noreply.github.com>", definition)
+        self.assertIn("Do not change\n   the author or committer", definition)
 
     def test_bash_is_granted_per_command_not_wholesale(self):
         patterns = self.CONFIG["agent"]["bash"]

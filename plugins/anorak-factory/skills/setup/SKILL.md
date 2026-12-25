@@ -158,9 +158,16 @@ could change.
 
 7. **Decide whose credentials the agent uses.** By default it uses the owner's
    own `gh` and `git` — nothing to create, nothing to rotate, and the normal
-   shape for a factory running on someone's own machine. Its commits are still
-   attributed to `anorak-factory` so an unattended run is legible in `git log`;
-   `ANORAK_FACTORY_AGENT_NAME` and `_EMAIL` change that.
+   shape for a factory running on someone's own machine.
+
+   The repo's owner authors the work either way, and the agent co-authors it:
+   `run-agent.sh` passes the repo's configured `user.name` and `user.email` as
+   the author and committer, and the implementer's definition ends every commit
+   message with `Co-Authored-By: anorak-factory
+   <anorak-factory@users.noreply.github.com>`. That keeps the person answerable
+   for what lands while `git log --grep='Co-Authored-By: anorak-factory'` still
+   finds everything a run wrote. Change the trailer by editing the definition
+   in `.claude/agents/`, which is where the owner's own wording belongs.
 
    A separate token is worth setting where the factory runs somewhere shared,
    or on a repo where a mistaken push to another repository would matter: a

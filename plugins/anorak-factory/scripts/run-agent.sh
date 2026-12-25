@@ -94,15 +94,29 @@ fi
 # So: a token when there is one, the person's own gh and git when there is
 # not. On a factory running on someone's own machine the second is the normal
 # case, and refusing to start without a token only gets in the way.
-# Whoever the agent is, its commits say so: an unattended run's work should be
-# legible in `git log` without reading the dates.
+# The repo's owner authors the work and the agent co-authors it, the same way
+# a session's own commits read: the person is answerable for what lands, and
+# the `Co-Authored-By:` trailer the agent definition asks for is what makes an
+# unattended run legible in `git log`. The identity is read here because a
+# token run suppresses the global config, where git would otherwise find it.
+author_name=$(git -C "$repo" config user.name 2>/dev/null)
+author_email=$(git -C "$repo" config user.email 2>/dev/null)
 agent_env=(
   "GIT_TERMINAL_PROMPT=0"
-  "GIT_AUTHOR_NAME=${ANORAK_FACTORY_AGENT_NAME:-anorak-factory}"
-  "GIT_AUTHOR_EMAIL=${ANORAK_FACTORY_AGENT_EMAIL:-anorak-factory@users.noreply.github.com}"
-  "GIT_COMMITTER_NAME=${ANORAK_FACTORY_AGENT_NAME:-anorak-factory}"
-  "GIT_COMMITTER_EMAIL=${ANORAK_FACTORY_AGENT_EMAIL:-anorak-factory@users.noreply.github.com}"
 )
+if [ -n "$author_name" ] && [ -n "$author_email" ]; then
+  agent_env+=(
+    "GIT_AUTHOR_NAME=$author_name"
+    "GIT_AUTHOR_EMAIL=$author_email"
+    "GIT_COMMITTER_NAME=$author_name"
+    "GIT_COMMITTER_EMAIL=$author_email"
+  )
+elif [ -n "${ANORAK_FACTORY_AGENT_TOKEN:-}" ]; then
+  # with the global config suppressed and nothing to put in its place, the
+  # agent's first `git commit` would fail with "unable to auto-detect email"
+  echo "run-agent.sh: no git user.name/user.email to author the work with" >&2
+  exit 2
+fi
 
 if [ -n "${ANORAK_FACTORY_AGENT_TOKEN:-}" ]; then
   # A token of its own: no stored login is consulted, and the helper lives in
