@@ -52,7 +52,7 @@ class FilterTestOutput(unittest.TestCase):
             with self.subTest(command=command):
                 new = self.decide(command)
                 self.assertIsNotNone(new)
-                self.assertTrue(new.startswith(command.split(" ")[0]))
+                self.assertTrue(new.startswith("set -o pipefail; " + command.split(" ")[0]))
                 # the rewrite must still parse as one valid shell command line
                 subprocess.run(["bash", "-n", "-c", new], check=True)
 
@@ -97,6 +97,45 @@ class FilterTestOutput(unittest.TestCase):
         ]:
             with self.subTest(command=command):
                 self.assertIsNone(self.decide(command))
+
+    def test_a_failing_run_keeps_its_exit_status_through_the_filter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = Path(tmp) / "pytest"
+            stub.write_text("#!/bin/bash\necho 'FAILED tests/test_x.py::test_a'\nexit 1\n")
+            stub.chmod(0o755)
+            result = subprocess.run(["bash", "-c", self.decide("pytest -q")], capture_output=True,
+                                    text=True, env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAILED tests/test_x.py::test_a", result.stdout)
+
+
+class GuardPipeStatus(unittest.TestCase):
+    def denied(self, command):
+        out = json.loads(run_hook("guard-pipe-status.sh", {"tool_input": {"command": command}}))
+        return out.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
+
+    def test_a_tail_whose_status_is_branched_on_is_refused(self):
+        for command in [
+            "uv run ruff format --check . | tail -1 && uv run pytest",
+            "uv run pytest -q 2>&1 | tail -1 && git add x && git commit -m y",
+            "make lint|tail -n 5 || echo failed",
+            "cd x && cargo test 2>&1 | tail && git push",
+        ]:
+            with self.subTest(command=command):
+                self.assertTrue(self.denied(command))
+
+    def test_everything_else_passes(self):
+        for command in [
+            "set -o pipefail && uv run ruff format --check . | tail -1 && uv run pytest",
+            "set -euo pipefail; make lint | tail -5 && git commit",
+            "git log --oneline | tail -5",
+            "git push 2>&1 | tail -1; gh run list",
+            "git log | head -1 && git status",
+            "ls || tail -f log",
+            "pytest | tee out && echo done",
+        ]:
+            with self.subTest(command=command):
+                self.assertFalse(self.denied(command))
 
 
 def bash_result(command, stdout, stderr="", **extra):
@@ -233,6 +272,35 @@ class FormatOnEdit(unittest.TestCase):
                     run_hook("format-on-edit.sh", {"tool_input": {"file_path": str(path)}}, env=env)
                     self.assertEqual(path.read_text(), want)
 
+    def test_after_bash_it_formats_the_files_the_command_changed(self):
+        # an edit made through Bash names no file, so the hook formats what the
+        # working tree changed; a file nobody touched stays as committed
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "bin").mkdir()
+            ruff = root / "bin" / "ruff"
+            ruff.write_text('#!/bin/bash\necho formatted > "${@: -1}"\n')
+            ruff.chmod(0o755)
+            (root / "ruff.toml").write_text("line-length = 88\n")
+            (root / "pkg").mkdir()
+            for name in ("old.py", "edited.py"):
+                (root / "pkg" / name).write_text("x=1\n")
+            git = ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t"]
+            subprocess.run([*git, "init", "-q"], check=True)
+            subprocess.run([*git, "add", "."], check=True)
+            subprocess.run([*git, "commit", "-qm", "init"], check=True)
+            (root / "pkg" / "edited.py").write_text("x  =  2\n")
+            (root / "pkg" / "new.py").write_text("y=3\n")
+
+            run_hook("format-on-edit.sh",
+                     {"tool_name": "Bash", "cwd": str(root / "pkg"),
+                      "tool_input": {"command": "python3 sub.py edited.py"}},
+                     env={"PATH": f"{root / 'bin'}:{os.environ['PATH']}"})
+
+            self.assertEqual(
+                {n: (root / "pkg" / n).read_text() for n in ("old.py", "edited.py", "new.py")},
+                {"old.py": "x=1\n", "edited.py": "formatted\n", "new.py": "formatted\n"})
+
 
 class Statusline(unittest.TestCase):
     """The template statusline shows the rate-limit reset time on macOS and Linux."""
@@ -271,35 +339,6 @@ class Statusline(unittest.TestCase):
         out = self.render("echo 'date: unsupported' >&2; exit 1")
         self.assertIn("session:", out)
         self.assertNotIn("↻", out)
-
-    def test_after_bash_it_formats_the_files_the_command_changed(self):
-        # an edit made through Bash names no file, so the hook formats what the
-        # working tree changed; a file nobody touched stays as committed
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "bin").mkdir()
-            ruff = root / "bin" / "ruff"
-            ruff.write_text('#!/bin/bash\necho formatted > "${@: -1}"\n')
-            ruff.chmod(0o755)
-            (root / "ruff.toml").write_text("line-length = 88\n")
-            (root / "pkg").mkdir()
-            for name in ("old.py", "edited.py"):
-                (root / "pkg" / name).write_text("x=1\n")
-            git = ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t"]
-            subprocess.run([*git, "init", "-q"], check=True)
-            subprocess.run([*git, "add", "."], check=True)
-            subprocess.run([*git, "commit", "-qm", "init"], check=True)
-            (root / "pkg" / "edited.py").write_text("x  =  2\n")
-            (root / "pkg" / "new.py").write_text("y=3\n")
-
-            run_hook("format-on-edit.sh",
-                     {"tool_name": "Bash", "cwd": str(root / "pkg"),
-                      "tool_input": {"command": "python3 sub.py edited.py"}},
-                     env={"PATH": f"{root / 'bin'}:{os.environ['PATH']}"})
-
-            self.assertEqual(
-                {n: (root / "pkg" / n).read_text() for n in ("old.py", "edited.py", "new.py")},
-                {"old.py": "x=1\n", "edited.py": "formatted\n", "new.py": "formatted\n"})
 
 
 class ReviewAgentsOnSonnet(unittest.TestCase):

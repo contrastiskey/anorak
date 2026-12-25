@@ -245,7 +245,10 @@ python3 tests/test_hooks.py
 ```
 
 They feed JSON to each hook and check what it prints: which test commands the
-test hook rewrites and approves (and which must pass through), what the trim
+test hook rewrites and approves (and which must pass through), that a failing
+run keeps its exit status through the rewrite, which commands the pipe guard
+refuses (a `tail` whose status `&&` or `||` acts on, without `pipefail`) and
+which it lets through (`head`, `;`, a plain `| tail`), what the trim
 hook cuts or leaves alone, that the format hook is a no-op without a
 formatter config and, after a Bash command, formats the files the working tree
 changed and leaves committed ones alone (an edit made through a shell script

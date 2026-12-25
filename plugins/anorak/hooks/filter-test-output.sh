@@ -4,7 +4,8 @@
 # the hook fails closed: it only touches a plain test command whose every
 # argument is a known, side-effect-free flag or a test path inside the project.
 # Anything else (chained, substituted, redirected, an unknown flag, another
-# goal) passes through unchanged to the normal permission flow.
+# goal) passes through unchanged to the normal permission flow. pipefail keeps
+# the test run's exit status, which the filter after it would otherwise replace.
 cmd=$(jq -r '.tool_input.command // ""')
 pass() { echo '{}'; exit 0; }
 
@@ -48,18 +49,18 @@ if [[ $c =~ $pytest_re ]]; then
   args=${c:${#BASH_REMATCH[0]}}
   args_ok '-[qvxsl]+|-r[A-Za-z]+|-n[0-9]+|--(lf|ff|nf|sw|last-failed|failed-first|new-first|stepwise|exitfirst|quiet|verbose|showlocals|no-header|no-summary|co|collect-only|strict-markers|disable-warnings|cov|no-cov)|--(maxfail|tb|durations|color|cov)=.+|--cov-report=term(-missing)?' \
     '-k|-m|-n|--maxfail|--tb|--durations' || pass
-  new="$cmd 2>&1 | awk -v re='^(FAILED|ERROR)' -v a=20 -v t=6 '$keep'"
+  new="set -o pipefail; $cmd 2>&1 | awk -v re='^(FAILED|ERROR)' -v a=20 -v t=6 '$keep'"
 elif [[ $c =~ $django_re ]]; then
   args=${c:${#BASH_REMATCH[0]}}
   args_ok '-v[0-3]|--verbosity=[0-3]|--failfast|--keepdb|--noinput|--no-input|--parallel(=[a-z0-9]+)?|--timing|--shuffle(=[0-9]+)?|--reverse|-r|-b|--buffer|-d|--debug-sql|--debug-mode|--durations=[0-9]+|--force-color|--no-color' \
     '-v|--verbosity|-k|--tag|--exclude-tag|--durations' || pass
-  new="$cmd 2>&1 | awk -v re='^(FAIL|ERROR):' -v a=15 -v t=4 '$keep'"
+  new="set -o pipefail; $cmd 2>&1 | awk -v re='^(FAIL|ERROR):' -v a=15 -v t=4 '$keep'"
 elif [[ $c =~ $cargo_re ]]; then
   args=${c:${#BASH_REMATCH[0]}}
   # cargo flags, then test-harness flags after `--`
   args_ok '--|--release|--workspace|--all|--lib|--bins|--tests|--doc|--all-targets|--all-features|--no-default-features|--no-fail-fast|--no-run|--locked|--offline|--frozen|-q|--quiet|-v|-vv|--verbose|-j[0-9]+|--(package|features|test|bin|jobs|exclude|test-threads|skip|color|retries)=.+|--nocapture|--no-capture|--ignored|--include-ignored|--exact|--show-output' \
     '-p|--package|-F|--features|--test|--bin|-j|--jobs|--exclude|-E|--filterset|--test-threads|--skip|--color|--retries' || pass
-  new="$cmd 2>&1 | grep -vE '$cargo_noise' | awk 'NR <= 250 || /^ *(test result|Summary|error)/'"
+  new="set -o pipefail; $cmd 2>&1 | grep -vE '$cargo_noise' | awk 'NR <= 250 || /^ *(test result|Summary|error)/'"
 else
   pass
 fi
