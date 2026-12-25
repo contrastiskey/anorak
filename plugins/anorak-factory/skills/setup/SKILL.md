@@ -153,7 +153,15 @@ could change.
    `.claude/anorak-factory-agent.json` — `check-setup.sh` accepts one and says
    so. `anorak:claude-code-setup` documents what it costs.
 
-7. **Prove the credential fence once, by hand.** No test can show this: start
+   One limit worth knowing: `--allowedTools` adds to whatever the loaded
+   settings allow, so `run-agent.sh` passes `--setting-sources project` to keep
+   the person's own `~/.claude/settings.json` out of the agent's session. The
+   repo's own `.claude/settings.json` still loads — which is where the `anorak`
+   plugin has to be enabled for the agent to have its skills — so a `Bash(...)`
+   allow rule committed there widens the agent's shell too. The gate reports
+   how many it found.
+
+7. **See what the boundary actually is, by hand.** No test can show this: start
    one agent run and ask it for what it must not have.
 
    ```bash

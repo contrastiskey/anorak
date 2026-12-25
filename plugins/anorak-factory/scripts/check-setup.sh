@@ -1,7 +1,7 @@
 #!/bin/bash
 # Reports whether this repo is set up for the factory to be switched on:
 # pass, missing or unknown for the readiness audit, the default branch's rules,
-# the switch, the config, the agent definitions, the sandbox profile and the
+# the switch, the config, the agent definitions, the agent profile and the
 # agent's token. Reads config and the GitHub API; changes nothing.
 #   bash check-setup.sh [--json] [--readiness <path to check-readiness.sh>]
 # Exit: 0 everything passes, 1 something is missing, 2 only unknowns left.
@@ -93,12 +93,27 @@ else
     jq -e --arg r "$rule" '.permissions.deny | index($r)' "$profile" >/dev/null 2>&1 ||
       absent+=("$rule")
   done < <(jq -r '.permissions.deny // [] | .[]' "$template" 2>/dev/null)
-  if jq -e '.sandbox' "$profile" >/dev/null 2>&1; then
-    report pass profile "$profile, with a sandbox of its own as well"
-  elif [ ${#absent[@]} -gt 0 ]; then
+  if [ ${#absent[@]} -gt 0 ]; then
     report missing profile "$profile is missing ${#absent[@]} deny rule(s), starting with ${absent[0]}"
+  elif [ "$(jq -r '.sandbox.enabled' "$profile" 2>/dev/null)" = true ]; then
+    report pass profile "$profile, with a sandbox of its own as well"
   else
     report pass profile "$profile (deny rules only; a shell command is not bound by them)"
+  fi
+fi
+
+# the agent's shell: a config with no command list hands it an unrestricted one
+if [ ! -f "$config" ]; then
+  : # already reported above
+elif [ "$(jq -r '(.agent.bash // []) | length' "$config" 2>/dev/null)" = 0 ]; then
+  report missing bash "$config lists no agent.bash commands, which is an unrestricted shell"
+else
+  extra=$(jq -r '[(.permissions.allow // [])[] | select(startswith("Bash("))] | length' \
+    .claude/settings.json 2>/dev/null)
+  if [ -n "$extra" ] && [ "$extra" != 0 ]; then
+    report unknown bash "$(jq -r '(.agent.bash | length)' "$config") command(s) allowed, and this repo's own settings add $extra more Bash rule(s) the agent will also get"
+  else
+    report pass bash "$(jq -r '(.agent.bash | length)' "$config") command(s), and no Bash rules in this repo's settings"
   fi
 fi
 

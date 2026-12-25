@@ -67,11 +67,12 @@ if [ -n "$config" ] && [ -f "$config" ]; then
   done < <(jq -r '.agent.denied_reads // [] | .[]' "$config")
 fi
 
-# Bash is granted per command rather than wholesale. It is not a credential
-# fence — `python3 -c`, `make` and `git --upload-pack=` all run arbitrary code,
-# and the work needs every one of them — but it keeps the obvious ways of
-# sending something out (curl, wget, nc, ssh, scp, base64 to a socket) off the
-# table, so what a bad run can read it cannot easily post.
+# Bash is granted per command rather than wholesale. This is not a security
+# boundary and must not be described as one: `python3 -c` can open a socket,
+# `git -c alias.x='!<command>' x` runs a shell, and `make` runs whatever the
+# Makefile says — a steered run can send anything it reads to any host. What
+# the list does is keep a careless run from reaching for curl or ssh, and make
+# the agent's shell usage legible in the log.
 bash_rules=()
 if [ -n "$config" ] && [ -f "$config" ]; then
   while IFS= read -r pattern; do
@@ -80,11 +81,12 @@ if [ -n "$config" ] && [ -f "$config" ]; then
   done < <(jq -r '.agent.bash // [] | .[]' "$config")
 fi
 
-# The agent's own credential, and nothing else. A permission deny rule only
-# stops the Read tool, so `cat ~/.config/gh/hosts.yml` would walk straight
-# past it — the sandbox profile's denyRead is the fence that holds a shell
-# command, and these three variables are what keeps git and gh off the
-# person's login even for the pushes that have to leave the sandbox.
+# The agent's own credential, and nothing else. Nothing here stops a shell
+# command from reading the person's credentials — a deny rule binds the Read
+# tool, there is no sandbox, and the work needs `python3`, `make` and `git`,
+# each of which runs arbitrary code. What these variables do is narrower and
+# still worth having: git and gh act as the agent's own account rather than
+# the person's, so a push or an API call cannot be made as them.
 [ -n "${ANORAK_FACTORY_AGENT_TOKEN:-}" ] || {
   echo "run-agent.sh: ANORAK_FACTORY_AGENT_TOKEN is not set — refusing to run an agent with the person's own credentials" >&2
   exit 2
@@ -126,7 +128,11 @@ agent_env=(
 # --tools fixes the built-in tools, --permission-mode dontAsk denies every call
 # no rule allows (so no WebFetch, no subagents, nothing to prompt a person
 # who is not there), and --strict-mcp-config with an empty config starts no MCP
-# server, whatever the machine has configured.
+# server, whatever the machine has configured. --setting-sources project keeps
+# the person's own ~/.claude/settings.json out of it: --allowedTools adds to
+# whatever the loaded settings allow, so a `Bash(curl *)` rule of theirs would
+# otherwise apply to the agent too. The repo's own settings still load, which
+# is where the plugins this agent needs have to be enabled.
 tool_list=()
 allow_list=()
 while IFS= read -r tool; do
@@ -134,7 +140,13 @@ while IFS= read -r tool; do
   tool_list+=("$tool")
   # Bash is allowed by pattern when the config names any, so that the allow
   # list is the command list and nothing else gets a shell
-  if [ "$tool" = Bash ] && [ ${#bash_rules[@]} -gt 0 ]; then
+  if [ "$tool" = Bash ]; then
+    # no fallback to a bare `Bash` grant: a config without a command list
+    # would otherwise hand the agent an unrestricted shell by omission
+    [ ${#bash_rules[@]} -gt 0 ] || {
+      echo "run-agent.sh: the definition grants Bash but the config lists no agent.bash commands" >&2
+      exit 2
+    }
     allow_list+=("${bash_rules[@]}")
   else
     allow_list+=("$tool")
@@ -150,6 +162,7 @@ done <<<"$tools"
     --allowedTools "${allow_list[@]}" \
     ${denied[0]+--disallowedTools} ${denied[0]+"${denied[@]}"} \
     --permission-mode dontAsk \
+    --setting-sources project \
     --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
     ${settings:+--settings} ${settings:+"$settings"}
 ) >"$stream" 2>"$stream.err"
