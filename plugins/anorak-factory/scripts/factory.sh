@@ -72,6 +72,25 @@ switched_on() {
 # ------------------------------------------------------------- the budget
 
 ledger() { printf '%s/usage.jsonl' "$(state_dir)"; }
+merge_log() { printf '%s/merges.jsonl' "$(state_dir)"; }
+
+# waiting_to_merge: checked pull requests that have not been merged. Too many
+# of them means the merges are the bottleneck, and taking more issues on would
+# only make the pile deeper.
+waiting_to_merge() {
+  local file issue count=0
+  for file in "$(state_dir)"/issues/*/checked.json; do
+    [ -f "$file" ] || continue
+    issue=$(jq -r .issue "$file")
+    if [ -f "$(merge_log)" ] && jq -se --argjson i "$issue" \
+        '[.[] | select(.event == "merged" and .issue == $i)] | length > 0' \
+        "$(merge_log)" >/dev/null 2>&1; then
+      continue
+    fi
+    count=$((count + 1))
+  done
+  printf '%s' "$count"
+}
 
 spend() {  # spend <issue> <stage> <usd>
   local file; file=$(ledger); mkdir -p "$(dirname "$file")"
@@ -225,6 +244,25 @@ run_agent() {
 
 # ---------------------------------------------------------------- the work
 
+# update_branch <issue> <pr>: the base moved under a checked PR, so the branch
+# has to catch up before it can be merged. anorak:merge-pr does the rebase, the
+# conflicts and the push in unattended mode, and stops before the merge itself.
+update_branch() {
+  local issue=$1 pr=$2 dir prompt text
+  dir="$(state_dir)/issues/$issue"; prompt="$dir/rebase.prompt"
+  {
+    printf 'The default branch has moved under pull request #%s, so its checks\n' "$pr"
+    printf 'have to run again on an up-to-date branch.\n\n'
+    printf 'Use `anorak:merge-pr` to update it: clear any review feedback, do\n'
+    printf 'whatever the repo requires on the branch, rebase onto the current\n'
+    printf 'default branch, resolve conflicts from the code, and push. Stop\n'
+    printf 'there and report the head sha — the merge itself is not yours.\n'
+  } >"$prompt"
+  text=$(run_agent "$issue" rebase "$FACTORY_AGENTS/factory-implementer.md" "$prompt")
+  case $? in 4) return 2 ;; esac
+  return 0
+}
+
 prompt_for() {  # prompt_for <issue> <category> <file> [failing output]
   local issue=$1 category=$2 file=$3 failures=${4:-}
   {
@@ -365,16 +403,27 @@ check_and_review() (
     return 1
   fi
 
-  local prompt text json
-  prompt="$dir/reviewer.prompt"; review_prompt "$issue" "$pr" "$merge_base" "$head" "$prompt"
-  text=$(run_agent "$issue" reviewer "$FACTORY_AGENTS/factory-reviewer.md" "$prompt")
-  case $? in 4) say "#$issue: a usage limit stopped the review"; return 2 ;; esac
-  json=$(agent_json "$text") && verdict_ok "$json" || {
-    set_status "$head" failure "the review returned no valid verdict"
-    record "$issue" failed "$category" "the review returned no valid verdict" "$pr"
-    return 1
-  }
-  jq -c . <<<"$json" >"$dir/review.json"
+  # A rebase moves every sha but not the change itself, so the review is
+  # reused exactly while `git patch-id --verbatim` says it is the same patch.
+  local patch_id
+  patch_id=$(git diff "$merge_base" "$head" | git patch-id --verbatim | cut -d' ' -f1)
+  local json
+  if [ "$(jq -r '.patch_id // ""' "$dir/review.json" 2>/dev/null)" = "$patch_id" ] &&
+     [ -n "$patch_id" ]; then
+    say "#$issue: the change is the same patch — keeping the review it already had"
+    json=$(jq -c 'del(.patch_id)' "$dir/review.json")
+  else
+    local prompt text
+    prompt="$dir/reviewer.prompt"; review_prompt "$issue" "$pr" "$merge_base" "$head" "$prompt"
+    text=$(run_agent "$issue" reviewer "$FACTORY_AGENTS/factory-reviewer.md" "$prompt")
+    case $? in 4) say "#$issue: a usage limit stopped the review"; return 2 ;; esac
+    json=$(agent_json "$text") && verdict_ok "$json" || {
+      set_status "$head" failure "the review returned no valid verdict"
+      record "$issue" failed "$category" "the review returned no valid verdict" "$pr"
+      return 1
+    }
+    jq -c --arg patch "$patch_id" '. + {patch_id: $patch}' <<<"$json" >"$dir/review.json"
+  fi
   if [ "$(jq -r .verdict <<<"$json")" = blocked ]; then
     set_status "$head" failure "the review blocks the merge"
     record "$issue" blocked "$category" "$(jq -r '[.findings[] | select(.severity == "blocking") | .claim] | join("; ")' <<<"$json")" "$pr"
@@ -383,8 +432,40 @@ check_and_review() (
 
   set_status "$head" success "checked: $proof"
   record "$issue" checked "$category" "$proof" "$pr"
+  # What a merge may rely on, and the commits it was true for. merge.sh checks
+  # every one of these against GitHub again before it writes anything.
+  jq -n --argjson issue "$issue" --argjson pr "$pr" --arg category "$category" \
+    --arg head "$head" --arg base_sha "$(git rev-parse "origin/$base")" \
+    --arg merge_base "$merge_base" --arg proof "$proof" --arg patch "$patch_id" \
+    --arg at "$(date -u +%FT%TZ)" \
+    '{issue: $issue, pr: $pr, category: $category, head: $head, base_sha: $base_sha,
+      merge_base: $merge_base, proof: $proof, patch_id: $patch, at: $at}' \
+    >"$dir/checked.json"
   return 0
 )
+
+# merge_checked <issue> <category> <base>: hand a checked PR to merge.sh.
+# Returns 0 merged, 1 left for later, 2 the queue must stop.
+merge_checked() {
+  local issue=$1 category=$2 base=$3 why pr
+  pr=$(jq -r .pr "$(state_dir)/issues/$issue/checked.json" 2>/dev/null)
+  if why=$(bash "$here/merge.sh" ready "$issue" 2>&1); then
+    bash "$here/merge.sh" merge "$issue" >/dev/null && return 0
+    return 1
+  fi
+  if grep -q 'moved since the checks ran' <<<"$why"; then
+    say "#$issue: the default branch moved — updating the branch and checking again"
+    update_branch "$issue" "$pr"; case $? in 2) return 2 ;; esac
+    check_and_review "$issue" "$pr" "$category" "$base"; case $? in
+      0) bash "$here/merge.sh" merge "$issue" >/dev/null && return 0; return 1 ;;
+      2) return 2 ;;
+      *) return 1 ;;
+    esac
+  fi
+  say "#$issue: checked, not merged yet"
+  printf '%s\n' "$why" >&2
+  return 1
+}
 
 record() {  # record <issue> <state> <category> <detail> <pr>
   local dir; dir="$(state_dir)/issues/$1"; mkdir -p "$dir"
@@ -410,11 +491,19 @@ run() {
   [ -n "$base" ] || { say "run: cannot read the default branch"; return 1; }
   git fetch --quiet origin "$base" || { say "run: cannot fetch $base"; return 1; }
   trust_config "$base" || return 1
+  # Before anything else, and before the switch is even read: a merge that
+  # broke the default branch comes back out whether the factory is on or off.
+  bash "$here/merge.sh" watch >/dev/null 2>&1
 
   local limit worked=0 issue category
   limit=$(setting .limits.issues_per_run 3)
+  local waiting cap
+  cap=$(setting .merge.checked_prs_waiting 3)
   for issue in ${only:-$(queue)}; do
     [ "$worked" -lt "$limit" ] || { say "run: $limit issues this run, stopping"; break; }
+    waiting=$(waiting_to_merge)
+    [ "$waiting" -lt "$cap" ] ||
+      { say "run: $waiting checked PR(s) waiting to merge, the limit is $cap — stopping"; break; }
     switched_on || break
     budget_left "$issue"; case $? in 2) break ;; 1) continue ;; esac
     category=$(preflight "$issue") || continue
@@ -424,6 +513,10 @@ run() {
     # label, because an issue nothing was recorded against is not done with
     [ "$result" = 2 ] && break
     [ "$result" = 3 ] && { say "#$issue: left in the queue, nothing was recorded"; continue; }
+    if [ "$result" = 0 ] && [ "$dry" != true ]; then
+      merge_checked "$issue" "$category" "$base"
+      [ $? = 2 ] && break
+    fi
     [ "$dry" = true ] || unlabel "$issue"
   done
 }
@@ -432,7 +525,23 @@ report() {
   local dir; dir="$(state_dir)/issues"
   printf 'anorak-factory — %s\n' "$(gh api repos/{owner}/{repo} --jq .full_name 2>/dev/null)"
   if switched_on 2>/dev/null; then printf 'switch: on\n'; else printf 'switch: off\n'; fi
-  printf 'spent today: $%s of $%s\n\n' "$(spent)" "$(setting .limits.usd_per_day 8)"
+  local pause_name pause_value
+  pause_name=$(setting .merge.pause_variable ANORAK_FACTORY_MERGING)
+  pause_value=$(gh api "repos/{owner}/{repo}/actions/variables/$pause_name" --jq .value 2>/dev/null)
+  printf 'merging: %s\n' "${pause_value:-paused (unreadable)}"
+  printf 'spent today: $%s of $%s\n' "$(spent)" "$(setting .limits.usd_per_day 8)"
+  printf 'waiting to merge: %s of %s allowed before new work stops\n' \
+    "$(waiting_to_merge)" "$(setting .merge.checked_prs_waiting 3)"
+  if [ -f "$(merge_log)" ]; then
+    printf 'merged today: %s\n' "$(jq -s --arg day "$(date -u +%F)" \
+      '[.[] | select(.event == "merged") | select(.at | startswith($day))] | length' "$(merge_log)")"
+    local reverts
+    reverts=$(jq -sr '[.[] | select(.event == "reverted")] | .[-3:] | reverse
+                      | .[] | "revert   #" + (.issue | tostring) + "  " + .sha[0:9] + "  " + .at' \
+      "$(merge_log)" 2>/dev/null)
+    [ -n "$reverts" ] && printf '\n%s\n' "$reverts"
+  fi
+  printf '\n'
   [ -d "$dir" ] || { printf 'nothing run yet\n'; return 0; }
   jq -r '[.state, ("#" + (.issue | tostring)), (if .pr then "PR #" + (.pr | tostring) else "no PR" end),
           .category, ("$" + (.usd | tostring)), .detail] | @tsv' "$dir"/*/run.json 2>/dev/null |
