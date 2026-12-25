@@ -74,11 +74,12 @@ could change.
    ```
 
 5. **Create the two switches, both off.** Repository variables, because they
-   can be read and changed from anywhere without touching the repo, and the
-   **agents'** token cannot write them — it has no Variables permission, so
-   nothing an agent does can switch itself on or clear a pause. The runner's
-   own credentials do write `ANORAK_FACTORY_MERGING`, because pausing after a
-   revert is the one thing it has to be able to do without a person:
+   can be read and changed from anywhere without touching the repo. The runner
+   writes `ANORAK_FACTORY_MERGING` itself, because pausing after a revert is
+   the one thing it must be able to do without a person. Note what that means
+   with the agent on the owner's own credentials: an agent run can write them
+   too. Only a separate token without the Variables permission takes that
+   away, and step 7 says when that is worth it:
 
    ```bash
    gh api repos/{owner}/{repo}/actions/variables -f name=ANORAK_FACTORY -f value=off
@@ -111,9 +112,11 @@ could change.
      missing items; without real tests there is nothing standing between an
      agent and the default branch.
    - **branch** — the default branch needs a ruleset that requires a pull
-     request and refuses force pushes, so the agents' token can neither merge
-     nor push there. On a **private** repo those rules need a paid GitHub plan;
-     say so rather than suggesting a workaround.
+     request and refuses force pushes, with an empty bypass list. That keeps an
+     *accidental* push off the branch; see above for what it does not keep off.
+     `unknown` means the bypass list could not be read, which is not a pass. On
+     a **private** repo those rules need a paid GitHub plan; say so rather than
+     suggesting a workaround.
    - **token** — `missing` only when there is no agent token *and* `gh` is not
      logged in, which means nothing can reach GitHub at all. A token of its own
      is optional: see step 7.
@@ -122,12 +125,9 @@ could change.
    What stands in place of a sandbox, and it is worth knowing exactly what each
    one covers:
 
-   - **The default branch's rules.** This is the boundary that holds, and with
-     the agent running as the owner it is the only one between a run and the
-     default branch: a pull request required, force pushes refused, and
-     **nothing in the bypass list**, because a ruleset the agent's own identity
-     can bypass is not a rule. The gate reads the bypass actors and refuses on
-     any.
+   - **The default branch's rules** — a pull request required, force pushes
+     refused, nothing in the bypass list, which the gate checks and refuses on.
+     Read the next paragraph before counting on them.
    - **The command list** (`agent.bash`). Not a fence of any kind. `python3 -c`
      can open a socket, `git -c alias.x='!<command>' x` runs a shell, and
      `make` runs whatever the Makefile says, so **a steered run can send what
@@ -143,6 +143,27 @@ could change.
      from the default branch, never from the branch the agent worked on.
    - **The switch.** Nothing runs until you turn it on, and merging is a second
      switch of its own.
+
+   **What the rules do not cover, in the default setup.** With the agent on the
+   owner's own credentials it can call GitHub as the owner, and `agent.bash`
+   allows `gh *` because `anorak:create-pr` needs it. So a steered or badly
+   confused run could merge its own pull request (a `pull_request` rule with no
+   required approval permits the author to merge), set either switch to `on`,
+   post its own commit status, or — if the owner is an admin — delete the
+   ruleset and push to the default branch directly. **In owner mode the review,
+   the speed limit, the tamper guard and the pause are rules the factory
+   follows, not walls it cannot cross.** They stop mistakes and they record
+   what happened; they do not stop a run that has been steered into going
+   around them.
+
+   Three things make that an acceptable trade for a factory running on
+   someone's own machine, and they are worth being honest about: the issues it
+   acts on come only from members and collaborators, it runs only while the
+   owner has switched it on, and everything it does is in git. If any of those
+   does not hold for a repo — a public repo taking issues from anyone, a shared
+   runner, a repo where an unreviewed merge would reach production — use a
+   separate token (step 7) and require an approval on the default branch, which
+   together do make them walls.
 
    If that is not enough for a given repo, put a `sandbox` block back in
    `.claude/anorak-factory-agent.json` — `check-setup.sh` accepts one and says

@@ -73,9 +73,11 @@ as off.
 sandbox profile into the repo and creates the switch as `off`; `check-setup.sh`
 is the gate it reports from, in the same shape as `check-readiness.sh` (pass /
 missing / unknown, `--json`, exit 0, 1 or 2). An unknown is not a pass there,
-so the factory stays off until the readiness audit passes in full, the default
-branch has a ruleset requiring a pull request and refusing force pushes, and
-the agents' token authenticates without being able to read repo settings.
+so the factory stays off until the readiness audit passes in full and the
+default branch has a ruleset requiring a pull request, refusing force pushes,
+with a bypass list the gate could read and found empty. The credentials row
+reports which identity the agent uses rather than gating on it, because neither
+identity is a boundary.
 
 **There is no sandbox, by the repo owner's decision, and the docs have to keep
 saying so.** The agent profile (`templates/agent-settings.json`) is
@@ -87,12 +89,24 @@ credentials if issue text steers it into trying. Never write otherwise in a
 skill, a README or a PR body — claiming a fence that is not there is worse than
 not having one.
 
-What is left: the default branch's rules, the tamper guard over CI, hooks and
+What is left: the default branch's rules (the gate reads their bypass actors
+and treats an unreadable list as unknown), the tamper guard over CI, hooks and
 `.claude/`, the config, definitions and profile read from the default branch
-rather than the agent's branch, and the two switches. The branch rules are the
-one that genuinely holds, which is why the gate reads their bypass actors — the
-agent runs as the repo's owner by default, and a ruleset an admin may bypass is
-no rule at all when the agent *is* the admin.
+rather than the agent's branch, and the two switches.
+
+**None of those is a wall in the default setup, and no document here may say
+otherwise.** The agent runs with the owner's own `gh`, and `agent.bash` allows
+`gh *` because `anorak:create-pr` needs it, so a steered run could merge its
+own pull request, write either switch, post its own commit status, or — the
+owner being an admin — delete the ruleset and push to the default branch. The
+review, the speed limit, the tamper guard and the pause are rules the factory
+follows, not limits it cannot cross: they stop mistakes and they record what
+happened. The owner accepted that for a factory on their own machine, on the
+grounds that issues come only from members, it runs only when switched on, and
+everything is in git. A repo where that does not hold wants a separate token
+plus a required approval, which do make them walls. The implementer's
+definition therefore states its prohibitions as rules and never claims a
+credential refuses them.
 
 The agent token is optional and is not a boundary. A shell command reads
 `~/.config/gh` and acts as the owner whatever the environment says, so a token
@@ -176,7 +190,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 165 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 170 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
