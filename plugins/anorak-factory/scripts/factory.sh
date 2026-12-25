@@ -74,22 +74,42 @@ switched_on() {
 ledger() { printf '%s/usage.jsonl' "$(state_dir)"; }
 merge_log() { printf '%s/merges.jsonl' "$(state_dir)"; }
 
-# waiting_to_merge: checked pull requests that have not been merged. Too many
-# of them means the merges are the bottleneck, and taking more issues on would
-# only make the pile deeper.
+# waiting_to_merge: checked pull requests still open. Too many of them means
+# the merges are the bottleneck, and taking more issues on would only make the
+# pile deeper. GitHub decides, not the factory's own log: a pull request a
+# person merged or closed is finished, however it was finished, and counting
+# the log alone would hold the queue shut for good.
 waiting_to_merge() {
-  local file issue count=0
+  local file pr count=0
   for file in "$(state_dir)"/issues/*/checked.json; do
     [ -f "$file" ] || continue
-    issue=$(jq -r .issue "$file")
-    if [ -f "$(merge_log)" ] && jq -se --argjson i "$issue" \
-        '[.[] | select(.event == "merged" and .issue == $i)] | length > 0' \
-        "$(merge_log)" >/dev/null 2>&1; then
-      continue
-    fi
+    pr=$(jq -r '.pr // empty' "$file")
+    [ -n "$pr" ] || continue
+    [ "$(gh api "repos/{owner}/{repo}/pulls/$pr" --jq .state 2>/dev/null)" = open ] || continue
     count=$((count + 1))
   done
   printf '%s' "$count"
+}
+
+# retry_checked <base>: the checked pull requests of earlier runs. Their issues
+# have already lost the label, so nothing else would ever come back to them —
+# and being unmerged is the normal state while merging is paused, the day's
+# allowance is used up, or the last merge's checks are still running.
+retry_checked() {
+  local base=$1 file issue pr category state
+  for file in "$(state_dir)"/issues/*/checked.json; do
+    [ -f "$file" ] || continue
+    issue=$(jq -r .issue "$file"); pr=$(jq -r '.pr // empty' "$file")
+    category=$(jq -r '.category // ""' "$file")
+    state=$(gh api "repos/{owner}/{repo}/pulls/$pr" --jq .state 2>/dev/null)
+    case $state in
+      open) ;;
+      "") say "#$issue: cannot read PR #$pr — leaving its evidence alone"; continue ;;
+      *) say "#$issue: PR #$pr is $state, nothing left to merge"; rm -f "$file"; continue ;;
+    esac
+    merge_checked "$issue" "$category" "$base" || [ $? != 2 ] || return 2
+  done
+  return 0
 }
 
 spend() {  # spend <issue> <stage> <usd>
@@ -434,8 +454,12 @@ check_and_review() (
   record "$issue" checked "$category" "$proof" "$pr"
   # What a merge may rely on, and the commits it was true for. merge.sh checks
   # every one of these against GitHub again before it writes anything.
+  # base_sha is the base the branch actually contains, not the tip as it stood
+  # when this run fetched: a branch that is behind would otherwise record the
+  # new tip, `ready` would see no movement, and GitHub would merge a
+  # combination nothing ever checked.
   jq -n --argjson issue "$issue" --argjson pr "$pr" --arg category "$category" \
-    --arg head "$head" --arg base_sha "$(git rev-parse "origin/$base")" \
+    --arg head "$head" --arg base_sha "$merge_base" \
     --arg merge_base "$merge_base" --arg proof "$proof" --arg patch "$patch_id" \
     --arg at "$(date -u +%FT%TZ)" \
     '{issue: $issue, pr: $pr, category: $category, head: $head, base_sha: $base_sha,
@@ -453,7 +477,10 @@ merge_checked() {
     bash "$here/merge.sh" merge "$issue" >/dev/null && return 0
     return 1
   fi
-  if grep -q 'moved since the checks ran' <<<"$why"; then
+  # Only when it is the one thing in the way: `why` lists every reason, and
+  # rebasing costs a model call that a paused switch or a used-up allowance
+  # would make pointless.
+  if [ "$(grep -c . <<<"$why")" = 1 ] && grep -q 'moved since the checks ran' <<<"$why"; then
     say "#$issue: the default branch moved — updating the branch and checking again"
     update_branch "$issue" "$pr"; case $? in 2) return 2 ;; esac
     check_and_review "$issue" "$pr" "$category" "$base"; case $? in
@@ -493,7 +520,9 @@ run() {
   trust_config "$base" || return 1
   # Before anything else, and before the switch is even read: a merge that
   # broke the default branch comes back out whether the factory is on or off.
-  bash "$here/merge.sh" watch >/dev/null 2>&1
+  bash "$here/merge.sh" watch
+  # Then the pull requests earlier runs left checked but unmerged.
+  retry_checked "$base" || return 0
 
   local limit worked=0 issue category
   limit=$(setting .limits.issues_per_run 3)
