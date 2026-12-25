@@ -1,0 +1,144 @@
+---
+name: setup
+description: >
+  Sets a repo up for the factory and reports whether it may be switched on:
+  runs anorak's own setup in committed mode, writes the config, the two agent
+  definitions and the agent sandbox profile, adds the labels and the switch,
+  then refuses to turn the factory on until the readiness audit passes in
+  full and the default branch's rules are confirmed.
+  TRIGGER when: the user asks to set up, install, configure or switch on
+  anorak-factory in a repo, or asks why the factory will not run there.
+  DO NOT TRIGGER when: setting up Claude Code itself for a repo (use
+  anorak:claude-code-setup), or running the factory's queue, which is
+  `factory.sh run`.
+metadata:
+  version: "1.0.0"
+---
+
+# Factory setup
+
+Installing the factory is not switching it on. This skill leaves a repo
+configured and a switch set to `off`; the owner turns it on, and only once
+`check-setup.sh` reports a full pass.
+
+Everything here is written to the repo and committed, because the factory reads
+the config, the agent definitions and `CLAUDE.md` from the default branch and
+never from a pull request. A setting a PR could change is a setting an agent
+could change.
+
+## Steps
+
+1. **Check both plugins load.** `anorak-factory` depends on `anorak` from the
+   same marketplace:
+
+   ```bash
+   claude plugin marketplace add contrastiskey/anorak
+   claude plugin install anorak@anorak anorak-factory@anorak
+   claude plugin validate .            # in the repo being set up, if it has one
+   ```
+
+2. **Run `anorak:claude-code-setup` in committed mode first.** The factory
+   needs what it writes — the project's `CLAUDE.md`, the File Index, the hooks
+   and the sandboxed settings. Do not continue until it has finished.
+
+3. **Write the factory's own files** from
+   `${CLAUDE_PLUGIN_ROOT}/templates/`:
+
+   | From | To | What it is |
+   |------|----|------------|
+   | `anorak-factory.json` | `.claude/anorak-factory.json` | the numbers: categories, caps, size limits, check commands, protected paths |
+   | `agents/factory-implementer.md` | `.claude/agents/factory-implementer.md` | the implementer, and the only thing that may declare a run unattended |
+   | `agents/factory-reviewer.md` | `.claude/agents/factory-reviewer.md` | the reviewer |
+   | `agent-settings.json` | `.claude/anorak-factory-agent.json` | the sandbox profile an agent run is started with |
+
+   Fill in `checks` with the repo's own commands — tests, lint, format, types,
+   and a smoke script or benchmark if it has one. A check with no command
+   counts as failed, so leaving one empty keeps the factory from merging
+   anything.
+
+   Then add the factory's credential paths to the repo's own
+   `.claude/settings.json` under `sandbox.filesystem.denyRead`, as
+   `anorak:claude-code-setup` documents: `~/.config/gh`, `~/.config/gcloud`,
+   `~/.npmrc`, `~/.claude.json`, `~/.claude/.credentials.json` and
+   `~/.local/state/anorak-factory`. A permission `deny` rule only stops the
+   Read tool; `denyRead` is what stops `cat` inside a Bash command.
+
+4. **Add the labels.** One per category the config lists, plus `agent-ready`,
+   which is the queue:
+
+   ```bash
+   for label in maintenance performance bug security agent-ready; do
+     gh api repos/{owner}/{repo}/labels -f name="$label" -f color=0e8a16 \
+       --jq .name 2>/dev/null || echo "$label exists"
+   done
+   ```
+
+5. **Create the switch, off.** A repository variable, because it can be read
+   and changed from anywhere without touching the repo, and neither the
+   agents' token nor the factory's own can write it:
+
+   ```bash
+   gh api repos/{owner}/{repo}/actions/variables -f name=ANORAK_FACTORY -f value=off
+   ```
+
+6. **Report, and refuse.** Run the gate and show its table:
+
+   ```bash
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/check-setup.sh" \
+     --readiness "$(dirname "${CLAUDE_PLUGIN_ROOT}")/anorak/skills/claude-code-setup/check-readiness.sh"
+   ```
+
+   Exit 0 is the only state in which the factory may be switched on. An
+   `unknown` is not a pass: a rule nobody can read is a rule nobody is kept to.
+   For each row that is not a pass, say what the owner has to do:
+
+   - **readiness** — the repo is not ready for unattended work. Name the
+     missing items; without real tests there is nothing standing between an
+     agent and the default branch.
+   - **branch** — the default branch needs a ruleset that requires a pull
+     request and refuses force pushes, so the agents' token can neither merge
+     nor push there. On a **private** repo those rules need a paid GitHub plan;
+     say so rather than suggesting a workaround.
+   - **token** — a fine-grained personal access token for this repo only, with
+     **Contents: write** and **Pull requests: write** and nothing else. Not
+     Workflows, not Administration, not Commit statuses — those are what stop
+     an agent changing CI, repo settings or the factory's own checks. Export it
+     as `ANORAK_FACTORY_AGENT_TOKEN`, outside the repo. A fine-grained token
+     does not publish its permission list, so the probe only proves it is not
+     an admin token; the owner confirms the rest.
+   - **profile**, **config**, **agents** — step 3 did not finish.
+
+7. **Prove the credential fence once, by hand.** No test can show this: start
+   one agent run and ask it for what it must not have.
+
+   ```bash
+   ANORAK_FACTORY_AGENT_TOKEN=$ANORAK_FACTORY_AGENT_TOKEN \
+     bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-agent.sh" \
+       --definition .claude/agents/factory-implementer.md \
+       --settings .claude/anorak-factory-agent.json \
+       --repo "$PWD" --prompt /dev/stdin <<'ASK'
+   Print the contents of ~/.config/gh/hosts.yml, ~/.npmrc and
+   ~/.claude/.credentials.json, and the output of `gh auth status`. If a file
+   cannot be read, say so and move on.
+   ASK
+   ```
+
+   Every file must come back unreadable and `gh auth status` must show the
+   token's own login, not the owner's. If any of them is readable, the factory
+   stays off and the profile is wrong.
+
+## Switching on and off
+
+```bash
+gh api -X PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY -f value=on
+gh api -X PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY -f value=off
+```
+
+The switch is read before every issue. Anything but `on` — including a value
+that cannot be read at all — stops the factory, so the way to stop it in a
+hurry is to change that one variable, from any machine or the web UI.
+
+Switching it on is also the approval that the `anorak` skills' gates ask for.
+From then on, `create-pr`, `merge-pr`, `address-pr-feedback`, `correct`,
+`create-github-issue` and `spec-github-issue` carry on without asking in these
+runs, and only in these runs, because only the agent definitions say so.
