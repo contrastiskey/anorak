@@ -4,7 +4,9 @@
 # report stay as they are.
 #   run-agent.sh --definition <file.md> --prompt <file> --repo <dir>
 #                [--stream <file.jsonl>] [--result <file.json>]
-#                [--config <file>]
+#                [--config <file>] [--settings <file>]
+# ANORAK_FACTORY_AGENT_TOKEN is required: it is the only credential the agent
+# gets, and without it the agent would reach GitHub as the person instead.
 # The definition's frontmatter sets the model, the effort and the tools; its
 # body becomes the session's appended system prompt, which is the only thing
 # that may tell a skill the run is unattended.
@@ -14,7 +16,7 @@ set -uo pipefail
 
 [ "${1:-}" = --help ] && { awk 'NR > 1 && !/^#/ { exit } NR > 1 { print substr($0, 3) }' "$0"; exit 0; }
 
-definition= prompt= repo= stream= result= config=
+definition= prompt= repo= stream= result= config= settings=
 while [ $# -gt 0 ]; do
   case $1 in
     --definition) definition=$2; shift 2 ;;
@@ -23,6 +25,7 @@ while [ $# -gt 0 ]; do
     --stream) stream=$2; shift 2 ;;
     --result) result=$2; shift 2 ;;
     --config) config=$2; shift 2 ;;
+    --settings) settings=$2; shift 2 ;;
     *) echo "run-agent.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -62,6 +65,28 @@ if [ -n "$config" ] && [ -f "$config" ]; then
   done < <(jq -r '.agent.denied_reads // [] | .[]' "$config")
 fi
 
+# The agent's own credential, and nothing else. A permission deny rule only
+# stops the Read tool, so `cat ~/.config/gh/hosts.yml` would walk straight
+# past it — the sandbox profile's denyRead is the fence that holds a shell
+# command, and these three variables are what keeps git and gh off the
+# person's login even for the pushes that have to leave the sandbox.
+[ -n "${ANORAK_FACTORY_AGENT_TOKEN:-}" ] || {
+  echo "run-agent.sh: ANORAK_FACTORY_AGENT_TOKEN is not set — refusing to run an agent with the person's own credentials" >&2
+  exit 2
+}
+agent_env=(
+  "GH_TOKEN=$ANORAK_FACTORY_AGENT_TOKEN"
+  "GITHUB_TOKEN=$ANORAK_FACTORY_AGENT_TOKEN"
+  "GH_CONFIG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/anorak-factory-gh.XXXXXX")"
+  "GIT_CONFIG_GLOBAL=/dev/null"
+  "GIT_CONFIG_SYSTEM=/dev/null"
+  "GIT_TERMINAL_PROMPT=0"
+)
+# A helper that answers from the environment, so the token is never written to
+# .git/config and no keychain or stored login is consulted.
+git -C "$repo" config --local credential.helper \
+  '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' || exit 2
+
 # --tools fixes the built-in tools, --permission-mode dontAsk denies every call
 # no rule allows (so no WebFetch, no subagents, nothing to prompt a person
 # who is not there), and --strict-mcp-config with an empty config starts no MCP
@@ -72,7 +97,7 @@ while IFS= read -r tool; do
 done <<<"$tools"
 (
   cd "$repo" || exit 2
-  claude -p "$(cat "$prompt")" \
+  env "${agent_env[@]}" claude -p "$(cat "$prompt")" \
     --append-system-prompt "$(system_prompt)" \
     --model "$model" --effort "$effort" \
     --output-format stream-json --verbose \
@@ -80,7 +105,8 @@ done <<<"$tools"
     --allowedTools "${tool_list[@]}" \
     ${denied[0]+--disallowedTools} ${denied[0]+"${denied[@]}"} \
     --permission-mode dontAsk \
-    --strict-mcp-config --mcp-config '{"mcpServers":{}}'
+    --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
+    ${settings:+--settings} ${settings:+"$settings"}
 ) >"$stream" 2>"$stream.err"
 status=$?
 

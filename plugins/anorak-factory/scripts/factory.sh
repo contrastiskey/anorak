@@ -13,6 +13,7 @@ set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 : "${FACTORY_CONFIG:=.claude/anorak-factory.json}"
 : "${FACTORY_AGENTS:=.claude/agents}"
+: "${FACTORY_AGENT_SETTINGS:=.claude/anorak-factory-agent.json}"
 export FACTORY_CONFIG
 # shellcheck source=checks.sh
 source "$here/checks.sh"
@@ -207,6 +208,7 @@ run_agent() {
   dir="$(state_dir)/issues/$issue"; mkdir -p "$dir"
   text=$(bash "$here/run-agent.sh" --definition "$definition" --prompt "$prompt" \
     --repo "$PWD" --config "$FACTORY_CONFIG" \
+    ${FACTORY_AGENT_SETTINGS:+--settings} ${FACTORY_AGENT_SETTINGS:+"$FACTORY_AGENT_SETTINGS"} \
     --stream "$dir/$stage.jsonl" --result "$dir/$stage.result.json")
   status=$?
   spend "$issue" "$stage" "$(jq -r '.cost_usd // 0' "$dir/$stage.result.json" 2>/dev/null)"

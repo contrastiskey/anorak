@@ -1,0 +1,61 @@
+{
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": false,
+    "allowUnsandboxedCommands": false,
+    "excludedCommands": [
+      "git push *",
+      "git fetch *",
+      "git pull *"
+    ],
+    "filesystem": {
+      "denyRead": [
+        "./.env",
+        "./.env.*",
+        "./secrets",
+        "~/.ssh",
+        "~/.aws",
+        "~/.gnupg",
+        "~/.netrc",
+        "~/.pypirc",
+        "~/.cargo/credentials.toml",
+        "~/.docker/config.json",
+        "~/.config/gh",
+        "~/.config/gcloud",
+        "~/.config/anorak-factory",
+        "~/.local/state/anorak-factory",
+        "~/.npmrc",
+        "~/.claude.json",
+        "~/.claude/.credentials.json"
+      ]
+    },
+    "network": {
+      "allowLocalBinding": true,
+      "allowedDomains": [
+        "pypi.org",
+        "files.pythonhosted.org",
+        "crates.io",
+        "index.crates.io",
+        "static.crates.io",
+        "static.rust-lang.org",
+        "registry.npmjs.org",
+        "proxy.golang.org",
+        "sum.golang.org",
+        "github.com",
+        "api.github.com",
+        "*.githubusercontent.com"
+      ]
+    }
+  },
+  "permissions": {
+    "deny": [
+      "Read(~/.config/gh/**)",
+      "Read(~/.config/gcloud/**)",
+      "Read(~/.npmrc)",
+      "Read(~/.claude.json)",
+      "Read(~/.claude/.credentials.json)",
+      "Read(~/.local/state/anorak-factory/**)",
+      "Read(~/.config/anorak-factory/**)"
+    ]
+  }
+}
