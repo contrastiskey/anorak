@@ -43,8 +43,8 @@ trust_config() {
     git show "origin/$base:.claude/agents/$role.md" >"$dir/agents/$role.md" 2>/dev/null || {
       say "trust: origin/$base has no .claude/agents/$role.md"; return 1; }
   done
-  # the sandbox profile most of all: an agent that could rewrite the fence it
-  # runs behind is behind no fence
+  # the agent profile too: deny rules an agent could rewrite are no rules at
+  # all, even though they bind only its Read and Edit tools
   git show "origin/$base:.claude/anorak-factory-agent.json" >"$dir/agent-settings.json" 2>/dev/null || {
     say "trust: origin/$base has no .claude/anorak-factory-agent.json"; return 1; }
   jq -e '(.permissions.deny // []) | length > 0' "$dir/agent-settings.json" >/dev/null 2>&1 || {
