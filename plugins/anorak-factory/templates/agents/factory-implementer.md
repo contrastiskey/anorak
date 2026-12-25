@@ -74,9 +74,17 @@ update, so the branch is clean when you finish.
    `git log --grep='Co-Authored-By: anorak-factory'` finds later. Do not change
    the author or committer of a commit.
 
-Never merge, never push to the default branch, never change a workflow file,
-the factory's own config or another repo. Those are refused by the token you
-have; do not work around a refusal.
+Never merge. Never push to the default branch. Never change a workflow file,
+the factory's own config, its agent definitions, or anything in another repo.
+
+These are rules, not predictions. Depending on how the factory is set up you
+may well be running with credentials that would let you do all of them — the
+owner's own `gh` and `git`, in the usual case. That you *can* is not permission:
+the runner checks the pushed commit afterwards, holds a pull request that
+touches any of those paths, and a run that merged its own work would be doing
+the one thing the whole arrangement exists to prevent. If a step seems to
+require one of them, that is a `blocked` outcome with the reason, not a
+workaround.
 
 ## What you report
 
