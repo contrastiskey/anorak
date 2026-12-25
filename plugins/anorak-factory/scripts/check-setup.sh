@@ -19,7 +19,23 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$(git rev-parse --show-toplevel 2>/dev/null || echo .)" || exit 2
+
+# find_readiness: anorak's audit script, beside this plugin in the repo or in
+# the plugin cache, where an installed plugin sits under its own version
+# directory (<cache>/<marketplace>/<plugin>/<version>/).
+find_readiness() {
+  local candidate
+  for candidate in \
+      "$here/../../anorak/skills/claude-code-setup/check-readiness.sh" \
+      "$(ls -d "$here"/../../../anorak/*/skills/claude-code-setup/check-readiness.sh 2>/dev/null |
+         sort -V | tail -1)"; do
+    [ -n "$candidate" ] && [ -f "$candidate" ] && { printf '%s' "$candidate"; return 0; }
+  done
+  return 1
+}
+[ -n "$readiness" ] || readiness=$(find_readiness)
 config=${FACTORY_CONFIG:-.claude/anorak-factory.json}
 profile=${FACTORY_AGENT_SETTINGS:-.claude/anorak-factory-agent.json}
 agents=${FACTORY_AGENTS:-.claude/agents}
@@ -30,7 +46,7 @@ gh_err() { local m=${1##*gh: }; printf '%s' "${m%%$'\n'*}"; }
 
 # the readiness audit, which has to pass in full — its own unknowns included
 if [ -z "$readiness" ]; then
-  report unknown readiness "pass --readiness <path to anorak's check-readiness.sh>"
+  report missing readiness "anorak's check-readiness.sh not found — is the anorak plugin installed?"
 elif [ ! -f "$readiness" ]; then
   report missing readiness "no such file: $readiness"
 else
@@ -66,20 +82,26 @@ esac
 if ! [ -f "$profile" ]; then
   report missing profile "no $profile — an agent would read the person's credentials"
 else
-  # quoted, because bash would expand a bare ~ and the profile stores the
-  # tilde form the sandbox itself reads
-  want=('~/.config/gh' '~/.config/gcloud' '~/.npmrc')
+  # Every path the plugin's own template denies, not a sample of them: a
+  # profile missing ~/.ssh or Claude's own credentials is not a fence.
+  template=$here/../templates/agent-settings.json
   absent=()
-  for path in "${want[@]}"; do
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
     jq -e --arg p "$path" '.sandbox.filesystem.denyRead | index($p)' "$profile" >/dev/null 2>&1 ||
       absent+=("$path")
-  done
+  done < <(jq -r '.sandbox.filesystem.denyRead // [] | .[]' "$template" 2>/dev/null)
+  # An exclusion runs a command outside the sandbox, and a flag is enough to
+  # turn one into any command at all: `git fetch --upload-pack=<anything>`.
+  excluded=$(jq -r '[.sandbox.excludedCommands // []] | flatten | join(", ")' "$profile" 2>/dev/null)
   # no `// false` here: jq's alternative operator treats a real false as
   # absent, which would read a correct profile as a broken one
   enabled=$(jq -r '.sandbox.enabled' "$profile" 2>/dev/null)
   unsandboxed=$(jq -r '.sandbox.allowUnsandboxedCommands' "$profile" 2>/dev/null)
   if [ "$enabled" != true ] || [ "$unsandboxed" != false ]; then
     report missing profile "$profile does not keep commands in the sandbox"
+  elif [ -n "$excluded" ]; then
+    report missing profile "$profile runs these outside the sandbox: $excluded"
   elif [ ${#absent[@]} -gt 0 ]; then
     report missing profile "$profile still allows reading ${absent[*]}"
   else
@@ -127,10 +149,19 @@ elif GH_TOKEN=$ANORAK_FACTORY_AGENT_TOKEN \
      gh api repos/{owner}/{repo}/actions/permissions >/dev/null 2>&1; then
   report missing token "the token can read repo settings, so it is not limited to contents and pull requests"
 else
-  # A fine-grained token does not publish its permission list, so what it may
-  # write is unknown until it is tried; the probe above only proves it is not
-  # an admin token.
-  report unknown token "authenticates as $login and is not an admin token; confirm its permissions are Contents: write and Pull requests: write only"
+  # A fine-grained token does not publish its permission list, so the probe
+  # above only proves it is not an admin token. The rest is the owner's own
+  # check, recorded in the config against the account it was checked for — a
+  # different login means it was never checked for this token.
+  expected=$(jq -r '.agent.token_login // ""' "$config" 2>/dev/null)
+  confirmed=$(jq -r '.agent.token_confirmed' "$config" 2>/dev/null)
+  if [ -z "$expected" ] || [ "$confirmed" != true ]; then
+    report unknown token "authenticates as $login and is not an admin token; set agent.token_login to $login and agent.token_confirmed to true once its permissions are Contents: write and Pull requests: write only"
+  elif [ "$expected" != "$login" ]; then
+    report unknown token "the token authenticates as $login, but the config confirms $expected"
+  else
+    report pass token "$login, confirmed in the config, and not an admin token"
+  fi
 fi
 
 missing=$(printf '%s\n' "${rows[@]}" | grep -c '^missing')

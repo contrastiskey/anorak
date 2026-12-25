@@ -23,6 +23,8 @@
     "changed_lines": 400
   },
   "agent": {
+    "token_login": null,
+    "token_confirmed": false,
     "denied_reads": [
       "~/.config/gh/**",
       "~/.config/gcloud/**",
