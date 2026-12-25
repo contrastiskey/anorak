@@ -74,8 +74,11 @@ could change.
    ```
 
 5. **Create the two switches, both off.** Repository variables, because they
-   can be read and changed from anywhere without touching the repo, and
-   neither the agents' token nor the factory's own can write them:
+   can be read and changed from anywhere without touching the repo, and the
+   **agents'** token cannot write them — it has no Variables permission, so
+   nothing an agent does can switch itself on or clear a pause. The runner's
+   own credentials do write `ANORAK_FACTORY_MERGING`, because pausing after a
+   revert is the one thing it has to be able to do without a person:
 
    ```bash
    gh api repos/{owner}/{repo}/actions/variables -f name=ANORAK_FACTORY -f value=off
@@ -86,6 +89,9 @@ could change.
    governs only the last step, so the factory can work through its queue and
    leave checked pull requests for a person while merging stays paused — which
    is how to start. A revert pauses it again, and only the owner clears that.
+   If the runner cannot write the variable, a pause still holds through a local
+   marker in the state directory and `merge.sh` says so loudly; clear it by
+   resuming, not by deleting the file.
 
 6. **Report, and refuse.** Run the gate and show its table:
 
@@ -170,9 +176,16 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" resume      # after a revert, the 
 ```
 
 `run` calls `watch` itself before it reads either switch, so a queue run undoes
-a bad merge before doing anything else. Put `watch` on its own schedule as well
+a bad merge before doing anything else, and then retries the pull requests
+earlier runs left checked but unmerged. Put `watch` on its own schedule as well
 — every 10 minutes is enough — because a merge that breaks the branch should
 not wait for the next queue run, and a revert is not work the switch governs.
+
+A revert is two steps: `watch` opens a pull request that undoes the merge, and
+a later pass merges it once its own checks pass. Until that lands, the default
+branch is still broken, so `watch` keeps saying what it is waiting for rather
+than going quiet. A revert that will not merge — a conflict, a refused
+mergeability — stops there and says so; that one needs a person.
 
 ## Switching on and off
 
