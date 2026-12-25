@@ -10,7 +10,7 @@ description: >
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "9.1.0"
+  version: "10.0.0"
 ---
 
 # Claude Code Setup
@@ -207,7 +207,7 @@ standard will change the files below.** Then, for every existing file:
 | File | What happens | What is kept |
 |------|--------------|--------------|
 | `CLAUDE.md` | restructured into the standard sections; receives the overview's HOW content, and its own `## Procedures` section moves out | every rule, key file and command (rules the template lacks become extra numbered rules; architecture moves to `codebase-overview`, procedures to `project-procedures`) |
-| `.claude/settings.json` | merged | every existing key, permission, sandbox setting, hook, plugin and marketplace; only superseded hook entries and an anorak `statusLine` are removed, missing `sandbox` entries are added |
+| `.claude/settings.json` | merged | every existing key, permission, hook, plugin and marketplace, including a `sandbox` block the project already had; only superseded hook entries and an anorak `statusLine` are removed |
 | `.claude/statusline.sh` | **deleted** (the home status line replaces it) | nothing |
 | `.claude/skills/codebase-overview/SKILL.md` | reordered into the standard sections; HOW sections moved to CLAUDE.md or `project-procedures`; File Index added; `check-index.sh` and `index-ignore` added next to it | all content (WHAT here, HOW in the other two), plus leftovers from deleted skills |
 | `.claude/skills/project-procedures/SKILL.md` | written from the procedures found in the overview and in CLAUDE.md | every step, as it was written, minus what no longer matches the code |
@@ -289,7 +289,7 @@ asked for one.
 ### `.claude/settings.json`
 
 Start from the template. When the file exists, **merge**: keep every existing
-key and permission, add missing template entries (including each `sandbox`
+key and permission, add missing template entries (including each `deny`
 entry), and add the `anorak` marketplace and `anorak@anorak`
 plugin next to any existing ones. Remove only superseded hook entries.
 
@@ -309,38 +309,39 @@ both forms, bare and with ` *` (e.g. `Bash(cargo test)` and `Bash(cargo test *)`
 | Go | `go build`, `go vet`, `go test`, `go fmt`, `go mod tidy`, `go mod download`, plus `golangci-lint run` when the repo configures it. Never `go run`, `go generate` or `go install` |
 | Makefile | `Bash(make <target>)` for each local-only target (format, test, coverage, install, run). **Never** deploy, publish, release or anything touching production |
 
-| Secrets present | Add to `deny` | Add to `sandbox.filesystem.denyRead` |
-|-----------------|---------------|--------------------------------------|
-| `local_settings.py` | `Read(./local_settings.py)`, `Edit(./local_settings.py)` | `./local_settings.py` |
-| other secrets files | `Read(./<path>)` and `Edit(./<path>)` | `./<path>` |
+| Secrets present | Add to `deny` |
+|-----------------|---------------|
+| `local_settings.py` | `Read(./local_settings.py)`, `Edit(./local_settings.py)` |
+| other secrets files | `Read(./<path>)` and `Edit(./<path>)` |
 
-Read deny rules stop the Read tool and obvious `cat <file>` commands, but not
-a script that opens the file; `sandbox.filesystem.denyRead` stops every
-sandboxed command. The template's sandbox:
+**What a deny rule does and does not do.** It stops the Read and Edit tools and
+an obvious `cat <file>`, and nothing else: `python -c
+"print(open('.env').read())"`, a test that loads the file, or any script that
+opens it all go straight through, because the rule binds the tool and not the
+process. The template denies `.env*`, `secrets/` and the home credential stores
+(`~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.npmrc`, Claude's own credentials and
+the rest) on that understanding: they keep Claude from reaching for them, they
+do not keep a program from reading them.
 
-- Runs every Bash command sandboxed. `autoAllowBashIfSandboxed: false` keeps
-  the allow rules and prompts above in charge; the sandbox is a second fence.
-- `allowUnsandboxedCommands: false`: Claude can't retry a blocked command
-  outside the sandbox (an allow rule like `Bash(cat *)` would approve that
-  retry). Only `excludedCommands` run outside it: `docker` and git network
-  commands (they don't work sandboxed); none of them is allowed, so they prompt.
-- Denies reads of `.env*`, `secrets/` and the home-dir credential stores
-  (`~/.ssh`, `~/.aws`, ...); writes are limited to the project and temp dir.
-- Allows only package-registry and GitHub hosts; any other host prompts, and
-  dev servers can bind local ports.
+There is no `sandbox` block, which is a deliberate trade and worth naming. A
+sandbox is the only thing that holds a command rather than a tool call — it is
+what stops the script above, limits where a command may write, and limits which
+hosts it may reach. Without one, the allow list and the prompts are the whole
+fence: a command you approve can do anything your shell can do. The allow list
+is therefore read-only commands plus `git add` and `git commit`, and that is
+why a broad rule like `Bash(git *)` is listed as a finding above rather than
+added for convenience — it would approve `git fetch --upload-pack='<any
+command>'`.
 
-Per project, add to the sandbox only what its workflows need: a private
-registry or mirror to `network.allowedDomains`, a tool that can't run
-sandboxed (e.g. `gcloud *`, `psql *`) to `excludedCommands`. Testcontainers
-needs the Docker socket (`network.allowUnixSockets`), which gives sandboxed
-commands full Docker access, so ask before adding it. Go keeps its module and
-build caches outside the project (`go env GOMODCACHE GOCACHE`; by default
-`~/go/pkg/mod`, plus `~/Library/Caches/go-build` on macOS or
-`~/.cache/go-build` on Linux), where sandboxed commands can't write. Ask
-before adding them to `filesystem.allowWrite`: it lets sandboxed commands
-change cached code that builds outside the sandbox also use. On Linux and
-WSL2 the sandbox needs `bubblewrap` and `socat`; without them commands run
-unsandboxed with the normal prompts.
+If a project needs the fence back, add a `sandbox` block with `enabled: true`,
+`autoAllowBashIfSandboxed: true` so sandboxed commands stop prompting,
+`filesystem.denyRead` for the same paths as `deny`, and
+`network.allowedDomains` for the registries it uses. Note what that costs:
+commands cannot write outside the project and the temp directory, which breaks
+toolchains that keep caches in the home directory (`go env GOMODCACHE GOCACHE`,
+`~/.cargo`, `~/Library/Caches`), and git network commands and `docker` do not
+work inside it at all. On Linux and WSL2 it needs `bubblewrap` and `socat`, and
+without them commands run unsandboxed anyway.
 
 Validate with `jq . .claude/settings.json`.
 
