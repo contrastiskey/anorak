@@ -861,6 +861,21 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
         _, argv = self.run_agent()
         self.assertEqual(self.flag(argv, "--settings"), [str(self.settings)])
 
+    def test_an_empty_command_list_is_refused_not_widened(self):
+        # a config without agent.bash would otherwise grant a bare `Bash`
+        config = json.loads(self.config.read_text())
+        config["agent"]["bash"] = []
+        self.config.write_text(json.dumps(config))
+        result, argv = self.run_agent()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("lists no agent.bash commands", result.stderr)
+        self.assertEqual(argv, [])
+
+    def test_the_persons_own_settings_do_not_reach_the_agent(self):
+        # --allowedTools adds to whatever the loaded settings allow
+        _, argv = self.run_agent()
+        self.assertEqual(self.flag(argv, "--setting-sources"), ["project"])
+
     def test_a_definition_without_a_model_is_not_run(self):
         definition = self.repo / "thin.md"
         definition.write_text("---\nname: thin\n---\n\nNo model here.\n")
@@ -1095,8 +1110,8 @@ class AgentProfile(unittest.TestCase):
         for needed in ("git *", "python3 *", "make *"):
             self.assertIn(needed, patterns)
 
-    def test_the_obvious_ways_out_are_not_granted(self):
-        # what it does buy: reading a secret is not the same as sending one
+    def test_the_obvious_reaches_are_not_granted(self):
+        # this buys legibility, not safety: python3 -c opens a socket anyway
         patterns = " ".join(self.CONFIG["agent"]["bash"])
         for tool in ("curl", "wget", "nc ", "ssh ", "scp ", "rsync", "ftp"):
             with self.subTest(tool=tool):
@@ -1253,6 +1268,7 @@ class Setup(FactoryCase):
         readiness.chmod(0o755)
         code, items = self.check("--readiness", str(readiness))
         self.assertEqual(code, 0, items)
+        self.assertEqual(items["bash"][0], "pass")
         self.assertTrue(all(status == "pass" for status, _ in items.values()), items)
 
     def test_the_whole_deny_set_is_required_not_a_sample(self):
@@ -1281,6 +1297,36 @@ class Setup(FactoryCase):
         kind, detail = self.check()[1]["profile"]
         self.assertEqual(kind, "pass")
         self.assertIn("sandbox of its own", detail)
+
+    def test_a_sandbox_key_does_not_excuse_a_missing_deny_rule(self):
+        # the sandbox branch used to come first, so {"sandbox": {}} passed
+        self.install()
+        profile = json.loads(self.profile.read_text())
+        profile["permissions"]["deny"].remove("Read(~/.config/gh/**)")
+        for sandbox in ({}, {"enabled": False}, {"enabled": True}):
+            with self.subTest(sandbox=sandbox):
+                self.profile.write_text(json.dumps({**profile, "sandbox": sandbox}))
+                kind, detail = self.check()[1]["profile"]
+                self.assertEqual(kind, "missing")
+                self.assertIn("Read(~/.config/gh/**)", detail)
+
+    def test_a_config_without_a_command_list_is_an_unrestricted_shell(self):
+        self.install()
+        config = json.loads(self.config.read_text())
+        config["agent"]["bash"] = []
+        self.config.write_text(json.dumps(config))
+        kind, detail = self.check()[1]["bash"]
+        self.assertEqual(kind, "missing")
+        self.assertIn("unrestricted shell", detail)
+
+    def test_bash_rules_in_the_repos_own_settings_are_reported(self):
+        self.install()
+        settings = self.repo / ".claude" / "settings.json"
+        settings.write_text(json.dumps({"permissions": {"allow": [
+            "Bash(curl *)", "Bash(git status)", "Read(./x)"]}}))
+        kind, detail = self.check()[1]["bash"]
+        self.assertEqual(kind, "unknown")
+        self.assertIn("add 2 more Bash rule(s)", detail)
 
     def test_the_json_report_says_the_same_as_the_text_one(self):
         self.install()
