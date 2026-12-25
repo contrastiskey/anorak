@@ -88,8 +88,8 @@ fi
 # whatever is set here, and the work needs `python3`, `make` and `git`, each of
 # which runs arbitrary code. What a separate token still buys is narrower —
 # a confused run cannot reach another repo or a workflow file by mistake, and
-# its commits and pull requests are legibly not the person's. What stops a
-# deliberate one is the default branch's rules and the tamper guard.
+# its commits and pull requests are legibly not the person's. Nothing here
+# stops a deliberate one: what it may push or merge is GitHub's permissions.
 #
 # So: a token when there is one, the person's own gh and git when there is
 # not. On a factory running on someone's own machine the second is the normal

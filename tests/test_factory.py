@@ -1189,12 +1189,7 @@ class Setup(FactoryCase):
 
     def ready_routes(self, **overrides):
         routes = {
-            "repos/{owner}/{repo}": {**REPO_ROUTE, "private": False},
             "repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY": {"value": "off"},
-            "repos/{owner}/{repo}/rules/branches/main": [
-                {"type": "pull_request", "ruleset_id": 7},
-                {"type": "non_fast_forward", "ruleset_id": 7}],
-            "repos/{owner}/{repo}/rulesets/7": {"id": 7, "bypass_actors": []},
             "user": {"login": "factory-bot"},
             **overrides,
         }
@@ -1268,7 +1263,9 @@ class Setup(FactoryCase):
         self.assertEqual(items["agents"][0], "pass")
         self.assertEqual(items["profile"][0], "pass")
         self.assertEqual(items["switch"][0], "pass")
-        self.assertEqual(items["branch"][0], "pass")
+        # who may push or merge is GitHub's permissions, which the gate leaves alone
+        self.assertNotIn("branch", items)
+        self.assertNotIn("rules/branches", self.gh_log.read_text())
         self.assertEqual(items["readiness"][0], "missing")
         self.assertEqual(items["token"][0], "unknown")
 
@@ -1291,50 +1288,6 @@ class Setup(FactoryCase):
         self.ready_routes(**{"repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY": None})
         status = self.status()[1]["switch"]
         self.assertEqual(status, "missing")
-
-    def test_branch_rules_short_of_both_kinds_are_refused(self):
-        self.ready_routes(**{"repos/{owner}/{repo}/rules/branches/main": [
-            {"type": "pull_request", "ruleset_id": 7}]})
-        kind, detail = self.check()[1]["branch"]
-        self.assertEqual(kind, "missing")
-        self.assertIn("not both", detail)
-
-    def test_rules_the_agent_can_bypass_are_not_rules(self):
-        # with the agent running as the owner, an admin bypass makes the
-        # ruleset decorative — this is what replaced the token requirement
-        self.ready_routes(**{"repos/{owner}/{repo}/rulesets/7": {
-            "id": 7, "bypass_actors": [
-                {"actor_type": "RepositoryRole", "bypass_mode": "always"}]}})
-        kind, detail = self.check()[1]["branch"]
-        self.assertEqual(kind, "missing")
-        self.assertIn("can be bypassed", detail)
-        self.assertIn("RepositoryRole/always", detail)
-
-    def test_a_ruleset_that_cannot_be_read_is_unknown_not_a_pass(self):
-        self.ready_routes(**{"repos/{owner}/{repo}/rulesets/7": None})
-        kind, detail = self.check()[1]["branch"]
-        self.assertEqual(kind, "unknown")
-        self.assertIn("bypass list could not be read", detail)
-
-    def test_a_response_without_the_bypass_field_is_unknown(self):
-        # GitHub sends bypass_actors only to a caller with write access to the
-        # ruleset; absent is not the same as empty
-        self.ready_routes(**{"repos/{owner}/{repo}/rulesets/7": {"id": 7, "name": "main"}})
-        kind, detail = self.check()[1]["branch"]
-        self.assertEqual(kind, "unknown")
-        self.assertIn("no bypass_actors in the response", detail)
-
-    def test_rules_with_no_bypass_pass(self):
-        kind, detail = self.check()[1]["branch"]
-        self.assertEqual(kind, "pass")
-        self.assertIn("no bypass", detail)
-
-    def test_a_private_repo_without_rules_is_told_why(self):
-        self.ready_routes(**{"repos/{owner}/{repo}": {**REPO_ROUTE, "private": True},
-                             "repos/{owner}/{repo}/rules/branches/main": []})
-        kind, detail = self.check()[1]["branch"]
-        self.assertEqual(kind, "missing")
-        self.assertIn("paid GitHub plan", detail)
 
     def test_a_token_that_can_read_settings_is_refused(self):
         self.ready_routes(**{"repos/{owner}/{repo}/actions/permissions": {"enabled": True}})
@@ -1433,8 +1386,10 @@ class Setup(FactoryCase):
         settings.write_text(json.dumps({"permissions": {"allow": [
             "Bash(curl *)", "Bash(git status)", "Read(./x)"]}}))
         kind, detail = self.check()[1]["bash"]
-        self.assertEqual(kind, "unknown")
-        self.assertIn("add 2 more Bash rule(s)", detail)
+        # anorak's own setup commits rules like these, and they widen nothing
+        # the list's python3 and make do not already, so they are not refused
+        self.assertEqual(kind, "pass")
+        self.assertIn("plus 2 Bash rule(s) from this repo's settings", detail)
 
     def test_the_json_report_says_the_same_as_the_text_one(self):
         self.install()

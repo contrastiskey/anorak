@@ -73,11 +73,14 @@ as off.
 sandbox profile into the repo and creates the switch as `off`; `check-setup.sh`
 is the gate it reports from, in the same shape as `check-readiness.sh` (pass /
 missing / unknown, `--json`, exit 0, 1 or 2). An unknown is not a pass there,
-so the factory stays off until the readiness audit passes in full and the
-default branch has a ruleset requiring a pull request, refusing force pushes,
-with a bypass list the gate could read and found empty. The credentials row
-reports which identity the agent uses rather than gating on it, because neither
-identity is a boundary.
+so the factory stays off until the readiness audit passes in full. Neither
+the gate nor the readiness audit checks branch rules, by the owner's decision:
+the factory works on public and private repos alike and relies on GitHub's own
+permissions for who may push or merge, so it never reads or asks for a
+ruleset (on a private repo they need a paid plan, which most people are not
+on). Do not add a branch check back. The credentials row reports which
+identity the agent uses rather than gating on it, because neither identity is
+a boundary.
 
 **There is no sandbox, by the repo owner's decision, and the docs have to keep
 saying so.** The agent profile (`templates/agent-settings.json`) is
@@ -89,22 +92,21 @@ credentials if issue text steers it into trying. Never write otherwise in a
 skill, a README or a PR body — claiming a fence that is not there is worse than
 not having one.
 
-What is left: the default branch's rules (the gate reads their bypass actors
-and treats an unreadable list as unknown), the tamper guard over CI, hooks and
-`.claude/`, the config, definitions and profile read from the default branch
+What is left: GitHub's own permissions on the account the agent runs as, the
+tamper guard over CI, hooks and `.claude/`, the config, definitions and profile read from the default branch
 rather than the agent's branch, and the two switches.
 
 **None of those is a wall in the default setup, and no document here may say
 otherwise.** The agent runs with the owner's own `gh`, and `agent.bash` allows
 `gh *` because `anorak:create-pr` needs it, so a steered run could merge its
-own pull request, write either switch, post its own commit status, or — the
-owner being an admin — delete the ruleset and push to the default branch. The
+own pull request, write either switch, post its own commit status, or push
+to the default branch if the owner's account may. The
 review, the speed limit, the tamper guard and the pause are rules the factory
 follows, not limits it cannot cross: they stop mistakes and they record what
 happened. The owner accepted that for a factory on their own machine, on the
 grounds that issues come only from members, it runs only when switched on, and
 everything is in git. A repo where that does not hold wants a separate token
-plus a required approval, which do make them walls. The implementer's
+plus a required approval in GitHub's settings, which do make them walls. The implementer's
 definition therefore states its prohibitions as rules and never claims a
 credential refuses them.
 
@@ -130,8 +132,10 @@ alias.x='!<command>' x` runs a shell and `make` runs the Makefile, so a steered
 run sends what it reads wherever it likes. Withholding `curl` keeps a careless
 run from reaching for it and nothing more; do not write that it makes
 exfiltration hard. `--setting-sources project` keeps the person's own settings
-from widening the agent's rules, and the repo's own settings still can, which
-is what the gate's `bash` row reports.
+from widening the agent's rules, and the repo's own settings still can. The
+gate's `bash` row counts those rules and passes anyway: `anorak:claude-code-setup`
+commits about 35 of them itself, and they add nothing `python3 *` and `make *`
+do not already allow. It refuses only an empty `agent.bash`.
 
 `run-agent.sh` still hands the agent `GH_TOKEN`, a throwaway `GH_CONFIG_DIR`,
 no global or system git config, its own committer identity, and a credential
@@ -182,15 +186,15 @@ commit or one mainline; `rebase` is refused rather than reverted as a range.
 This repo itself rebase-merges, which is another reason the factory cannot run
 here.
 
-The factory cannot run on this repo. `check-readiness.sh` reports six of eight
-items missing here (no coverage, lint, format or type checks, no branch
-protection, no overview), and setup refuses to turn the factory on below a full
+The factory cannot run on this repo. `check-readiness.sh` reports five of
+seven items missing here (no coverage, lint, format or type checks, no
+overview), and setup refuses to turn the factory on below a full
 pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 `plugins/anorak-factory/` is exercised end to end by this repo's own CI — the
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 170 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 164 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
@@ -208,8 +212,8 @@ maintenance with a test quietly dropped. The schema cases check that an agent's
 word is read only through its schema, including that a reviewer's verdict has
 to match its own findings. The setup cases drive `check-setup.sh` over the
 same fake `gh`: a bare repo, one set up but short of the readiness audit, a
-switch that 404s (missing, not unknown), branch rules with only half of what
-is needed, a private repo told why, a token that can read repo settings, and a
+switch that 404s (missing, not unknown), that the gate never reads branch
+rules, a token that can read repo settings, and a
 profile that lets a command leave the sandbox or still allows a credential
 store.
 
@@ -248,10 +252,8 @@ what the setup's `check-index.sh` reports in a temp git repo and when the Stop
 hook that runs it blocks. They also cover `check-readiness.sh`, which is not a
 hook: what it reports in temp repos for a fully configured Python project, an
 empty repo and the Django, Go and Rust paths, and that its `--json` output
-matches its text report. `branch` is `unknown` there — a temp repo has no
-GitHub remote, so no test touches the network; one case puts a fake `gh` on
-`PATH` that prints the multi-line error Actions gives, to keep an indented
-detail out of the padded text report.
+matches its text report. The audit never calls `gh`, so no test touches the
+network.
 
 CI runs them on Linux for a pull request and on both platforms for a push to
 master: GitHub drops a macOS job that waits 15 minutes for a runner, which this

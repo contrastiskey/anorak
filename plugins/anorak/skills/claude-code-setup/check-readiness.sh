@@ -1,7 +1,7 @@
 #!/bin/bash
 # Reports whether a repo is ready to be worked in with little oversight:
 # pass, missing or unknown for tests, coverage, lint, format, type checks, CI
-# on pull requests, default-branch protection and a codebase overview.
+# on pull requests and a codebase overview.
 # No model calls. It reads config only and never runs the suite, so a coverage
 # or test "pass" means the repo has the command and the minimum configured,
 # not that today's run meets it; CI is what enforces them.
@@ -46,13 +46,6 @@ has() {
     fi
   done
   return 1
-}
-
-# gh prints the response body and then its own "gh: <message>"; keep that
-# message's first line, since in Actions a multi-line hint follows it
-gh_err() {
-  local m=${1##*gh: }
-  printf '%s' "${m%%$'\n'*}"
 }
 
 rows=()
@@ -139,24 +132,6 @@ elif f=$(probe - .gitlab-ci.yml .circleci/config.yml azure-pipelines.yml Jenkins
   report unknown ci "$f is CI this check doesn't read (GitHub Actions only)"
 else
   report missing ci "no workflow triggered by pull_request"
-fi
-
-# default branch protected
-if ! git rev-parse --git-dir >/dev/null 2>&1; then
-  report unknown branch "not a git repo"
-elif ! command -v gh >/dev/null 2>&1; then
-  report unknown branch "gh not installed"
-elif ! branch=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name 2>&1); then
-  report unknown branch "$(gh_err "$branch")"
-elif rules=$(gh api "repos/{owner}/{repo}/rules/branches/$branch" --jq '[.[] | select(.type == "pull_request" or .type == "required_status_checks")] | length' 2>&1) && [ "$rules" -gt 0 ]; then
-  report pass branch "$branch is protected (ruleset)"
-elif out=$(gh api "repos/{owner}/{repo}/branches/$branch/protection" --jq '[.required_pull_request_reviews, .required_status_checks] | map(select(. != null)) | length' 2>&1) && [ "$out" -gt 0 ]; then
-  report pass branch "$branch is protected (branch protection rule)"
-elif printf '%s' "$out" | grep -q 'not protected'; then
-  # this message only comes back to an admin; anyone else gets "Not Found"
-  report missing branch "$branch has no protection rule or ruleset"
-else
-  report unknown branch "$(gh_err "$out") — reading branch protection needs admin rights"
 fi
 
 # codebase overview

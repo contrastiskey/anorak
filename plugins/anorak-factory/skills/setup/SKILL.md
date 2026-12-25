@@ -5,14 +5,14 @@ description: >
   runs anorak's own setup in committed mode, writes the config, the two agent
   definitions and the agent's deny rules, adds the labels and both switches,
   then refuses to turn the factory on until the readiness audit passes in
-  full and the default branch's rules are confirmed.
+  full.
   TRIGGER when: the user asks to set up, install, configure or switch on
   anorak-factory in a repo, or asks why the factory will not run there.
   DO NOT TRIGGER when: setting up Claude Code itself for a repo (use
   anorak:claude-code-setup), or running the factory's queue, which is
   `factory.sh run`.
 metadata:
-  version: "3.0.1"
+  version: "4.0.0"
 ---
 
 # Factory setup
@@ -111,12 +111,6 @@ could change.
    - **readiness** — the repo is not ready for unattended work. Name the
      missing items; without real tests there is nothing standing between an
      agent and the default branch.
-   - **branch** — the default branch needs a ruleset that requires a pull
-     request and refuses force pushes, with an empty bypass list. That keeps an
-     *accidental* push off the branch; see above for what it does not keep off.
-     `unknown` means the bypass list could not be read, which is not a pass. On
-     a **private** repo those rules need a paid GitHub plan; say so rather than
-     suggesting a workaround.
    - **token** — `missing` only when there is no agent token *and* `gh` is not
      logged in, which means nothing can reach GitHub at all. A token of its own
      is optional: see step 7.
@@ -125,9 +119,11 @@ could change.
    What stands in place of a sandbox, and it is worth knowing exactly what each
    one covers:
 
-   - **The default branch's rules** — a pull request required, force pushes
-     refused, nothing in the bypass list, which the gate checks and refuses on.
-     Read the next paragraph before counting on them.
+   - **GitHub's own permissions.** Whoever the agent runs as can push and
+     merge exactly what GitHub lets that account push and merge, on a public
+     repo or a private one. The factory does not check branch rules or ask for
+     any: who may write to the default branch is the repo's business, not the
+     factory's. Read the next paragraph before counting on them.
    - **The command list** (`agent.bash`). Not a fence of any kind. `python3 -c`
      can open a socket, `git -c alias.x='!<command>' x` runs a shell, and
      `make` runs whatever the Makefile says, so **a steered run can send what
@@ -149,8 +145,8 @@ could change.
    allows `gh *` because `anorak:create-pr` needs it. So a steered or badly
    confused run could merge its own pull request (a `pull_request` rule with no
    required approval permits the author to merge), set either switch to `on`,
-   post its own commit status, or — if the owner is an admin — delete the
-   ruleset and push to the default branch directly. **In owner mode the review,
+   post its own commit status, or push to the default branch directly if the
+   owner's account may. **In owner mode the review,
    the speed limit, the tamper guard and the pause are rules the factory
    follows, not walls it cannot cross.** They stop mistakes and they record
    what happened; they do not stop a run that has been steered into going
@@ -162,8 +158,8 @@ could change.
    owner has switched it on, and everything it does is in git. If any of those
    does not hold for a repo — a public repo taking issues from anyone, a shared
    runner, a repo where an unreviewed merge would reach production — use a
-   separate token (step 7) and require an approval on the default branch, which
-   together do make them walls.
+   separate token (step 7) and, in GitHub's settings, require an approval on
+   the default branch, which together do make them walls.
 
    If that is not enough for a given repo, put a `sandbox` block back in
    `.claude/anorak-factory-agent.json` — `check-setup.sh` accepts one and says
@@ -175,7 +171,9 @@ could change.
    repo's own `.claude/settings.json` still loads — which is where the `anorak`
    plugin has to be enabled for the agent to have its skills — so a `Bash(...)`
    allow rule committed there widens the agent's shell too. The gate reports
-   how many it found.
+   how many it found and passes anyway, since `anorak:claude-code-setup`
+   commits such rules itself and the command list is no fence to widen. Don't
+   suggest moving them to `settings.local.json`.
 
 7. **Decide whose credentials the agent uses.** By default it uses the owner's
    own `gh` and `git` — nothing to create, nothing to rotate, and the normal
@@ -203,8 +201,7 @@ could change.
    boundary. A shell command can read `~/.config/gh` and act as the owner
    whatever the environment says. It stops a confused run from reaching another
    repo by accident and it makes agent work legible. It does not stop a steered
-   one — the default branch's rules do that, which is why the gate cares more
-   about their bypass list than about which token is in use.
+   one; only what GitHub lets that account do does.
 
 8. **See what the boundary actually is, by hand.** No test can show this: start
    one agent run and ask it for what it must not have.

@@ -471,15 +471,14 @@ class CheckReadiness(unittest.TestCase):
     def test_configured_python_project_passes_everything_it_can_check(self):
         self.python_project()
         code, status = self.status()
-        # branch protection needs a GitHub remote, which a temp repo has no
         self.assertEqual(status, {"tests": "pass", "coverage": "pass", "lint": "pass", "format": "pass",
-                                  "types": "pass", "ci": "pass", "branch": "unknown", "overview": "pass"})
-        self.assertEqual(code, 2)  # nothing missing, one unknown left
+                                  "types": "pass", "ci": "pass", "overview": "pass"})
+        self.assertEqual(code, 0)
 
     def test_empty_repo_reports_every_item_missing(self):
         code, items = self.audit()
         self.assertEqual(code, 1)
-        self.assertEqual(sorted(items), ["branch", "ci", "coverage", "format", "lint", "overview", "tests", "types"])
+        self.assertEqual(sorted(items), ["ci", "coverage", "format", "lint", "overview", "tests", "types"])
         self.assertEqual([i for i, (s, _) in items.items() if s == "missing"],
                          ["coverage", "lint", "format", "types", "ci", "overview"])
         self.assertIn("claude-code-setup", items["overview"][1])
@@ -525,29 +524,6 @@ class CheckReadiness(unittest.TestCase):
     def test_a_makefile_target_counts_as_the_test_command(self):
         self.write("Makefile", "test:\n\tpytest\n")
         self.assertEqual(self.audit()[1]["tests"], ("pass", "make test (Makefile)"))
-
-    def test_a_multiline_gh_error_stays_one_padded_column(self):
-        # in Actions gh's "gh: ..." message is followed by an indented hint; a
-        # detail starting with spaces can't survive the padded text report
-        bin_dir = Path(tempfile.mkdtemp())
-        self.addCleanup(subprocess.run, ["rm", "-rf", str(bin_dir)])
-        (bin_dir / "gh").write_text(
-            "#!/bin/bash\n"
-            "echo 'gh: To use GitHub CLI in a GitHub Actions workflow, set the"
-            " GH_TOKEN environment variable. Example:' >&2\n"
-            "echo '  env:' >&2\n"
-            "echo '    GH_TOKEN: ${{ github.token }}' >&2\n"
-            "exit 1\n")
-        (bin_dir / "gh").chmod(0o755)
-        self.addCleanup(os.environ.__setitem__, "PATH", os.environ["PATH"])
-        os.environ["PATH"] = f"{bin_dir}:{os.environ['PATH']}"
-
-        self.python_project()
-        status, detail = self.audit()[1]["branch"]
-        self.assertEqual(status, "unknown")
-        self.assertTrue(detail.startswith("To use GitHub CLI"), detail)
-        self.assertEqual(self.audit("--json"), self.audit())
-
 
 if __name__ == "__main__":
     unittest.main()

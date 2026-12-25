@@ -1,8 +1,9 @@
 #!/bin/bash
 # Reports whether this repo is set up for the factory to be switched on:
-# pass, missing or unknown for the readiness audit, the default branch's rules,
-# the switch, the config, the agent definitions, the agent profile and the
-# agent's token. Reads config and the GitHub API; changes nothing.
+# pass, missing or unknown for the readiness audit, the switch, the config, the
+# agent definitions, the agent profile and the agent's token. Who may push or
+# merge is GitHub's own permissions, which the gate leaves alone. Reads config
+# and the GitHub API; changes nothing.
 #   bash check-setup.sh [--json] [--readiness <path to check-readiness.sh>]
 # Exit: 0 everything passes, 1 something is missing, 2 only unknowns left.
 # An unknown is not a pass: setup refuses to switch the factory on below 0,
@@ -111,7 +112,9 @@ else
   extra=$(jq -r '[(.permissions.allow // [])[] | select(startswith("Bash("))] | length' \
     .claude/settings.json 2>/dev/null)
   if [ -n "$extra" ] && [ "$extra" != 0 ]; then
-    report unknown bash "$(jq -r '(.agent.bash | length)' "$config") command(s) allowed, and this repo's own settings add $extra more Bash rule(s) the agent will also get"
+    # Reported, not refused: anorak's own setup commits these, and the list is
+    # no fence anyway — python3, make and git already run anything.
+    report pass bash "$(jq -r '(.agent.bash | length)' "$config") command(s), plus $extra Bash rule(s) from this repo's settings that the agent also gets"
   else
     report pass bash "$(jq -r '(.agent.bash | length)' "$config") command(s), and no Bash rules in this repo's settings"
   fi
@@ -125,49 +128,6 @@ elif grep -qi 'not found\|404' <<<"$value"; then
   report missing switch "$switch does not exist (setup creates it as 'off')"
 else
   report unknown switch "$(gh_err "$value")"
-fi
-
-# the default branch's rules, which are what stops the agents' token
-if ! base=$(gh api repos/{owner}/{repo} --jq .default_branch 2>&1); then
-  report unknown branch "$(gh_err "$base")"
-else
-  private=$(gh api repos/{owner}/{repo} --jq .private 2>/dev/null)
-  if rules=$(gh api "repos/{owner}/{repo}/rules/branches/$base" 2>&1); then
-    kinds=$(jq -r '.[].type' <<<"$rules" 2>/dev/null | sort -u)
-    # These rules keep an accidental push off the default branch. They do not
-    # contain an agent running as the owner, which can merge its own pull
-    # request or delete the ruleset outright — the token row says so.
-    bypass= unreadable=
-    for ruleset in $(jq -r '[.[].ruleset_id] | unique | .[]' <<<"$rules" 2>/dev/null); do
-      if ! body=$(gh api "repos/{owner}/{repo}/rulesets/$ruleset" 2>/dev/null); then
-        unreadable="${unreadable:+$unreadable, }#$ruleset"; continue
-      fi
-      # GitHub sends bypass_actors only to a caller with write access to the
-      # ruleset; absent is not empty, and an unknown is not a pass
-      if ! jq -e 'has("bypass_actors")' <<<"$body" >/dev/null 2>&1; then
-        unreadable="${unreadable:+$unreadable, }#$ruleset (no bypass_actors in the response)"
-        continue
-      fi
-      actors=$(jq -r '[.bypass_actors[] | .actor_type + "/" + (.bypass_mode // "always")] | join(", ")' \
-        <<<"$body" 2>/dev/null)
-      [ -n "$actors" ] && bypass="${bypass:+$bypass; }#$ruleset: $actors"
-    done
-    if [ -n "$unreadable" ]; then
-      report unknown branch "$base has rules, but their bypass list could not be read ($unreadable)"
-    elif [ -n "$bypass" ]; then
-      report missing branch "$base has rules, but they can be bypassed ($bypass) — and the agent runs as whoever can"
-    elif grep -qx pull_request <<<"$kinds" && grep -qx non_fast_forward <<<"$kinds"; then
-      report pass branch "$base requires a pull request and refuses force pushes, with no bypass (which stops a mistake, not a steered run)"
-    elif [ -n "$kinds" ]; then
-      report missing branch "$base has rules but not both pull_request and non_fast_forward ($(tr '\n' ' ' <<<"$kinds"))"
-    elif [ "$private" = true ]; then
-      report missing branch "$base has no rules; on a private repo they need a paid GitHub plan"
-    else
-      report missing branch "$base has no rule keeping the agent from pushing or merging there"
-    fi
-  else
-    report unknown branch "$(gh_err "$rules")"
-  fi
 fi
 
 # the agent's credentials: a token of its own, or the owner's. Neither is a

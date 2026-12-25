@@ -10,7 +10,7 @@ description: >
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "11.0.0"
+  version: "12.0.0"
 ---
 
 # Claude Code Setup
@@ -476,7 +476,7 @@ CLAUDE.md instead: a single command, a rule, a review check.
 Run `bash ${CLAUDE_SKILL_DIR}/check-readiness.sh` from the project root. It
 reports pass, missing or unknown for each of: tests run with one command,
 coverage with the minimum the repo sets, lint, format, type checks, CI on pull
-requests, protection on the default branch, and the codebase overview. It makes
+requests, and the codebase overview. It makes
 no model calls and reads config only — it never runs the suite, so a passing
 tests or coverage line means the repo has the command and the minimum
 configured, not that today's run meets it. `--json` prints the same report for
@@ -492,12 +492,9 @@ in the order the script prints them, and stop at the first no:
 - Write just that file, then re-run the script so the user sees the item pass.
 - `lint` and `format` were already asked in Step 4d: report what the script
   says about them, and don't ask again for a file skipped there.
-- `branch` is the user's own to do: name the setting (**Settings → Branches**
-  for the default branch: require a pull request and the CI check) instead of
-  changing the repo's GitHub settings.
 - An `unknown` is a question, not a fix: repeat what the script couldn't tell
-  (coverage measured with no minimum, CI it doesn't read, no GitHub remote or
-  no admin rights for branch protection) and leave it alone unless the user
+  (coverage measured with no minimum, CI it doesn't read, an overview with no
+  File Index) and leave it alone unless the user
   asks for it.
 
 Without AskUserQuestion, print the report and change nothing.
