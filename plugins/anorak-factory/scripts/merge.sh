@@ -26,6 +26,11 @@ source "$here/factory.sh"
 # one even while the factory keeps working through its queue.
 merging_allowed() {
   local name value
+  # A local marker, so a pause holds even when the variable could not be
+  # written — the revert has already happened by then, and merging must not
+  # carry on because an API call failed.
+  [ -f "$(state_dir)/merging-paused" ] && {
+    say "merging: paused locally — $(cat "$(state_dir)/merging-paused")"; return 1; }
   name=$(setting .merge.pause_variable ANORAK_FACTORY_MERGING)
   value=$(gh api "repos/{owner}/{repo}/actions/variables/$name" --jq .value \
     2>/dev/null) || {
@@ -35,20 +40,24 @@ merging_allowed() {
 }
 
 pause() {  # pause <reason>
-  local name
+  local name reason=${1:-unspecified} wrote=true
   name=$(setting .merge.pause_variable ANORAK_FACTORY_MERGING)
+  mkdir -p "$(state_dir)"
+  printf '%s\n' "$reason" >"$(state_dir)/merging-paused"
   gh api -X PATCH "repos/{owner}/{repo}/actions/variables/$name" \
     -f value=paused >/dev/null 2>&1 ||
     gh api "repos/{owner}/{repo}/actions/variables" \
-      -f name="$name" -f value=paused >/dev/null 2>&1
-  jq -cn --arg at "$(date -u +%FT%TZ)" --arg reason "${1:-unspecified}" \
-    '{at: $at, event: "paused", reason: $reason}' >>"$(merge_log)"
-  say "merging: paused — ${1:-unspecified}"
+      -f name="$name" -f value=paused >/dev/null 2>&1 || wrote=false
+  jq -cn --arg at "$(date -u +%FT%TZ)" --arg reason "$reason" --argjson wrote "$wrote" \
+    '{at: $at, event: "paused", reason: $reason, variable_written: $wrote}' >>"$(merge_log)"
+  say "merging: paused — $reason"
+  [ "$wrote" = true ] || say "merging: COULD NOT WRITE $name — the local marker is holding it; the owner has to set it by hand"
 }
 
 resume() {
   local name
   name=$(setting .merge.pause_variable ANORAK_FACTORY_MERGING)
+  rm -f "$(state_dir)/merging-paused"
   gh api -X PATCH "repos/{owner}/{repo}/actions/variables/$name" \
     -f value=on --jq .value ||
     gh api "repos/{owner}/{repo}/actions/variables" \
@@ -104,20 +113,38 @@ limit() {
 
 # --------------------------------------------------------- is it allowed
 
+# check_runs <sha>: every check run on a commit, as one array. The default
+# page holds 30, which in a repo with a wider matrix hides a failing job on
+# the second page and reads as green.
+check_runs() {
+  gh api "repos/{owner}/{repo}/commits/$1/check-runs?per_page=100" --paginate --slurp \
+    --jq '[.[].check_runs[]]' 2>/dev/null
+}
+
+# verdict <runs>: green, pending, broken or unknown, from what the runs are
+# rather than from a list of combinations — `unique` sorts, so any list of
+# them is a list of the ones somebody thought of.
+verdict() {
+  jq -r 'if length == 0 then "none"
+         elif any(.[]; (.status // "completed") != "completed"
+                       or .conclusion == null) then "pending"
+         elif any(.[]; .conclusion == "failure" or .conclusion == "timed_out") then "broken"
+         elif all(.[]; .conclusion == "success" or .conclusion == "neutral"
+                       or .conclusion == "skipped") then "green"
+         else "unknown" end' <<<"$1"
+}
+
 # the default branch has to be green, and the previous merge finished, before
 # another one goes in: one merge at a time, and never onto a red branch
 base_is_green() {
-  local base sha json count state
+  local base sha runs
   base=$(gh api repos/{owner}/{repo} --jq .default_branch 2>/dev/null) || return 1
   sha=$(gh api "repos/{owner}/{repo}/commits/$base" --jq .sha 2>/dev/null) || return 1
-  json=$(gh api "repos/{owner}/{repo}/commits/$sha/check-runs" 2>/dev/null) || {
-    say "base: cannot read the checks on $base"; return 1; }
-  count=$(jq '.check_runs | length' <<<"$json")
-  [ "$count" -gt 0 ] || { say "base: no checks ran on $base — nothing says it is green"; return 1; }
-  state=$(jq -r '[.check_runs[] | .conclusion // "pending"] | unique | join(",")' <<<"$json")
-  case $state in
-    success|neutral|skipped|success,neutral|neutral,success|skipped,success|success,skipped) return 0 ;;
-    *) say "base: $base is '$state', not green"; return 1 ;;
+  runs=$(check_runs "$sha") || { say "base: cannot read the checks on $base"; return 1; }
+  case $(verdict "$runs") in
+    green) return 0 ;;
+    none) say "base: no checks ran on $base — nothing says it is green"; return 1 ;;
+    *) say "base: $base is $(verdict "$runs"), not green"; return 1 ;;
   esac
 }
 
@@ -220,45 +247,91 @@ watch() {
 
   if jq -se --arg sha "$sha" '[.[] | select(.event == "reverted" and .sha == $sha)] | length > 0' \
        "$file" >/dev/null 2>&1; then
-    say "watch: $sha was already reverted"; return 0
+    # the revert exists; it is only finished once it has landed
+    land_revert "$sha"
+    return $?
   fi
 
-  local json count state
-  json=$(gh api "repos/{owner}/{repo}/commits/$sha/check-runs" 2>/dev/null) || {
-    say "watch: cannot read the checks on $sha"; return 1; }
-  count=$(jq '.check_runs | length' <<<"$json")
-  [ "$count" -gt 0 ] || { say "watch: no checks have reported on $sha yet"; return 1; }
-  state=$(jq -r '[.check_runs[] | .conclusion // "pending"] | unique | join(",")' <<<"$json")
-  case $state in
-    *pending*|*queued*|*in_progress*|*null*) say "watch: $sha is still running ($state)"; return 1 ;;
-    *failure*|*timed_out*|*cancelled*|*action_required*|*stale*) ;;
-    *) say "watch: $sha is green"; return 0 ;;
+  local runs
+  runs=$(check_runs "$sha") || { say "watch: cannot read the checks on $sha"; return 1; }
+  case $(verdict "$runs") in
+    green) say "watch: $sha is green"; return 0 ;;
+    pending) say "watch: the checks on $sha have not finished"; return 1 ;;
+    none) say "watch: no checks have reported on $sha yet"; return 1 ;;
+    unknown)
+      # cancelled, stale or action_required. A push to the default branch
+      # cancels the factory's own run under `cancel-in-progress`, and
+      # reverting a good change because of that is worse than waiting.
+      say "watch: the checks on $sha ended without a verdict ($(jq -r '[.[] | .conclusion] | unique | join(",")' <<<"$runs")) — not reverting; a person decides"
+      return 1 ;;
   esac
 
   say "watch: $base broke on $sha — reverting"
   revert "$sha" "$(jq -r .method <<<"$last")" "$(jq -r .issue <<<"$last")"
 }
 
+# land_revert <sha>: the revert's own pull request, merged once its checks
+# pass. Opening it is not undoing anything; this is what takes the breakage
+# back out of the branch.
+land_revert() {
+  local sha=$1 entry pr runs
+  entry=$(jq -sc --arg sha "$sha" \
+    '[.[] | select(.event == "reverted" and .sha == $sha)] | last' "$(merge_log)")
+  pr=$(jq -r '.pr // empty' <<<"$entry")
+  [ -n "$pr" ] || { say "watch: $sha was reverted on a branch, but no PR of its own — a person has to merge it"; return 1; }
+  local state; state=$(gh api "repos/{owner}/{repo}/pulls/$pr" --jq .state 2>/dev/null)
+  case $state in
+    closed) say "watch: the revert of $sha has landed"; return 0 ;;
+    open) ;;
+    *) say "watch: cannot read the revert PR #$pr"; return 1 ;;
+  esac
+  local head; head=$(gh api "repos/{owner}/{repo}/pulls/$pr" --jq .head.sha 2>/dev/null)
+  runs=$(check_runs "$head")
+  case $(verdict "$runs") in
+    green) ;;
+    *) say "watch: the revert PR #$pr is $(verdict "$runs") — waiting"; return 1 ;;
+  esac
+  if gh api -X PUT "repos/{owner}/{repo}/pulls/$pr/merge" \
+      -f merge_method="$(setting .merge.method squash)" -f sha="$head" >/dev/null 2>&1; then
+    jq -cn --arg at "$(date -u +%FT%TZ)" --arg sha "$sha" --argjson pr "$pr" \
+      '{at: $at, event: "revert_landed", sha: $sha, pr: $pr}' >>"$(merge_log)"
+    say "watch: the revert of $sha is merged; merging stays paused until the owner resumes"
+    return 0
+  fi
+  say "watch: the revert PR #$pr would not merge — the branch is still broken and needs a person"
+  return 1
+}
+
 # revert <sha> <method> <issue>: takes the merge back out of the default branch
 # through a pull request of its own, because the default branch does not take a
 # direct push from here either.
 revert() {
-  local sha=$1 method=$2 issue=$3 base branch
+  local sha=$1 method=$2 issue=$3 base branch work
   base=$(gh api repos/{owner}/{repo} --jq .default_branch 2>/dev/null) || return 1
   branch="revert/$sha"
+  # Nothing is merged after this until the owner says so, and that is decided
+  # before any of it can fail.
+  pause "$sha broke the default branch"
   git fetch --quiet origin "$base" || { say "revert: cannot fetch $base"; return 1; }
-  git switch --quiet -C "$branch" "origin/$base" || return 1
+  # In its own worktree: `watch` runs on a schedule, so the clone may have an
+  # agent working in it, and moving HEAD under one is how a run loses its work.
+  work=$(mktemp -d "${TMPDIR:-/tmp}/anorak-factory-revert.XXXXXX") || return 1
+  # shellcheck disable=SC2064  # $work is fixed now, on purpose
+  trap "git worktree remove --force '$work' >/dev/null 2>&1" RETURN
+  git worktree add --detach --quiet "$work" "origin/$base" || return 1
+  git -C "$work" switch --quiet -c "$branch" || return 1
   # a merge commit needs its mainline named; bash 3.2 treats "${flags[@]}" on
   # an empty array as unbound under `set -u`, hence the +
   local flags=()
   [ "$method" = merge ] && flags=(-m 1)
-  if ! git revert --no-edit ${flags[@]+"${flags[@]}"} "$sha"; then
-    git revert --abort >/dev/null 2>&1
-    pause "the merge $sha could not be reverted automatically"
+  if ! git -C "$work" revert --no-edit ${flags[@]+"${flags[@]}"} "$sha"; then
+    git -C "$work" revert --abort >/dev/null 2>&1
     say "revert: $sha does not revert cleanly — merging is paused and it needs a person"
     return 1
   fi
-  git push --quiet -u origin "$branch" || { say "revert: cannot push $branch"; return 1; }
+  git -C "$work" push --quiet -u origin "$branch" || {
+    say "revert: cannot push $branch — merging is paused and $sha is still in $base"
+    return 1; }
   local body url
   body=$(mktemp "${TMPDIR:-/tmp}/anorak-factory-revert.XXXXXX")
   {
@@ -272,12 +345,16 @@ revert() {
     say "revert: the revert is pushed to $branch but no PR could be opened: $(head -1 <<<"$url")"
     url=
   fi
+  local number
+  number=$(gh api 'repos/{owner}/{repo}/pulls?state=open&per_page=100' --paginate \
+    --jq ".[] | select(.head.ref == \"$branch\") | .number" 2>/dev/null | head -1)
   jq -cn --arg at "$(date -u +%FT%TZ)" --arg sha "$sha" --argjson issue "$issue" \
-    --arg url "$url" --arg branch "$branch" \
+    --arg url "$url" --arg branch "$branch" --arg pr "${number:-}" \
     '{at: $at, event: "reverted", sha: $sha, issue: $issue, branch: $branch,
+      pr: (if $pr == "" then null else ($pr | tonumber) end),
       pr_url: (if $url == "" then null else $url end)}' >>"$(merge_log)"
-  pause "$sha broke the default branch"
   [ -n "$url" ] && say "revert: opened $url"
+  land_revert "$sha" || true
   return 0
 }
 
