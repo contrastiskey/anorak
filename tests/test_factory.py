@@ -822,10 +822,13 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
     def test_git_authenticates_from_the_environment_not_from_disk(self):
         self.run_agent()
         seen = json.loads(self.env_file.read_text())
-        self.assertEqual(seen["GIT_CONFIG_COUNT"], "2")
-        self.assertEqual(seen["GIT_CONFIG_KEY_0"], "credential.helper")
-        self.assertEqual(seen["GIT_CONFIG_VALUE_0"], "")   # clears any keychain helper
-        self.assertIn("password=$GH_TOKEN", seen["GIT_CONFIG_VALUE_1"])
+        self.assertEqual(seen["GIT_CONFIG_COUNT"], "3")
+        config = {seen[f"GIT_CONFIG_KEY_{n}"]: seen[f"GIT_CONFIG_VALUE_{n}"]
+                  for n in range(3)}
+        self.assertEqual(seen["GIT_CONFIG_KEY_1"], "credential.helper")
+        self.assertEqual(seen["GIT_CONFIG_VALUE_1"], "")   # clears any keychain helper
+        self.assertIn("password=$GH_TOKEN", seen["GIT_CONFIG_VALUE_2"])
+        self.assertEqual(config["commit.gpgsign"], "false")
 
     def test_the_persons_repo_is_left_as_it_was(self):
         before = (self.repo / ".git" / "config").read_text()
@@ -851,7 +854,7 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
         self.assertTrue(argv)
         seen = json.loads(self.env_file.read_text())
         for key in ("GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR", "GIT_CONFIG_GLOBAL",
-                    "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT"):
+                    "GIT_CONFIG_SYSTEM"):
             self.assertNotIn(key, seen, key)
 
     def test_the_owner_authors_the_work_either_way(self):
@@ -866,6 +869,19 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
                 self.assertEqual(seen["GIT_AUTHOR_EMAIL"], "factory@example.com")
                 self.assertEqual(seen["GIT_COMMITTER_NAME"], "factory")
                 self.assertEqual(seen["GIT_TERMINAL_PROMPT"], "0")
+
+    def test_signing_is_off_whichever_credentials_are_used(self):
+        # an inherited commit.gpgsign either fails for want of a key or waits
+        # for a passphrase nobody will type
+        for token in (self.token, None):
+            with self.subTest(token=bool(token)):
+                self.token = token
+                self.run_agent()
+                seen = json.loads(self.env_file.read_text())
+                count = int(seen["GIT_CONFIG_COUNT"])
+                config = {seen[f"GIT_CONFIG_KEY_{n}"]: seen[f"GIT_CONFIG_VALUE_{n}"]
+                          for n in range(count)}
+                self.assertEqual(config["commit.gpgsign"], "false")
 
     def test_a_token_run_without_a_git_identity_is_refused(self):
         # a token run suppresses the global config, so there would be nothing
@@ -1129,6 +1145,14 @@ class AgentProfile(unittest.TestCase):
                 self.assertIn(f"Read({path})", denied)
                 self.assertIn(f"Edit({path})", denied)
 
+    def test_the_implementer_is_given_rules_not_promises(self):
+        # it runs with credentials that would let it do all of these, so the
+        # definition must not tell it a token refuses them
+        definition = (FACTORY / "templates" / "agents" / "factory-implementer.md").read_text()
+        self.assertIn("Never merge.", definition)
+        self.assertIn("These are rules, not predictions.", definition)
+        self.assertNotIn("refused by the token", definition)
+
     def test_the_implementer_is_told_to_co_author_its_commits(self):
         definition = (FACTORY / "templates" / "agents" / "factory-implementer.md").read_text()
         self.assertIn("Co-Authored-By: anorak-factory "
@@ -1269,7 +1293,8 @@ class Setup(FactoryCase):
         self.assertEqual(status, "missing")
 
     def test_branch_rules_short_of_both_kinds_are_refused(self):
-        self.ready_routes(**{"repos/{owner}/{repo}/rules/branches/main": [{"type": "pull_request"}]})
+        self.ready_routes(**{"repos/{owner}/{repo}/rules/branches/main": [
+            {"type": "pull_request", "ruleset_id": 7}]})
         kind, detail = self.check()[1]["branch"]
         self.assertEqual(kind, "missing")
         self.assertIn("not both", detail)
@@ -1284,6 +1309,20 @@ class Setup(FactoryCase):
         self.assertEqual(kind, "missing")
         self.assertIn("can be bypassed", detail)
         self.assertIn("RepositoryRole/always", detail)
+
+    def test_a_ruleset_that_cannot_be_read_is_unknown_not_a_pass(self):
+        self.ready_routes(**{"repos/{owner}/{repo}/rulesets/7": None})
+        kind, detail = self.check()[1]["branch"]
+        self.assertEqual(kind, "unknown")
+        self.assertIn("bypass list could not be read", detail)
+
+    def test_a_response_without_the_bypass_field_is_unknown(self):
+        # GitHub sends bypass_actors only to a caller with write access to the
+        # ruleset; absent is not the same as empty
+        self.ready_routes(**{"repos/{owner}/{repo}/rulesets/7": {"id": 7, "name": "main"}})
+        kind, detail = self.check()[1]["branch"]
+        self.assertEqual(kind, "unknown")
+        self.assertIn("no bypass_actors in the response", detail)
 
     def test_rules_with_no_bypass_pass(self):
         kind, detail = self.check()[1]["branch"]
@@ -1308,6 +1347,13 @@ class Setup(FactoryCase):
         self.assertEqual(kind, "unknown")
         self.assertIn("factory-bot", detail)
         self.assertIn("Contents: write and Pull requests: write", detail)
+
+    def test_owner_mode_says_the_controls_are_not_limits(self):
+        self.token = None
+        kind, detail = self.check()[1]["token"]
+        self.assertEqual(kind, "pass")
+        self.assertIn("could merge its own PR", detail)
+        self.assertIn("rules it follows, not limits", detail)
 
     def test_a_confirmed_token_passes(self):
         self.write_config(agent={"token_login": "factory-bot", "token_confirmed": True})
