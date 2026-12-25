@@ -158,11 +158,26 @@ can keep working through its queue while merging is paused — which is how setu
 leaves it. A revert pauses merging and only the owner clears it, and `merge.sh
 watch` deliberately reads neither switch, because undoing a bad merge is not
 work a switch governs. `factory.sh run` calls it before it reads either one,
-and then retries the pull requests earlier runs left checked but unmerged —
-nothing else would, because their issues have already lost the label. The pause
+then stops if `ANORAK_FACTORY` is off, and only then retries the pull requests
+earlier runs left checked but unmerged — nothing else would, because their
+issues have already lost the label. That order matters because the schedule
+keeps ticking while the switch is off, and a retry merges. The pause
 is written before anything that can fail, and a local marker holds it even when
 the variable could not be written: a revert that leaves merging on is worse
 than a noisy one.
+
+The owner's part ends at `factory.sh start`, by the owner's decision: the point
+of the factory is that nobody sits in the loop, so the setup skill offers it
+once the gate passes and adds no trial run, first-PR review or boundary test on
+top. `start` refuses below a full gate, switches `ANORAK_FACTORY` on, turns
+merging on unless a revert's local marker says otherwise, and installs a
+schedule — launchd on macOS, cron elsewhere — that runs `factory.sh run` every
+10 minutes; `stop` undoes both. The tick globs for the newest installed
+`factory.sh`, because a plugin update deletes the version directory the
+schedule was installed from. One run works at a time, through a `mkdir` lock
+holding the pid: a tick that finds a live run only runs `watch`, pointed at
+that run's trusted copy of the config, because the working tree is the agent's
+branch at that moment.
 
 Undoing is two steps, and only the second undoes anything — `watch` opens a
 revert pull request, and a later pass merges it once its own checks pass. A run
@@ -194,7 +209,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 164 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 171 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
@@ -215,7 +230,11 @@ same fake `gh`: a bare repo, one set up but short of the readiness audit, a
 switch that 404s (missing, not unknown), that the gate never reads branch
 rules, a token that can read repo settings, and a
 profile that lets a command leave the sandbox or still allows a credential
-store.
+store. The scheduling cases put a recording `launchctl` and `crontab` on `PATH`
+and check that `start` refuses below a full gate, switches on, resumes merging
+and schedules the run, that it leaves a revert's pause alone, that `stop`
+undoes it, that a tick finding a live run only watches while a dead run's lock
+is taken over, and that a switched-off run watches but retries nothing.
 
 ## Submitting to the plugin directory
 

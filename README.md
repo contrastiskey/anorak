@@ -94,7 +94,7 @@ makes a small budget go far.
 | skill | `anorak:typescript-code-style` | TypeScript / JavaScript |
 | skill | `anorak:terraform-patterns` | Terraform: HashiCorp's recommended practices, style guide and module docs |
 | skill | `/anorak-factory:setup` | any GitHub repo: sets a repo up for the factory and reports whether it may be switched on — writes the config, the two agent definitions and the agent's deny rules, adds the labels and both switches (off), then refuses until the readiness audit passes in full |
-| script | `anorak-factory/scripts/factory.sh` | the queue: the switch, the preflight before a token is spent, one repair attempt, one model review, the commit status, the per-issue log and one report |
+| script | `anorak-factory/scripts/factory.sh` | `start` switches it on and runs it every 10 minutes (launchd or cron), `stop` undoes that; the queue: the switch, the preflight before a token is spent, one repair attempt, one model review, the commit status, the per-issue log and one report |
 | script | `anorak-factory/scripts/checks.sh` | what the runner reproduces for itself: the repo's own checks, the proof each category needs, and the tamper guard |
 | script | `anorak-factory/scripts/merge.sh` | the only writer to the default branch, and the only thing that can take a merge back: the speed limit, one merge at a time, the revert when the branch turns red, and the pause only you can clear |
 | script | `anorak-factory/scripts/run-agent.sh` | the only call to a model, so another harness swaps this one file |

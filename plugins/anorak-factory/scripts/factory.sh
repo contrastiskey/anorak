@@ -1,6 +1,8 @@
 #!/bin/bash
 # Works through the agent-ready issues of the repo it is run in, one at a time,
-# and leaves each one as a checked pull request for a person to merge.
+# and takes each one to a checked pull request, merged when merging is on.
+#   factory.sh start                           # switch on, merge, run every 10 minutes
+#   factory.sh stop                            # switch off and drop the schedule
 #   factory.sh run [--issue <n>] [--dry-run]   # the queue, or one issue
 #   factory.sh report                          # one list of where everything is
 #   factory.sh status                          # whether the factory is on
@@ -503,7 +505,120 @@ record() {  # record <issue> <state> <category> <detail> <pr>
     >"$dir/run.json"
 }
 
+# ------------------------------------------------------ one run at a time
+
+# take_lock: a schedule fires every 10 minutes and a run can take an hour, so a
+# second run must leave the first alone. A lock whose process is gone is taken
+# over; one with no pid yet is still being taken.
+take_lock() {
+  local lock pid
+  lock="$(state_dir)/run.lock"
+  mkdir -p "$(state_dir)" || return 1
+  if ! mkdir "$lock" 2>/dev/null; then
+    pid=$(cat "$lock/pid" 2>/dev/null) || return 1
+    kill -0 "$pid" 2>/dev/null && return 1
+    rm -rf "$lock" && mkdir "$lock" 2>/dev/null || return 1
+  fi
+  echo $$ >"$lock/pid"
+  # shellcheck disable=SC2064  # the path is fixed now, not at exit
+  trap "rm -rf '$lock'" EXIT
+}
+
+# ---------------------------------------------------------- the schedule
+
+# schedule_label: one schedule per repo, named after it
+schedule_label() { printf 'com.anorak-factory.%s' "$(basename "$(state_dir)")"; }
+
+# schedule_command: what each tick runs. It looks for the newest installed
+# factory.sh every time, because a plugin update removes the version directory
+# this one sits in; in a checkout the same glob finds this file.
+schedule_command() {
+  local parent; parent=$(cd "$here/../.." && pwd)
+  printf 'f=$(ls -d %q/*/scripts/factory.sh | sort -V | tail -1) && exec bash "$f" run' "$parent"
+}
+
+# install_schedule: launchd on macOS, cron elsewhere, every 10 minutes, in this
+# repo, with the PATH this shell has so the tick finds claude, gh and jq.
+install_schedule() {
+  local top label log cmd plist
+  top=$(git rev-parse --show-toplevel) || return 1
+  label=$(schedule_label) log="$(state_dir)/factory.log" cmd=$(schedule_command)
+  mkdir -p "$(state_dir)"
+  if [ "$(uname)" = Darwin ]; then
+    plist="$HOME/Library/LaunchAgents/$label.plist"
+    mkdir -p "$(dirname "$plist")"
+    xml() { sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' <<<"$1"; }
+    cat >"$plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/bash</string><string>-c</string><string>$(xml "$cmd")</string></array>
+  <key>WorkingDirectory</key><string>$(xml "$top")</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>$(xml "$PATH")</string></dict>
+  <key>StartInterval</key><integer>600</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>$(xml "$log")</string>
+  <key>StandardErrorPath</key><string>$(xml "$log")</string>
+</dict>
+</plist>
+PLIST
+    launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1
+    launchctl bootstrap "gui/$(id -u)" "$plist" || return 1
+  else
+    { crontab -l 2>/dev/null | grep -vF "# $label"
+      printf '*/10 * * * * cd %q && PATH=%q bash -c %q >>%q 2>&1 # %s\n' \
+        "$top" "$PATH" "$cmd" "$log" "$label"
+    } | crontab - || return 1
+  fi
+  say "schedule: factory.sh run every 10 minutes in $top, logging to $log"
+}
+
+remove_schedule() {
+  local label; label=$(schedule_label)
+  if [ "$(uname)" = Darwin ]; then
+    launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1
+    rm -f "$HOME/Library/LaunchAgents/$label.plist"
+  else
+    crontab -l 2>/dev/null | grep -vF "# $label" | crontab -
+  fi
+  say "schedule: removed"
+}
+
+# set_variable <name> <value>: a repository variable, created if it is missing
+set_variable() {
+  gh api -X PATCH "repos/{owner}/{repo}/actions/variables/$1" -f value="$2" >/dev/null 2>&1 ||
+    gh api "repos/{owner}/{repo}/actions/variables" -f name="$1" -f value="$2" >/dev/null 2>&1
+}
+
 # ----------------------------------------------------------------- commands
+
+# start: the owner's one command. The gate has to pass first, because a
+# schedule makes every later run unattended. Merging comes on with it, unless
+# a revert paused it: that pause is the owner's to clear with merge.sh resume.
+start() {
+  local gate
+  gate=$(bash "$here/check-setup.sh" 2>&1) || {
+    printf '%s\n' "$gate" >&2; say "start: the setup gate does not pass — nothing switched on"; return 1; }
+  set_variable "$(setting .switch_variable ANORAK_FACTORY)" on || {
+    say "start: cannot write the switch"; return 1; }
+  if [ -f "$(state_dir)/merging-paused" ]; then
+    say "start: merging stays paused after a revert ($(cat "$(state_dir)/merging-paused")) — run merge.sh resume once you have looked"
+  else
+    bash "$here/merge.sh" resume >/dev/null || { say "start: cannot switch merging on"; return 1; }
+    say "start: merging is on, at the speed limit's pace (merge.sh limit)"
+  fi
+  install_schedule
+}
+
+stop() {
+  set_variable "$(setting .switch_variable ANORAK_FACTORY)" off ||
+    say "stop: cannot write the switch — set it off in the repo's settings"
+  remove_schedule
+}
 
 run() {
   local only= dry=false
@@ -514,6 +629,15 @@ run() {
       *) say "run: unknown argument $1"; return 2 ;;
     esac
   done
+  if ! take_lock; then
+    # Another run is working. A merge that broke the default branch still
+    # comes back out, judged by that run's copy of the rules rather than the
+    # working tree, which is the agent's branch right now.
+    say "run: another run is working (pid $(cat "$(state_dir)/run.lock/pid" 2>/dev/null)) — watching only"
+    [ -f "$(state_dir)/trusted/anorak-factory.json" ] &&
+      FACTORY_CONFIG="$(state_dir)/trusted/anorak-factory.json" bash "$here/merge.sh" watch
+    return 0
+  fi
   local base; base=$(gh api repos/{owner}/{repo} --jq .default_branch 2>/dev/null)
   [ -n "$base" ] || { say "run: cannot read the default branch"; return 1; }
   git fetch --quiet origin "$base" || { say "run: cannot fetch $base"; return 1; }
@@ -521,6 +645,10 @@ run() {
   # Before anything else, and before the switch is even read: a merge that
   # broke the default branch comes back out whether the factory is on or off.
   bash "$here/merge.sh" watch
+  # Everything after this is work the switch governs, retries included: they
+  # merge and can rebase with a model, and the schedule keeps ticking while
+  # the switch is off.
+  switched_on || return 0
   # Then the pull requests earlier runs left checked but unmerged.
   retry_checked "$base" || return 0
 
@@ -580,9 +708,11 @@ report() {
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   [ "${1:-}" = --help ] && { awk 'NR > 1 && !/^#/ { exit } NR > 1 { print substr($0, 3) }' "$0"; exit 0; }
   case ${1:-} in
+    start) shift; start "$@" ;;
+    stop) shift; stop "$@" ;;
     run) shift; run "$@" ;;
     report) shift; report "$@" ;;
     status) switched_on && echo on || echo off ;;
-    *) say "factory.sh: expected run, report or status"; exit 2 ;;
+    *) say "factory.sh: expected start, stop, run, report or status"; exit 2 ;;
   esac
 fi

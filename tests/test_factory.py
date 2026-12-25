@@ -1396,6 +1396,112 @@ class Setup(FactoryCase):
         self.assertEqual(self.check("--json"), self.check())
 
 
+class Scheduling(FactoryCase):
+    """start, stop and the lock that lets a schedule fire while a run works."""
+
+    def setUp(self):
+        super().setUp()
+        self.lock = self.state / "anorak-factory" / "owner-repo" / "run.lock"
+        # a scheduler of each kind that records instead of installing
+        (self.bin / "launchctl").write_text(
+            f'#!/bin/bash\necho "$@" >> "{self.bin}/launchctl.log"\n')
+        (self.bin / "crontab").write_text(
+            f'#!/bin/bash\nf="{self.bin}/crontab.txt"\n'
+            'if [ "$1" = -l ]; then cat "$f" 2>/dev/null || exit 1; else cat > "$f"; fi\n')
+        # stand-ins for the gate and merge.sh, next to the real factory.sh
+        self.fake = Path(tempfile.mkdtemp()) / "anorak-factory" / "scripts"
+        self.fake.mkdir(parents=True)
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.fake.parent.parent)])
+        (self.fake / "merge.sh").write_text(f'echo "$@" >> "{self.bin}/merge.log"\n')
+        (self.fake / "factory.sh").write_text("")
+        for tool in ("launchctl", "crontab"):
+            (self.bin / tool).chmod(0o755)
+        self.set_routes({
+            "PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY": {},
+        })
+
+    def schedule(self):
+        """The installed schedule's text, whichever scheduler this OS uses."""
+        plists = list((self.state / "Library" / "LaunchAgents").glob("*.plist"))
+        if plists:
+            return plists[0].read_text()
+        cron = self.bin / "crontab.txt"
+        return cron.read_text() if cron.exists() else ""
+
+    def start(self, gate="exit 0"):
+        (self.fake / "check-setup.sh").write_text(gate + "\n")
+        return self.factory(f'here="{self.fake}"\nstart')
+
+    def test_a_run_that_finds_another_working_only_watches(self):
+        self.lock.mkdir(parents=True)
+        (self.lock / "pid").write_text(str(os.getpid()))
+        code, _, err = self.factory("run")
+        self.assertEqual(code, 0)
+        self.assertIn("another run is working", err)
+        self.assertNotIn(".default_branch", self.gh_log.read_text())
+
+    def test_a_lock_whose_process_is_gone_is_taken_over(self):
+        self.lock.mkdir(parents=True)
+        dead = subprocess.Popen(["true"]); dead.wait()
+        (self.lock / "pid").write_text(str(dead.pid))
+        self.factory("run")
+        self.assertIn(".default_branch", self.gh_log.read_text())
+        self.assertFalse(self.lock.exists())   # released at exit
+
+    def test_a_switched_off_run_watches_but_retries_nothing(self):
+        # the schedule keeps ticking while the switch is off, and a retry
+        # merges, so the switch has to stop it like any other work
+        self.commit({".claude/anorak-factory.json": self.config.read_text()}, "config")
+        for role in ("factory-implementer", "factory-reviewer"):
+            self.commit({f".claude/agents/{role}.md": "---\nname: x\n---\n"}, role)
+        self.commit({".claude/anorak-factory-agent.json":
+                     (FACTORY / "templates" / "agent-settings.json").read_text()}, "profile")
+        self.origin()
+        checked = self.state / "anorak-factory" / "owner-repo" / "issues" / "7" / "checked.json"
+        checked.parent.mkdir(parents=True)
+        checked.write_text(json.dumps({"issue": 7, "pr": 42, "category": "bug"}))
+        self.set_routes({"repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY": {"value": "off"}})
+        code, _, err = self.factory(f'here="{self.fake}"\nrun')
+        self.assertEqual(code, 0, err)
+        self.assertIn("watch", (self.bin / "merge.log").read_text())
+        self.assertIn("the factory is off", err)
+        self.assertNotIn("pulls/42", self.gh_log.read_text())
+
+    def test_start_refuses_while_the_gate_does_not_pass(self):
+        code, _, err = self.start(gate="echo 'missing  readiness'; exit 1")
+        self.assertEqual(code, 1)
+        self.assertIn("does not pass", err)
+        self.assertNotIn("PATCH", self.gh_log.read_text())
+        self.assertEqual(self.schedule(), "")
+
+    def test_start_switches_on_turns_merging_on_and_schedules_runs(self):
+        code, _, err = self.start()
+        self.assertEqual(code, 0, err)
+        self.assertIn("-X PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY -f value=on",
+                      self.gh_log.read_text())
+        self.assertEqual((self.bin / "merge.log").read_text(), "resume\n")
+        schedule = self.schedule()
+        self.assertIn("com.anorak-factory.owner-repo", schedule)
+        self.assertIn("scripts/factory.sh", schedule)
+        self.assertIn(str(self.repo.resolve()), schedule.replace("\\", ""))
+
+    def test_start_leaves_a_revert_pause_to_the_owner(self):
+        marker = self.state / "anorak-factory" / "owner-repo" / "merging-paused"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("reverted abc123\n")
+        code, _, err = self.start()
+        self.assertEqual(code, 0, err)
+        self.assertIn("merging stays paused", err)
+        self.assertFalse((self.bin / "merge.log").exists())
+
+    def test_stop_switches_off_and_removes_the_schedule(self):
+        self.start()
+        code, _, err = self.factory("stop")
+        self.assertEqual(code, 0, err)
+        self.assertIn("-f value=off", self.gh_log.read_text())
+        self.assertNotIn("com.anorak-factory.owner-repo", self.schedule())
+
+
 class Merging(FactoryCase):
     """The merge, which is the one step that cannot be taken back.
 

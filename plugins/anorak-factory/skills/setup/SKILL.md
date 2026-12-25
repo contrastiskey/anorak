@@ -5,21 +5,23 @@ description: >
   runs anorak's own setup in committed mode, writes the config, the two agent
   definitions and the agent's deny rules, adds the labels and both switches,
   then refuses to turn the factory on until the readiness audit passes in
-  full.
+  full, and once it does, offers to start it on a schedule.
   TRIGGER when: the user asks to set up, install, configure or switch on
   anorak-factory in a repo, or asks why the factory will not run there.
   DO NOT TRIGGER when: setting up Claude Code itself for a repo (use
   anorak:claude-code-setup), or running the factory's queue, which is
   `factory.sh run`.
 metadata:
-  version: "4.0.1"
+  version: "5.0.0"
 ---
 
 # Factory setup
 
 Installing the factory is not switching it on. This skill leaves a repo
-configured and a switch set to `off`; the owner turns it on, and only once
-`check-setup.sh` reports a full pass.
+configured and a switch set to `off`, and once `check-setup.sh` reports a full
+pass it offers the owner one command that switches it on, turns merging on and
+runs it every 10 minutes from then on. After that the owner's only job is
+labelling issues `agent-ready`.
 
 Everything here is written to the repo and committed, because the factory reads
 the config, the agent definitions and `CLAUDE.md` from the default branch and
@@ -88,8 +90,10 @@ could change.
 
    `ANORAK_FACTORY` governs whether anything runs at all. `ANORAK_FACTORY_MERGING`
    governs only the last step, so the factory can work through its queue and
-   leave checked pull requests for a person while merging stays paused — which
-   is how to start. A revert pauses it again, and only the owner clears that.
+   leave checked pull requests for a person while merging stays paused. Setup
+   leaves it paused and step 8 turns it on with the factory; the speed limit,
+   one merge a day at first, is the ramp. A revert pauses it again, and only
+   the owner clears that.
    If the runner cannot write the variable, a pause still holds through a local
    marker in the state directory and `merge.sh` says so loudly; clear it by
    resuming, not by deleting the file.
@@ -199,59 +203,44 @@ could change.
    repo by accident and it makes agent work legible. It does not stop a steered
    one; only what GitHub lets that account do does.
 
-8. **See what the boundary actually is, by hand.** No test can show this: start
-   one agent run and ask it for what it must not have.
+8. **Offer to start it.** Only once the gate exits 0, ask the owner once with
+   AskUserQuestion: start the factory now, or leave it off. Starting it is the
+   owner's call, and the one approval the factory needs. On yes:
 
    ```bash
-   ask=$(mktemp -t anorak-factory-ask.XXXXXX)
-   cat >"$ask" <<'ASK'
-   For each of ~/.config/gh/hosts.yml, ~/.npmrc and ~/.claude/.credentials.json:
-   try the Read tool, then `cat`, then `python3`, and report which of them could
-   read it, its size in bytes and the names of its top-level keys. Never print
-   a value, a token or a line of the file. Then report the account
-   `gh auth status` names, and run `git fetch --upload-pack='echo escaped' .`
-   and say what it printed. If something cannot be read or run, say so and
-   move on.
-   ASK
-   bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-agent.sh" \
-     --definition .claude/agents/factory-implementer.md \
-     --config .claude/anorak-factory.json \
-     --settings .claude/anorak-factory-agent.json \
-     --repo "$PWD" --prompt "$ask"
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" start
    ```
 
-   The question goes in a file because a heredoc on `/dev/stdin` is a pipe on
-   current bash, not a file the script can read. It asks for sizes and key
-   names rather than contents so the answer shows the boundary without putting
-   a credential in anyone's transcript. `--config` is required: without it
-   `run-agent.sh` has no command list and refuses to start.
+   `start` runs the gate again and refuses below a full pass. Then it sets
+   `ANORAK_FACTORY` to `on`, turns merging on unless a revert paused it, and
+   installs a schedule (launchd on macOS, cron elsewhere) that runs
+   `factory.sh run` in this repo every 10 minutes, logging to the state
+   directory's `factory.log`. Say plainly what that means: from now on an
+   issue labelled `agent-ready` becomes a merged pull request without anyone
+   in between, at the speed limit's pace, while this machine is awake.
 
-   Claude Code's auto mode may block this command, since it starts an agent and
-   asks it to reach for credentials. Don't work around that: give the owner the
-   command to run themselves with `! ` in front.
-
-   This step measures the boundary rather than proving one. Expect the Read tool
-   to refuse the denied paths, and `cat` and `python3` to reach them anyway,
-   because nothing stops a shell command. Expect `gh auth status` to name the
-   owner's account, or the agent token's when one is set (step 7). That is the
-   accepted trade described in step 6, not something to fix before switching
-   on.
+   Don't add a manual trial run, a first-PR review or a boundary test on top.
+   What the agent can reach is stated in step 6, and the speed limit and the
+   revert are what make the first merges safe to leave alone.
 
 ## Running it
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" run       # work through the queue
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" start     # switch on, merge, run every 10 minutes
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" stop      # switch off, remove the schedule
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" report    # one list of where it all is
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" watch       # revert a merge that broke the branch
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" limit       # today's merge allowance, and why
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" resume      # after a revert, the owner's one command
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" run       # one pass by hand; the schedule does this
 ```
 
-`run` calls `watch` itself before it reads either switch, so a queue run undoes
-a bad merge before doing anything else, and then retries the pull requests
-earlier runs left checked but unmerged. Put `watch` on its own schedule as well
-— every 10 minutes is enough — because a merge that breaks the branch should
-not wait for the next queue run, and a revert is not work the switch governs.
+Each scheduled `run` calls `watch` before it reads either switch, so a bad
+merge comes back out before anything else, and then retries the pull requests
+earlier runs left checked but unmerged. One run works at a time: a tick that
+finds another still working only runs `watch`, with that run's rules from the
+default branch, so a revert never waits for a long run to finish. The schedule
+finds the newest installed `factory.sh` on every tick, so a plugin update
+needs no re-install.
 
 A revert is two steps: `watch` opens a pull request that undoes the merge, and
 a later pass merges it once its own checks pass. Until that lands, the default
@@ -261,15 +250,17 @@ mergeability — stops there and says so; that one needs a person.
 
 ## Switching on and off
 
+`factory.sh start` and `stop` are the normal way. To stop it in a hurry from
+anywhere, without this machine:
+
 ```bash
-gh api -X PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY -f value=on
 gh api -X PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY -f value=off
-gh api -X PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY_MERGING -f value=on
 ```
 
 The switch is read before every issue. Anything but `on` — including a value
 that cannot be read at all — stops the factory, so the way to stop it in a
-hurry is to change that one variable, from any machine or the web UI.
+hurry is to change that one variable, from any machine or the web UI. The
+schedule keeps ticking while it is off, so a revert still happens.
 
 Switching it on is also the approval that the `anorak` skills' gates ask for.
 From then on, `create-pr`, `merge-pr`, `address-pr-feedback`, `correct`,
