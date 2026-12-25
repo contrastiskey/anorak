@@ -134,19 +134,30 @@ else
   private=$(gh api repos/{owner}/{repo} --jq .private 2>/dev/null)
   if rules=$(gh api "repos/{owner}/{repo}/rules/branches/$base" 2>&1); then
     kinds=$(jq -r '.[].type' <<<"$rules" 2>/dev/null | sort -u)
-    # Whoever the agent runs as, these rules are what keeps it off the default
-    # branch — and a ruleset the agent's identity can bypass is no rule at all.
-    bypass=
+    # These rules keep an accidental push off the default branch. They do not
+    # contain an agent running as the owner, which can merge its own pull
+    # request or delete the ruleset outright — the token row says so.
+    bypass= unreadable=
     for ruleset in $(jq -r '[.[].ruleset_id] | unique | .[]' <<<"$rules" 2>/dev/null); do
-      actors=$(gh api "repos/{owner}/{repo}/rulesets/$ruleset" \
-        --jq '[.bypass_actors[]? | .actor_type + "/" + (.bypass_mode // "always")] | join(", ")' \
-        2>/dev/null) || continue
+      if ! body=$(gh api "repos/{owner}/{repo}/rulesets/$ruleset" 2>/dev/null); then
+        unreadable="${unreadable:+$unreadable, }#$ruleset"; continue
+      fi
+      # GitHub sends bypass_actors only to a caller with write access to the
+      # ruleset; absent is not empty, and an unknown is not a pass
+      if ! jq -e 'has("bypass_actors")' <<<"$body" >/dev/null 2>&1; then
+        unreadable="${unreadable:+$unreadable, }#$ruleset (no bypass_actors in the response)"
+        continue
+      fi
+      actors=$(jq -r '[.bypass_actors[] | .actor_type + "/" + (.bypass_mode // "always")] | join(", ")' \
+        <<<"$body" 2>/dev/null)
       [ -n "$actors" ] && bypass="${bypass:+$bypass; }#$ruleset: $actors"
     done
-    if [ -n "$bypass" ]; then
+    if [ -n "$unreadable" ]; then
+      report unknown branch "$base has rules, but their bypass list could not be read ($unreadable)"
+    elif [ -n "$bypass" ]; then
       report missing branch "$base has rules, but they can be bypassed ($bypass) — and the agent runs as whoever can"
     elif grep -qx pull_request <<<"$kinds" && grep -qx non_fast_forward <<<"$kinds"; then
-      report pass branch "$base requires a pull request and refuses force pushes, with no bypass"
+      report pass branch "$base requires a pull request and refuses force pushes, with no bypass (which stops a mistake, not a steered run)"
     elif [ -n "$kinds" ]; then
       report missing branch "$base has rules but not both pull_request and non_fast_forward ($(tr '\n' ' ' <<<"$kinds"))"
     elif [ "$private" = true ]; then
@@ -164,7 +175,7 @@ fi
 # either way — so this row reports which it is rather than demanding one.
 if [ -z "${ANORAK_FACTORY_AGENT_TOKEN:-}" ]; then
   if login=$(gh api user --jq .login 2>&1); then
-    report pass token "no agent token: runs as $login, whose own rights the default branch's rules have to cover"
+    report pass token "no agent token: runs as $login, so a run could merge its own PR or change the rules — the factory's own controls are rules it follows, not limits"
   else
     report missing token "no agent token, and gh is not logged in either: $(gh_err "$login")"
   fi

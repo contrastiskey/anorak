@@ -104,6 +104,11 @@ author_email=$(git -C "$repo" config user.email 2>/dev/null)
 agent_env=(
   "GIT_TERMINAL_PROMPT=0"
 )
+# An inherited `commit.gpgsign = true` either fails (no key for the committer)
+# or waits for a passphrase nobody will type, and a repo-level setting survives
+# even when the global config is suppressed. Entry 0 is always this; a token
+# run appends its credential helper after it.
+git_config=("commit.gpgsign" "false")
 if [ -n "$author_name" ] && [ -n "$author_email" ]; then
   agent_env+=(
     "GIT_AUTHOR_NAME=$author_name"
@@ -135,13 +140,22 @@ if [ -n "${ANORAK_FACTORY_AGENT_TOKEN:-}" ]; then
     "GH_CONFIG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/anorak-factory-gh.XXXXXX")"
     "GIT_CONFIG_GLOBAL=/dev/null"
     "GIT_CONFIG_SYSTEM=/dev/null"
-    "GIT_CONFIG_COUNT=2"
-    "GIT_CONFIG_KEY_0=credential.helper"
-    "GIT_CONFIG_VALUE_0="
-    "GIT_CONFIG_KEY_1=credential.helper"
-    'GIT_CONFIG_VALUE_1=!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+  )
+  git_config+=(
+    "credential.helper" ""
+    "credential.helper" '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
   )
 fi
+
+# GIT_CONFIG_COUNT with one KEY/VALUE pair per entry, which is the only way to
+# set git config for a process without writing it to a file somebody keeps
+agent_env+=("GIT_CONFIG_COUNT=$(( ${#git_config[@]} / 2 ))")
+index=0
+while [ $index -lt ${#git_config[@]} ]; do
+  agent_env+=("GIT_CONFIG_KEY_$(( index / 2 ))=${git_config[$index]}")
+  agent_env+=("GIT_CONFIG_VALUE_$(( index / 2 ))=${git_config[$((index + 1))]}")
+  index=$((index + 2))
+done
 
 # --tools fixes the built-in tools, --permission-mode dontAsk denies every call
 # no rule allows (so no WebFetch, no subagents, nothing to prompt a person
