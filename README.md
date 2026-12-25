@@ -55,25 +55,24 @@ work instead of on noise.
 - **Tested.** Hook tests and skill-trigger evals check that each hook touches
   only what it should and each skill loads only for its language.
 
-## Three tiers
+## Two modes
 
-`anorak` is the first of three tiers. Each one hands more of the loop to
-agents, and each one asks more of the repo. Only tier 1 exists today.
+`anorak` comes in two modes, and you pick one per task. The second one asks far
+more of the repo than the first.
 
-| Tier | What it is | Status | What your repo needs |
+| Mode | What it is | Status | What your repo needs |
 |------|------------|--------|----------------------|
-| **1. Assistant** — `anorak` | You work in one session. Claude writes to the same standards everywhere, scripts catch what scripts can, and you approve every command and plan. | **Shipped** — this repo | Nothing. Any repo, any stack. |
-| **2. Multi-agent** — `anorak-agents` ([#5](https://github.com/contrastiskey/anorak/issues/5)) | You pick which issues agents may take (an `agent-ready` label) and you review every PR. In between, agents implement unattended, in a queue or in parallel. Agents never merge; a human does. | Planned | Tests, lint and type checks that pass and mean something; branch protection on the default branch; issues written as problems rather than orders. |
-| **3. Factory** ([#6](https://github.com/contrastiskey/anorak/issues/6)) | Opt-in auto-merge, one category of fix at a time (maintenance, performance, bug, security), switched on only once that category's record in tier 2 earns it. A bad merge undoes itself. Features always stay with a human. | Planned | Everything tier 2 needs, plus real test coverage and that tier-2 record. It refuses to run on a repo that fails its readiness audit. |
+| **`anorak`, you drive** | You work in one session. Claude writes to the same standards everywhere, scripts catch what scripts can, and you approve every command and plan. | **Shipped** | Nothing. Any repo, any stack. |
+| **`anorak-factory`, it drives** | You label an issue `agent-ready` and walk away. It implements on its own branch, opens the PR, reproduces the proof its category needs, holds anything that touches the rules an agent could bend, and leaves it checked. Features and product decisions stay with you, in `anorak`. | **Being built** ([#6](https://github.com/contrastiskey/anorak/issues/6)) | Tests, lint, format and type checks that pass and mean something; a readiness audit that passes in full; rules on the default branch; a token scoped to one repo. It refuses to run otherwise. |
 
-So don't install tier 1 expecting the factory: the tiers above it are the ones
-that need a repo an agent can prove things in.
+So don't install the first expecting the second: the factory is the mode that
+needs a repo an agent can prove things in, and it says no until it has one.
 
-All three are built and tested on a ~20 EUR Claude Pro subscription, and scale
-up through configuration rather than a different design. One principle runs
-through all of them: **if a script can check it, a script checks it; models
-only do what needs judgment.** Script checks cost no tokens, so they are also
-what makes a small budget go far.
+Both are built and tested on a ~20 EUR Claude Pro subscription, and scale up
+through configuration rather than a different design. One principle runs
+through both: **if a script can check it, a script checks it; models only do
+what needs judgment.** Script checks cost no tokens, so they are also what
+makes a small budget go far.
 
 ## Contents
 
@@ -93,6 +92,10 @@ what makes a small budget go far.
 | skill | `anorak:go-code-style`, `anorak:go-tests` | Go |
 | skill | `anorak:typescript-code-style` | TypeScript / JavaScript |
 | skill | `anorak:terraform-patterns` | Terraform: HashiCorp's recommended practices, style guide and module docs |
+| skill | `/anorak-factory:setup` | any GitHub repo: sets a repo up for the factory and reports whether it may be switched on — writes the config, the two agent definitions and the agent sandbox profile, adds the labels and the switch (off), then refuses until the readiness audit passes in full and the default branch's rules are confirmed |
+| script | `anorak-factory/scripts/factory.sh` | the queue: the switch, the preflight before a token is spent, one repair attempt, one model review, the commit status, the per-issue log and one report |
+| script | `anorak-factory/scripts/checks.sh` | what the runner reproduces for itself: the repo's own checks, the proof each category needs, and the tamper guard |
+| script | `anorak-factory/scripts/run-agent.sh` | the only call to a model, so another harness swaps this one file |
 | skill | `anorak:security-audit`, or `/anorak:security-audit <request>` | any repo: security questions, a diff/branch review, a threat model, or a full audit. Vendored unchanged from [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) @ `b76cf16` (MIT) |
 | skill | `/anorak:claude-code-setup` (user-invoked) | any repo: creates or re-standardizes `.claude/settings.json`, `CLAUDE.md` and the `codebase-overview` and `project-procedures` skills from the templates in `plugins/anorak/skills/claude-code-setup/templates/`, offers the detected stack's recommended lint config from `templates/lint/` (the one file it writes outside `.claude/`, and only with your yes for it), then runs the readiness audit below |
 | script | `plugins/anorak/skills/claude-code-setup/check-readiness.sh` | any repo: reports `pass`, `missing` or `unknown` for tests, coverage, lint, format, type checks, CI on pull requests, default-branch protection and the codebase overview. No model calls; `--json` and an exit code (0 all pass, 1 something missing, 2 unknowns only) for scripts |
@@ -184,6 +187,15 @@ From a terminal, without opening Claude Code:
 ```bash
 claude plugin marketplace add contrastiskey/anorak
 claude plugin install anorak@anorak
+```
+
+For the factory, install both and run its setup in the repo it should work on.
+Installing it is not switching it on: setup leaves the switch `off` and refuses
+to turn it on until the repo passes its readiness audit.
+
+```bash
+claude plugin install anorak@anorak anorak-factory@anorak
+# then, in the repo: /anorak-factory:setup
 ```
 
 Per project — commit this to the project's `.claude/settings.json` so everyone
