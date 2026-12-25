@@ -846,6 +846,8 @@ class TrustedRules(FactoryCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(f"---\nname: {role}\nmodel: m\neffort: medium\n"
                               f"tools: Read\n---\n\nBody of {role}.\n")
+        (self.repo / ".claude" / "anorak-factory-agent.json").write_text(
+            (FACTORY / "templates" / "agent-settings.json").read_text())
         self.commit({}, "set the factory up")
         self.origin()
 
@@ -875,6 +877,25 @@ class TrustedRules(FactoryCase):
                                     'jq -r ".guard.protected_paths[0]" "$FACTORY_CONFIG"')
         self.assertEqual(code, 0)
         self.assertEqual(out.splitlines(), ["20", "CLAUDE.md"])
+
+    def test_the_sandbox_profile_is_trusted_the_same_way(self):
+        # an agent that could rewrite the fence it runs behind has no fence
+        (self.repo / ".claude" / "anorak-factory-agent.json").write_text(
+            json.dumps({"sandbox": {"enabled": False}}))
+        code, out, _ = self.trusted('echo "$FACTORY_AGENT_SETTINGS"')
+        self.assertEqual(code, 0)
+        profile = Path(out)
+        self.assertNotIn(str(self.repo), str(profile))
+        self.assertTrue(json.loads(profile.read_text())["sandbox"]["enabled"])
+
+    def test_a_profile_that_disables_the_sandbox_stops_the_run(self):
+        (self.repo / ".claude" / "anorak-factory-agent.json").write_text(
+            json.dumps({"sandbox": {"enabled": False}}))
+        self.commit({}, "weaken the profile")
+        self.git("push", "-q", "origin", "main")
+        code, _, err = self.trusted()
+        self.assertEqual(code, 1)
+        self.assertIn("does not enable the sandbox", err)
 
     def test_a_missing_definition_on_the_default_branch_stops_the_run(self):
         (self.repo / ".claude" / "agents" / "factory-reviewer.md").unlink()
@@ -935,6 +956,8 @@ class QueueLoop(FactoryCase):
             target = self.repo / ".claude" / "agents" / f"{role}.md"
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(f"---\nname: {role}\nmodel: m\neffort: low\ntools: Read\n---\n\nB.\n")
+        (self.repo / ".claude" / "anorak-factory-agent.json").write_text(
+            (FACTORY / "templates" / "agent-settings.json").read_text())
         self.commit({}, "set the factory up")
         self.origin()
         self.set_routes({
