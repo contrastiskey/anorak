@@ -87,14 +87,21 @@ credentials if issue text steers it into trying. Never write otherwise in a
 skill, a README or a PR body — claiming a fence that is not there is worse than
 not having one.
 
-What is left, and what each piece actually covers: the token's scope (one repo,
-contents and pull requests — so a leak cannot reach another repo, the
-workflows, the settings or the statuses); `agent.bash`, which withholds `curl`,
-`wget`, `nc`, `ssh` and `scp`, so what a bad run reads it cannot easily send,
-though a PR body still can; the tamper guard over CI, hooks and `.claude/`; the
-config, definitions and profile read from the default branch rather than the
-agent's branch; and the two switches. A repo that needs more puts a `sandbox`
-block back in its own profile — `check-setup.sh` accepts one and reports it.
+What is left: the token's scope (one repo, contents and pull requests — so a
+leak cannot reach another repo, the workflows, the settings or the statuses),
+the tamper guard over CI, hooks and `.claude/`, the config, definitions and
+profile read from the default branch rather than the agent's branch, and the
+two switches. The token's scope is the one that genuinely holds.
+
+`agent.bash` is not in that list on purpose. It grants Bash per command, and
+`run-agent.sh` refuses to start rather than fall back to a bare `Bash` grant
+when the list is empty — but `python3 -c` opens a socket, `git -c
+alias.x='!<command>' x` runs a shell and `make` runs the Makefile, so a steered
+run sends what it reads wherever it likes. Withholding `curl` keeps a careless
+run from reaching for it and nothing more; do not write that it makes
+exfiltration hard. `--setting-sources project` keeps the person's own settings
+from widening the agent's rules, and the repo's own settings still can, which
+is what the gate's `bash` row reports.
 
 `run-agent.sh` still hands the agent `GH_TOKEN`, a throwaway `GH_CONFIG_DIR`,
 no global or system git config, its own committer identity, and a credential
@@ -153,7 +160,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 154 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 159 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
