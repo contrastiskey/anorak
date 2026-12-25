@@ -13,7 +13,7 @@ set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 : "${FACTORY_CONFIG:=.claude/anorak-factory.json}"
 : "${FACTORY_AGENTS:=.claude/agents}"
-: "${FACTORY_AGENT_SETTINGS:=.claude/anorak-factory-agent.json}"
+: "${FACTORY_AGENT_SETTINGS:=}"   # set by trust_config, from the default branch
 export FACTORY_CONFIG
 # shellcheck source=checks.sh
 source "$here/checks.sh"
@@ -43,9 +43,16 @@ trust_config() {
     git show "origin/$base:.claude/agents/$role.md" >"$dir/agents/$role.md" 2>/dev/null || {
       say "trust: origin/$base has no .claude/agents/$role.md"; return 1; }
   done
+  # the sandbox profile most of all: an agent that could rewrite the fence it
+  # runs behind is behind no fence
+  git show "origin/$base:.claude/anorak-factory-agent.json" >"$dir/agent-settings.json" 2>/dev/null || {
+    say "trust: origin/$base has no .claude/anorak-factory-agent.json"; return 1; }
+  jq -e '.sandbox.enabled == true' "$dir/agent-settings.json" >/dev/null 2>&1 || {
+    say "trust: the agent profile on origin/$base does not enable the sandbox"; return 1; }
   FACTORY_CONFIG=$dir/anorak-factory.json
   FACTORY_AGENTS=$dir/agents
-  export FACTORY_CONFIG FACTORY_AGENTS
+  FACTORY_AGENT_SETTINGS=$dir/agent-settings.json
+  export FACTORY_CONFIG FACTORY_AGENTS FACTORY_AGENT_SETTINGS
 }
 
 # ------------------------------------------------------------- the switch
