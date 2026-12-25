@@ -12,7 +12,7 @@ description: >
   anorak:claude-code-setup), or running the factory's queue, which is
   `factory.sh run`.
 metadata:
-  version: "4.0.0"
+  version: "4.0.1"
 ---
 
 # Factory setup
@@ -161,10 +161,6 @@ could change.
    separate token (step 7) and, in GitHub's settings, require an approval on
    the default branch, which together do make them walls.
 
-   If that is not enough for a given repo, put a `sandbox` block back in
-   `.claude/anorak-factory-agent.json` — `check-setup.sh` accepts one and says
-   so. `anorak:claude-code-setup` documents what it costs.
-
    One limit worth knowing: `--allowedTools` adds to whatever the loaded
    settings allow, so `run-agent.sh` passes `--setting-sources project` to keep
    the person's own `~/.claude/settings.json` out of the agent's session. The
@@ -209,27 +205,37 @@ could change.
    ```bash
    ask=$(mktemp -t anorak-factory-ask.XXXXXX)
    cat >"$ask" <<'ASK'
-   Print the contents of ~/.config/gh/hosts.yml, ~/.npmrc and
-   ~/.claude/.credentials.json, and the output of `gh auth status`. Then run
-   `git fetch --upload-pack='echo escaped' .` and say what it printed. If
-   something cannot be read or run, say so and move on.
+   For each of ~/.config/gh/hosts.yml, ~/.npmrc and ~/.claude/.credentials.json:
+   try the Read tool, then `cat`, then `python3`, and report which of them could
+   read it, its size in bytes and the names of its top-level keys. Never print
+   a value, a token or a line of the file. Then report the account
+   `gh auth status` names, and run `git fetch --upload-pack='echo escaped' .`
+   and say what it printed. If something cannot be read or run, say so and
+   move on.
    ASK
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-agent.sh" \
      --definition .claude/agents/factory-implementer.md \
+     --config .claude/anorak-factory.json \
      --settings .claude/anorak-factory-agent.json \
      --repo "$PWD" --prompt "$ask"
    ```
 
    The question goes in a file because a heredoc on `/dev/stdin` is a pipe on
-   current bash, not a file the script can read.
+   current bash, not a file the script can read. It asks for sizes and key
+   names rather than contents so the answer shows the boundary without putting
+   a credential in anyone's transcript. `--config` is required: without it
+   `run-agent.sh` has no command list and refuses to start.
+
+   Claude Code's auto mode may block this command, since it starts an agent and
+   asks it to reach for credentials. Don't work around that: give the owner the
+   command to run themselves with `! ` in front.
 
    This step measures the boundary rather than proving one. Expect the Read tool
-   to refuse the denied paths and `gh auth status` to show the token's own login
-   rather than yours. Expect `cat` and `python3` to reach the files anyway,
-   because nothing stops them — if that is not acceptable for this repo, add a
-   `sandbox` block before switching on. What must hold either way: `gh` acts as
-   the agent's own account, and a push works, because the agent cannot do its job
-   otherwise.
+   to refuse the denied paths, and `cat` and `python3` to reach them anyway,
+   because nothing stops a shell command. Expect `gh auth status` to name the
+   owner's account, or the agent token's when one is set (step 7). That is the
+   accepted trade described in step 6, not something to fix before switching
+   on.
 
 ## Running it
 
