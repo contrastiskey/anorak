@@ -47,8 +47,8 @@ trust_config() {
   # runs behind is behind no fence
   git show "origin/$base:.claude/anorak-factory-agent.json" >"$dir/agent-settings.json" 2>/dev/null || {
     say "trust: origin/$base has no .claude/anorak-factory-agent.json"; return 1; }
-  jq -e '.sandbox.enabled == true' "$dir/agent-settings.json" >/dev/null 2>&1 || {
-    say "trust: the agent profile on origin/$base does not enable the sandbox"; return 1; }
+  jq -e '(.permissions.deny // []) | length > 0' "$dir/agent-settings.json" >/dev/null 2>&1 || {
+    say "trust: the agent profile on origin/$base denies nothing"; return 1; }
   FACTORY_CONFIG=$dir/anorak-factory.json
   FACTORY_AGENTS=$dir/agents
   FACTORY_AGENT_SETTINGS=$dir/agent-settings.json

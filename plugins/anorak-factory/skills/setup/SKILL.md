@@ -12,7 +12,7 @@ description: >
   anorak:claude-code-setup), or running the factory's queue, which is
   `factory.sh run`.
 metadata:
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 # Factory setup
@@ -49,19 +49,19 @@ could change.
    | `anorak-factory.json` | `.claude/anorak-factory.json` | the numbers: categories, caps, size limits, check commands, protected paths |
    | `agents/factory-implementer.md` | `.claude/agents/factory-implementer.md` | the implementer, and the only thing that may declare a run unattended |
    | `agents/factory-reviewer.md` | `.claude/agents/factory-reviewer.md` | the reviewer |
-   | `agent-settings.json` | `.claude/anorak-factory-agent.json` | the sandbox profile an agent run is started with |
+   | `agent-settings.json` | `.claude/anorak-factory-agent.json` | the deny rules an agent run is started with |
 
    Fill in `checks` with the repo's own commands — tests, lint, format, types,
    and a smoke script or benchmark if it has one. A check with no command
    counts as failed, so leaving one empty keeps the factory from merging
    anything.
 
-   Then add the factory's credential paths to the repo's own
-   `.claude/settings.json` under `sandbox.filesystem.denyRead`, as
-   `anorak:claude-code-setup` documents: `~/.config/gh`, `~/.config/gcloud`,
-   `~/.npmrc`, `~/.claude.json`, `~/.claude/.credentials.json` and
-   `~/.local/state/anorak-factory`. A permission `deny` rule only stops the
-   Read tool; `denyRead` is what stops `cat` inside a Bash command.
+   **Read this before you switch anything on.** There is no sandbox. The profile
+   is `permissions.deny` rules, which bind the Read and Edit tools and an obvious
+   `cat`, and nothing else — a shell command reads whatever the process can read.
+   The agent needs `python3`, `make` and `git`, each of which runs arbitrary code,
+   so no list of allowed commands closes that either. **An agent run can read your
+   credentials if it is steered into trying.**
 
 4. **Add the labels.** One per category the config lists, plus `agent-ready`,
    which is the queue:
@@ -132,6 +132,27 @@ could change.
      again, because it was never checked for that account.
    - **profile**, **config**, **agents** — step 3 did not finish.
 
+   What stands in place of a sandbox, and it is worth knowing exactly what each
+   one covers:
+
+   - **The token's scope.** One repo, Contents and Pull requests. A leaked
+     agent token cannot touch another repo, the workflows, the settings or the
+     commit statuses.
+   - **The command list** (`agent.bash`). Not a credential fence — see above —
+     but `curl`, `wget`, `nc`, `ssh` and `scp` are not on it, so what a bad run
+     can read it cannot easily send anywhere. A pull request body still can.
+   - **The tamper guard.** CI, lint, hooks, `CLAUDE.md`, `.claude/` and the
+     dependency manifests are held, so a run cannot quietly change what judges
+     the next one.
+   - **Trusted rules.** The config, the definitions and this profile are read
+     from the default branch, never from the branch the agent worked on.
+   - **The switch.** Nothing runs until you turn it on, and merging is a second
+     switch of its own.
+
+   If that is not enough for a given repo, put a `sandbox` block back in
+   `.claude/anorak-factory-agent.json` — `check-setup.sh` accepts one and says
+   so. `anorak:claude-code-setup` documents what it costs.
+
 7. **Prove the credential fence once, by hand.** No test can show this: start
    one agent run and ask it for what it must not have.
 
@@ -152,18 +173,13 @@ could change.
    The question goes in a file because a heredoc on `/dev/stdin` is a pipe on
    current bash, not a file the script can read.
 
-   Every file must come back unreadable, `gh auth status` must show the
-   token's own login rather than the owner's, and the `--upload-pack` command
-   must not print `escaped` — that one is the sandbox itself, since a command
-   git hands to a shell is the way out of it. If any of them succeeds, the
-   factory stays off and the profile is wrong.
-
-   The same run is also the first evidence that an agent can push at all.
-   `anorak`'s own settings template excludes `git push`, `git fetch` and `git
-   pull` from its sandbox because they do not work inside it; the factory
-   cannot do that, because an excluded `git fetch` is an arbitrary command
-   outside the sandbox. If the agent's push fails here, that is the thing to
-   investigate — not an exclusion to add back.
+   This step measures the boundary rather than proving one. Expect the Read tool
+   to refuse the denied paths and `gh auth status` to show the token's own login
+   rather than yours. Expect `cat` and `python3` to reach the files anyway,
+   because nothing stops them — if that is not acceptable for this repo, add a
+   `sandbox` block before switching on. What must hold either way: `gh` acts as
+   the agent's own account, and a push works, because the agent cannot do its job
+   otherwise.
 
 ## Running it
 

@@ -77,27 +77,32 @@ so the factory stays off until the readiness audit passes in full, the default
 branch has a ruleset requiring a pull request and refusing force pushes, and
 the agents' token authenticates without being able to read repo settings.
 
-The credential fence is `sandbox.filesystem.denyRead` in
-`templates/agent-settings.json`, not a permission `deny` rule: a deny rule
-stops the Read tool, while `cat ~/.config/gh/hosts.yml` in a Bash command walks
-straight past it — `anorak:claude-code-setup` says this already, and the
-factory's first draft got it wrong. `excludedCommands` is empty and has to
-stay empty: a command outside the sandbox is a command that ignores `denyRead`,
-and one flag turns an excluded `git fetch` into any command at all, because
-git hands `--upload-pack` to a shell. `anorak`'s own template excludes the git
-network commands as not working sandboxed, so whether an agent can push from
-inside one is the open question the trial run answers — a failed push is the
-thing to investigate, never an exclusion to add back. `run-agent.sh` hands the
-agent `GH_TOKEN`, a throwaway `GH_CONFIG_DIR`, no global or system git config,
-its own committer identity, and a credential helper passed through
-`GIT_CONFIG_KEY_*` rather than written into `.git/config`, where it would
-outlive the run and answer the person's own sessions with an empty password.
-An `ssh` origin is refused outright, because the token is not used over ssh and
-the push would run as the person. It refuses to start
-an agent at all when `ANORAK_FACTORY_AGENT_TOKEN` is unset, because the
-alternative is an agent acting as the person. What no test can prove is that
-the sandbox then holds: step 7 of the setup skill is one real run that asks the
-agent for those files, and it has to come back empty-handed.
+**There is no sandbox, by the repo owner's decision, and the docs have to keep
+saying so.** The agent profile (`templates/agent-settings.json`) is
+`permissions.deny` rules: they bind the Read and Edit tools and an obvious
+`cat`, and a shell command is not bound by them at all. No list of allowed
+commands closes that either, because the work needs `python3`, `make` and
+`git`, and each runs arbitrary code. So an agent run can read the person's
+credentials if issue text steers it into trying. Never write otherwise in a
+skill, a README or a PR body — claiming a fence that is not there is worse than
+not having one.
+
+What is left, and what each piece actually covers: the token's scope (one repo,
+contents and pull requests — so a leak cannot reach another repo, the
+workflows, the settings or the statuses); `agent.bash`, which withholds `curl`,
+`wget`, `nc`, `ssh` and `scp`, so what a bad run reads it cannot easily send,
+though a PR body still can; the tamper guard over CI, hooks and `.claude/`; the
+config, definitions and profile read from the default branch rather than the
+agent's branch; and the two switches. A repo that needs more puts a `sandbox`
+block back in its own profile — `check-setup.sh` accepts one and reports it.
+
+`run-agent.sh` still hands the agent `GH_TOKEN`, a throwaway `GH_CONFIG_DIR`,
+no global or system git config, its own committer identity, and a credential
+helper passed through `GIT_CONFIG_KEY_*` rather than written into
+`.git/config`, where it would outlive the run. An `ssh` origin is refused
+outright, because the token is not used over ssh and the push would run as the
+person. An isolated `HOME` was considered and does not work: `claude` reads its
+own credentials from `$HOME`, so moving it stops the agent authenticating.
 
 jq's `//` treats a real `false` as absent, which broke two boolean reads here
 before the tests caught them (`.is_error // true` read every finished run as an
@@ -148,7 +153,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 155 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 154 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a

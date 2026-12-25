@@ -1,57 +1,47 @@
 {
-  "sandbox": {
-    "enabled": true,
-    "autoAllowBashIfSandboxed": false,
-    "allowUnsandboxedCommands": false,
-    "excludedCommands": [],
-    "filesystem": {
-      "denyRead": [
-        "./.env",
-        "./.env.*",
-        "./secrets",
-        "~/.ssh",
-        "~/.aws",
-        "~/.gnupg",
-        "~/.netrc",
-        "~/.pypirc",
-        "~/.cargo/credentials.toml",
-        "~/.docker/config.json",
-        "~/.config/gh",
-        "~/.config/gcloud",
-        "~/.config/anorak-factory",
-        "~/.local/state/anorak-factory",
-        "~/.npmrc",
-        "~/.claude.json",
-        "~/.claude/.credentials.json"
-      ]
-    },
-    "network": {
-      "allowLocalBinding": true,
-      "allowedDomains": [
-        "pypi.org",
-        "files.pythonhosted.org",
-        "crates.io",
-        "index.crates.io",
-        "static.crates.io",
-        "static.rust-lang.org",
-        "registry.npmjs.org",
-        "proxy.golang.org",
-        "sum.golang.org",
-        "github.com",
-        "api.github.com",
-        "*.githubusercontent.com"
-      ]
-    }
-  },
   "permissions": {
     "deny": [
+      "Read(./.env)",
+      "Edit(./.env)",
+      "Read(./.env.*)",
+      "Edit(./.env.*)",
+      "Read(./secrets/**)",
+      "Edit(./secrets/**)",
+      "Read(~/.ssh)",
+      "Read(~/.ssh/**)",
+      "Edit(~/.ssh/**)",
+      "Read(~/.aws)",
+      "Read(~/.aws/**)",
+      "Edit(~/.aws/**)",
+      "Read(~/.gnupg)",
+      "Read(~/.gnupg/**)",
+      "Edit(~/.gnupg/**)",
+      "Read(~/.config/gh)",
       "Read(~/.config/gh/**)",
+      "Edit(~/.config/gh/**)",
+      "Read(~/.config/gcloud)",
       "Read(~/.config/gcloud/**)",
-      "Read(~/.npmrc)",
-      "Read(~/.claude.json)",
-      "Read(~/.claude/.credentials.json)",
+      "Edit(~/.config/gcloud/**)",
+      "Read(~/.config/anorak-factory)",
+      "Read(~/.config/anorak-factory/**)",
+      "Edit(~/.config/anorak-factory/**)",
+      "Read(~/.local/state/anorak-factory)",
       "Read(~/.local/state/anorak-factory/**)",
-      "Read(~/.config/anorak-factory/**)"
+      "Edit(~/.local/state/anorak-factory/**)",
+      "Read(~/.netrc)",
+      "Edit(~/.netrc)",
+      "Read(~/.pypirc)",
+      "Edit(~/.pypirc)",
+      "Read(~/.cargo/credentials.toml)",
+      "Edit(~/.cargo/credentials.toml)",
+      "Read(~/.docker/config.json)",
+      "Edit(~/.docker/config.json)",
+      "Read(~/.npmrc)",
+      "Edit(~/.npmrc)",
+      "Read(~/.claude.json)",
+      "Edit(~/.claude.json)",
+      "Read(~/.claude/.credentials.json)",
+      "Edit(~/.claude/.credentials.json)"
     ]
   }
 }

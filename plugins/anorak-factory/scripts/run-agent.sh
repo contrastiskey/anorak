@@ -55,14 +55,29 @@ tools=$(frontmatter tools | tr -d ' ' | tr ',' '\n' | grep . )
   exit 2
 }
 
-# Read is granted repo-wide, so the credentials an agent must never see are
-# denied by path. A rule path that starts with // is absolute.
+# Read is granted repo-wide, so the credentials the agent has no business in
+# are denied by path. A rule path that starts with // is absolute. This binds
+# the Read tool only: a shell command reads what the process can read, and
+# there is no sandbox here to stop one.
 denied=()
 if [ -n "$config" ] && [ -f "$config" ]; then
   while IFS= read -r path; do
     [ -n "$path" ] || continue
     denied+=("Read(/${path/#\~/$HOME})")
   done < <(jq -r '.agent.denied_reads // [] | .[]' "$config")
+fi
+
+# Bash is granted per command rather than wholesale. It is not a credential
+# fence — `python3 -c`, `make` and `git --upload-pack=` all run arbitrary code,
+# and the work needs every one of them — but it keeps the obvious ways of
+# sending something out (curl, wget, nc, ssh, scp, base64 to a socket) off the
+# table, so what a bad run can read it cannot easily post.
+bash_rules=()
+if [ -n "$config" ] && [ -f "$config" ]; then
+  while IFS= read -r pattern; do
+    [ -n "$pattern" ] || continue
+    bash_rules+=("Bash($pattern)")
+  done < <(jq -r '.agent.bash // [] | .[]' "$config")
 fi
 
 # The agent's own credential, and nothing else. A permission deny rule only
@@ -113,8 +128,17 @@ agent_env=(
 # who is not there), and --strict-mcp-config with an empty config starts no MCP
 # server, whatever the machine has configured.
 tool_list=()
+allow_list=()
 while IFS= read -r tool; do
-  [ -n "$tool" ] && tool_list+=("$tool")
+  [ -n "$tool" ] || continue
+  tool_list+=("$tool")
+  # Bash is allowed by pattern when the config names any, so that the allow
+  # list is the command list and nothing else gets a shell
+  if [ "$tool" = Bash ] && [ ${#bash_rules[@]} -gt 0 ]; then
+    allow_list+=("${bash_rules[@]}")
+  else
+    allow_list+=("$tool")
+  fi
 done <<<"$tools"
 (
   cd "$repo" || exit 2
@@ -123,7 +147,7 @@ done <<<"$tools"
     --model "$model" --effort "$effort" \
     --output-format stream-json --verbose \
     --tools "${tool_list[@]}" \
-    --allowedTools "${tool_list[@]}" \
+    --allowedTools "${allow_list[@]}" \
     ${denied[0]+--disallowedTools} ${denied[0]+"${denied[@]}"} \
     --permission-mode dontAsk \
     --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
