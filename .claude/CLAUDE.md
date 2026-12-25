@@ -65,6 +65,35 @@ preflight, the budget, the log and the report. Every one of them fails closed,
 so a check it cannot read counts as failed and a switch it cannot read counts
 as off.
 
+`/anorak-factory:setup` writes the config, the two definitions and the agent
+sandbox profile into the repo and creates the switch as `off`; `check-setup.sh`
+is the gate it reports from, in the same shape as `check-readiness.sh` (pass /
+missing / unknown, `--json`, exit 0, 1 or 2). An unknown is not a pass there,
+so the factory stays off until the readiness audit passes in full, the default
+branch has a ruleset requiring a pull request and refusing force pushes, and
+the agents' token authenticates without being able to read repo settings.
+
+The credential fence is `sandbox.filesystem.denyRead` in
+`templates/agent-settings.json`, not a permission `deny` rule: a deny rule
+stops the Read tool, while `cat ~/.config/gh/hosts.yml` in a Bash command walks
+straight past it — `anorak:claude-code-setup` says this already, and the
+factory's first draft got it wrong. `gh` therefore stays out of
+`excludedCommands` so it runs inside the sandbox, and `run-agent.sh` hands the
+agent `GH_TOKEN`, a throwaway `GH_CONFIG_DIR`, no global or system git config,
+and a credential helper that answers from the environment, so a push that has
+to leave the sandbox still carries only the scoped token. It refuses to start
+an agent at all when `ANORAK_FACTORY_AGENT_TOKEN` is unset, because the
+alternative is an agent acting as the person. What no test can prove is that
+the sandbox then holds: step 7 of the setup skill is one real run that asks the
+agent for those files, and it has to come back empty-handed.
+
+jq's `//` treats a real `false` as absent, which broke two boolean reads here
+before the tests caught them (`.is_error // true` read every finished run as an
+error, `.sandbox.allowUnsandboxedCommands // true` read a correct profile as
+broken). Ask `has("key")` or compare the raw value instead. The same pass found
+`mapfile` (bash 4; macOS ships 3.2) and `mktemp -t <prefix>` (BSD only, and CI
+caught that one on Linux).
+
 The factory cannot run on this repo. `check-readiness.sh` reports six of eight
 items missing here (no coverage, lint, format or type checks, no branch
 protection, no overview), and setup refuses to turn the factory on below a full
@@ -73,7 +102,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 88 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 107 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
@@ -89,7 +118,12 @@ against a small package — a bug fix whose test fails on the base and passes on
 the head, a test that already passed, a test that only fails to import, and
 maintenance with a test quietly dropped. The schema cases check that an agent's
 word is read only through its schema, including that a reviewer's verdict has
-to match its own findings.
+to match its own findings. The setup cases drive `check-setup.sh` over the
+same fake `gh`: a bare repo, one set up but short of the readiness audit, a
+switch that 404s (missing, not unknown), branch rules with only half of what
+is needed, a private repo told why, a token that can read repo settings, and a
+profile that lets a command leave the sandbox or still allows a credential
+store.
 
 ## Submitting to the plugin directory
 
