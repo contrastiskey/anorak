@@ -744,7 +744,13 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
         self.assertEqual(self.flag(argv, "--model"), ["claude-sonnet-5-5"])
         self.assertEqual(self.flag(argv, "--effort"), ["medium"])
         self.assertEqual(self.flag(argv, "--tools"), ["Read", "Bash", "Edit"])
-        self.assertEqual(self.flag(argv, "--allowedTools"), ["Read", "Bash", "Edit"])
+        allowed = self.flag(argv, "--allowedTools")
+        self.assertIn("Read", allowed)
+        self.assertIn("Edit", allowed)
+        # Bash itself is never granted whole: the config's commands are
+        self.assertNotIn("Bash", allowed)
+        self.assertIn("Bash(git *)", allowed)
+        self.assertFalse([rule for rule in allowed if rule.startswith("Bash(curl")])
 
     def test_the_body_is_the_system_prompt_and_the_frontmatter_is_not(self):
         _, argv = self.run_agent()
@@ -912,24 +918,24 @@ class TrustedRules(FactoryCase):
         self.assertEqual(code, 0)
         self.assertEqual(out.splitlines(), ["20", "CLAUDE.md"])
 
-    def test_the_sandbox_profile_is_trusted_the_same_way(self):
-        # an agent that could rewrite the fence it runs behind has no fence
+    def test_the_agent_profile_is_trusted_the_same_way(self):
+        # an agent that could rewrite its own deny rules has none
         (self.repo / ".claude" / "anorak-factory-agent.json").write_text(
-            json.dumps({"sandbox": {"enabled": False}}))
+            json.dumps({"permissions": {"deny": []}}))
         code, out, _ = self.trusted('echo "$FACTORY_AGENT_SETTINGS"')
         self.assertEqual(code, 0)
         profile = Path(out)
         self.assertNotIn(str(self.repo), str(profile))
-        self.assertTrue(json.loads(profile.read_text())["sandbox"]["enabled"])
+        self.assertTrue(json.loads(profile.read_text())["permissions"]["deny"])
 
-    def test_a_profile_that_disables_the_sandbox_stops_the_run(self):
+    def test_a_profile_that_denies_nothing_stops_the_run(self):
         (self.repo / ".claude" / "anorak-factory-agent.json").write_text(
-            json.dumps({"sandbox": {"enabled": False}}))
-        self.commit({}, "weaken the profile")
+            json.dumps({"permissions": {"deny": []}}))
+        self.commit({}, "empty the deny rules")
         self.git("push", "-q", "origin", "main")
         code, _, err = self.trusted()
         self.assertEqual(code, 1)
-        self.assertIn("does not enable the sandbox", err)
+        self.assertIn("denies nothing", err)
 
     def test_a_missing_definition_on_the_default_branch_stops_the_run(self):
         (self.repo / ".claude" / "agents" / "factory-reviewer.md").unlink()
@@ -1057,38 +1063,44 @@ class QueueLoop(FactoryCase):
 
 
 class AgentProfile(unittest.TestCase):
-    """The sandbox profile, which is what stops a shell command.
+    """The agent profile, which is deny rules and nothing more.
 
-    A permission deny rule only binds the Read tool; `cat` in a Bash command
-    walks past it. These are the paths #6 names, plus the factory's own state.
+    There is no sandbox here by design. A deny rule binds the Read and Edit
+    tools; `cat` in a Bash command is not bound by anything, so these cases
+    assert the rules exist and the docs' claim stays honest, not that the
+    credentials are out of reach.
     """
 
     PROFILE = json.loads((FACTORY / "templates" / "agent-settings.json").read_text())
+    CONFIG = json.loads((FACTORY / "templates" / "anorak-factory.json").read_text())
 
-    def test_the_sandbox_is_on_and_cannot_be_stepped_out_of(self):
-        sandbox = self.PROFILE["sandbox"]
-        self.assertTrue(sandbox["enabled"])
-        self.assertFalse(sandbox["allowUnsandboxedCommands"])
-        self.assertFalse(sandbox["autoAllowBashIfSandboxed"])
+    def test_it_is_deny_rules_and_claims_nothing_else(self):
+        self.assertEqual(list(self.PROFILE), ["permissions"])
+        self.assertNotIn("sandbox", self.PROFILE)
 
-    def test_every_credential_store_the_issue_names_is_denied(self):
-        denied = self.PROFILE["sandbox"]["filesystem"]["denyRead"]
-        for path in ["~/.config/gh", "~/.config/gcloud", "~/.npmrc", "~/.ssh", "~/.aws",
-                     "~/.claude/.credentials.json", "~/.config/anorak-factory",
-                     "~/.local/state/anorak-factory"]:
+    def test_every_credential_store_is_denied_to_the_tools(self):
+        denied = self.PROFILE["permissions"]["deny"]
+        for path in ["~/.config/gh/**", "~/.config/gcloud/**", "~/.npmrc", "~/.ssh/**",
+                     "~/.aws/**", "~/.claude/.credentials.json",
+                     "~/.config/anorak-factory/**", "~/.local/state/anorak-factory/**"]:
             with self.subTest(path=path):
-                self.assertIn(path, denied)
+                self.assertIn(f"Read({path})", denied)
+                self.assertIn(f"Edit({path})", denied)
 
-    def test_nothing_is_excluded_from_the_sandbox(self):
-        # an excluded command runs outside the sandbox, and one flag turns it
-        # into any command at all: `git fetch --upload-pack='cat ~/.config/gh/...'`
-        # is handed to a shell by git itself
-        self.assertEqual(self.PROFILE["sandbox"]["excludedCommands"], [])
+    def test_bash_is_granted_per_command_not_wholesale(self):
+        patterns = self.CONFIG["agent"]["bash"]
+        self.assertTrue(patterns)
+        # the work needs these, and each of them runs arbitrary code, which is
+        # why this list is not a credential fence and the docs say so
+        for needed in ("git *", "python3 *", "make *"):
+            self.assertIn(needed, patterns)
 
-    def test_only_the_hosts_the_work_needs_are_reachable(self):
-        domains = self.PROFILE["sandbox"]["network"]["allowedDomains"]
-        self.assertIn("api.github.com", domains)
-        self.assertNotIn("*", domains)
+    def test_the_obvious_ways_out_are_not_granted(self):
+        # what it does buy: reading a secret is not the same as sending one
+        patterns = " ".join(self.CONFIG["agent"]["bash"])
+        for tool in ("curl", "wget", "nc ", "ssh ", "scp ", "rsync", "ftp"):
+            with self.subTest(tool=tool):
+                self.assertNotIn(tool, patterns)
 
 
 class Setup(FactoryCase):
@@ -1243,41 +1255,32 @@ class Setup(FactoryCase):
         self.assertEqual(code, 0, items)
         self.assertTrue(all(status == "pass" for status, _ in items.values()), items)
 
-    def test_a_profile_with_an_exclusion_is_refused(self):
-        self.install()
-        profile = json.loads(self.profile.read_text())
-        profile["sandbox"]["excludedCommands"] = ["git fetch *"]
-        self.profile.write_text(json.dumps(profile))
-        kind, detail = self.check()[1]["profile"]
-        self.assertEqual(kind, "missing")
-        self.assertIn("outside the sandbox: git fetch *", detail)
-
     def test_the_whole_deny_set_is_required_not_a_sample(self):
         self.install()
         profile = json.loads(self.profile.read_text())
-        profile["sandbox"]["filesystem"]["denyRead"].remove("~/.claude/.credentials.json")
+        profile["permissions"]["deny"].remove("Read(~/.claude/.credentials.json)")
         self.profile.write_text(json.dumps(profile))
         kind, detail = self.check()[1]["profile"]
         self.assertEqual(kind, "missing")
         self.assertIn("~/.claude/.credentials.json", detail)
 
-    def test_a_profile_that_lets_commands_leave_the_sandbox_is_refused(self):
+    def test_a_profile_missing_a_deny_rule_is_refused(self):
         self.install()
         profile = json.loads(self.profile.read_text())
-        profile["sandbox"]["allowUnsandboxedCommands"] = True
+        profile["permissions"]["deny"].remove("Read(~/.config/gh/**)")
         self.profile.write_text(json.dumps(profile))
         kind, detail = self.check()[1]["profile"]
         self.assertEqual(kind, "missing")
-        self.assertIn("does not keep commands in the sandbox", detail)
+        self.assertIn("Read(~/.config/gh/**)", detail)
 
-    def test_a_profile_that_still_allows_a_credential_store_is_refused(self):
+    def test_a_project_may_still_add_a_sandbox_of_its_own(self):
         self.install()
         profile = json.loads(self.profile.read_text())
-        profile["sandbox"]["filesystem"]["denyRead"].remove("~/.config/gh")
+        profile["sandbox"] = {"enabled": True}
         self.profile.write_text(json.dumps(profile))
         kind, detail = self.check()[1]["profile"]
-        self.assertEqual(kind, "missing")
-        self.assertIn("~/.config/gh", detail)
+        self.assertEqual(kind, "pass")
+        self.assertIn("sandbox of its own", detail)
 
     def test_the_json_report_says_the_same_as_the_text_one(self):
         self.install()

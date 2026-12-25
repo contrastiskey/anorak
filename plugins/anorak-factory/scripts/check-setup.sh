@@ -80,32 +80,25 @@ case $found in
 esac
 
 if ! [ -f "$profile" ]; then
-  report missing profile "no $profile — an agent would read the person's credentials"
+  report missing profile "no $profile — nothing keeps an agent out of the person's credentials"
 else
-  # Every path the plugin's own template denies, not a sample of them: a
-  # profile missing ~/.ssh or Claude's own credentials is not a fence.
+  # Every deny rule the plugin's own template ships, so the required set cannot
+  # drift from it. These bind the Read and Edit tools only — with no sandbox,
+  # a shell command reads whatever the process can read — so this row says the
+  # rules are in place, not that the credentials are out of reach.
   template=$here/../templates/agent-settings.json
   absent=()
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    jq -e --arg p "$path" '.sandbox.filesystem.denyRead | index($p)' "$profile" >/dev/null 2>&1 ||
-      absent+=("$path")
-  done < <(jq -r '.sandbox.filesystem.denyRead // [] | .[]' "$template" 2>/dev/null)
-  # An exclusion runs a command outside the sandbox, and a flag is enough to
-  # turn one into any command at all: `git fetch --upload-pack=<anything>`.
-  excluded=$(jq -r '[.sandbox.excludedCommands // []] | flatten | join(", ")' "$profile" 2>/dev/null)
-  # no `// false` here: jq's alternative operator treats a real false as
-  # absent, which would read a correct profile as a broken one
-  enabled=$(jq -r '.sandbox.enabled' "$profile" 2>/dev/null)
-  unsandboxed=$(jq -r '.sandbox.allowUnsandboxedCommands' "$profile" 2>/dev/null)
-  if [ "$enabled" != true ] || [ "$unsandboxed" != false ]; then
-    report missing profile "$profile does not keep commands in the sandbox"
-  elif [ -n "$excluded" ]; then
-    report missing profile "$profile runs these outside the sandbox: $excluded"
+  while IFS= read -r rule; do
+    [ -n "$rule" ] || continue
+    jq -e --arg r "$rule" '.permissions.deny | index($r)' "$profile" >/dev/null 2>&1 ||
+      absent+=("$rule")
+  done < <(jq -r '.permissions.deny // [] | .[]' "$template" 2>/dev/null)
+  if jq -e '.sandbox' "$profile" >/dev/null 2>&1; then
+    report pass profile "$profile, with a sandbox of its own as well"
   elif [ ${#absent[@]} -gt 0 ]; then
-    report missing profile "$profile still allows reading ${absent[*]}"
+    report missing profile "$profile is missing ${#absent[@]} deny rule(s), starting with ${absent[0]}"
   else
-    report pass profile "$profile"
+    report pass profile "$profile (deny rules only; a shell command is not bound by them)"
   fi
 fi
 
