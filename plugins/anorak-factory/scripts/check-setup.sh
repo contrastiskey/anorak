@@ -134,23 +134,40 @@ else
   private=$(gh api repos/{owner}/{repo} --jq .private 2>/dev/null)
   if rules=$(gh api "repos/{owner}/{repo}/rules/branches/$base" 2>&1); then
     kinds=$(jq -r '.[].type' <<<"$rules" 2>/dev/null | sort -u)
-    if grep -qx pull_request <<<"$kinds" && grep -qx non_fast_forward <<<"$kinds"; then
-      report pass branch "$base requires a pull request and refuses force pushes"
+    # Whoever the agent runs as, these rules are what keeps it off the default
+    # branch — and a ruleset the agent's identity can bypass is no rule at all.
+    bypass=
+    for ruleset in $(jq -r '[.[].ruleset_id] | unique | .[]' <<<"$rules" 2>/dev/null); do
+      actors=$(gh api "repos/{owner}/{repo}/rulesets/$ruleset" \
+        --jq '[.bypass_actors[]? | .actor_type + "/" + (.bypass_mode // "always")] | join(", ")' \
+        2>/dev/null) || continue
+      [ -n "$actors" ] && bypass="${bypass:+$bypass; }#$ruleset: $actors"
+    done
+    if [ -n "$bypass" ]; then
+      report missing branch "$base has rules, but they can be bypassed ($bypass) — and the agent runs as whoever can"
+    elif grep -qx pull_request <<<"$kinds" && grep -qx non_fast_forward <<<"$kinds"; then
+      report pass branch "$base requires a pull request and refuses force pushes, with no bypass"
     elif [ -n "$kinds" ]; then
       report missing branch "$base has rules but not both pull_request and non_fast_forward ($(tr '\n' ' ' <<<"$kinds"))"
     elif [ "$private" = true ]; then
       report missing branch "$base has no rules; on a private repo they need a paid GitHub plan"
     else
-      report missing branch "$base has no rule keeping a token from pushing or merging there"
+      report missing branch "$base has no rule keeping the agent from pushing or merging there"
     fi
   else
     report unknown branch "$(gh_err "$rules")"
   fi
 fi
 
-# the agent's token: present, and not the person's own
+# the agent's credentials: a token of its own, or the owner's. Neither is a
+# security boundary without a sandbox — a shell command can read ~/.config/gh
+# either way — so this row reports which it is rather than demanding one.
 if [ -z "${ANORAK_FACTORY_AGENT_TOKEN:-}" ]; then
-  report missing token "ANORAK_FACTORY_AGENT_TOKEN is not set"
+  if login=$(gh api user --jq .login 2>&1); then
+    report pass token "no agent token: runs as $login, whose own rights the default branch's rules have to cover"
+  else
+    report missing token "no agent token, and gh is not logged in either: $(gh_err "$login")"
+  fi
 elif ! login=$(GH_TOKEN=$ANORAK_FACTORY_AGENT_TOKEN gh api user --jq .login 2>&1); then
   report missing token "the token does not authenticate: $(gh_err "$login")"
 elif GH_TOKEN=$ANORAK_FACTORY_AGENT_TOKEN \

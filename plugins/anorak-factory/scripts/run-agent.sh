@@ -5,8 +5,10 @@
 #   run-agent.sh --definition <file.md> --prompt <file> --repo <dir>
 #                [--stream <file.jsonl>] [--result <file.json>]
 #                [--config <file>] [--settings <file>]
-# ANORAK_FACTORY_AGENT_TOKEN is required: it is the only credential the agent
-# gets, and without it the agent would reach GitHub as the person instead.
+# ANORAK_FACTORY_AGENT_TOKEN is optional. Set, it is the only credential the
+# agent gets. Unset, the agent uses the person's own gh and git, which is the
+# normal shape for a factory running on their machine — see the comment on the
+# environment below for what that does and does not change.
 # The definition's frontmatter sets the model, the effort and the tools; its
 # body becomes the session's appended system prompt, which is the only thing
 # that may tell a skill the run is unattended.
@@ -81,49 +83,51 @@ if [ -n "$config" ] && [ -f "$config" ]; then
   done < <(jq -r '.agent.bash // [] | .[]' "$config")
 fi
 
-# The agent's own credential, and nothing else. Nothing here stops a shell
-# command from reading the person's credentials — a deny rule binds the Read
-# tool, there is no sandbox, and the work needs `python3`, `make` and `git`,
-# each of which runs arbitrary code. What these variables do is narrower and
-# still worth having: git and gh act as the agent's own account rather than
-# the person's, so a push or an API call cannot be made as them.
-[ -n "${ANORAK_FACTORY_AGENT_TOKEN:-}" ] || {
-  echo "run-agent.sh: ANORAK_FACTORY_AGENT_TOKEN is not set — refusing to run an agent with the person's own credentials" >&2
-  exit 2
-}
-# The agent's credentials only work over HTTPS, and an ssh remote would push
-# with the person's key instead, as the person.
-origin_url=$(git -C "$repo" remote get-url origin 2>/dev/null)
-case ${origin_url:-none} in
-  https://*) ;;
-  *) echo "run-agent.sh: origin is '${origin_url:-unset}'; the agent can only push over https" >&2
-     exit 2 ;;
-esac
-
-# Everything git needs, in the environment and nowhere else: writing the
-# helper into .git/config would outlive the run and break the person's own
-# sessions, where GH_TOKEN is unset and this helper would answer with an empty
-# password instead of letting git prompt. Entry 0 clears any helper the repo
-# or the machine already configured, including a keychain.
+# The agent's credentials. With no sandbox, a separate token is not a security
+# boundary: a shell command can read `~/.config/gh` and use the person's login
+# whatever is set here, and the work needs `python3`, `make` and `git`, each of
+# which runs arbitrary code. What a separate token still buys is narrower —
+# a confused run cannot reach another repo or a workflow file by mistake, and
+# its commits and pull requests are legibly not the person's. What stops a
+# deliberate one is the default branch's rules and the tamper guard.
+#
+# So: a token when there is one, the person's own gh and git when there is
+# not. On a factory running on someone's own machine the second is the normal
+# case, and refusing to start without a token only gets in the way.
+# Whoever the agent is, its commits say so: an unattended run's work should be
+# legible in `git log` without reading the dates.
 agent_env=(
-  "GH_TOKEN=$ANORAK_FACTORY_AGENT_TOKEN"
-  "GITHUB_TOKEN=$ANORAK_FACTORY_AGENT_TOKEN"
-  "GH_CONFIG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/anorak-factory-gh.XXXXXX")"
-  "GIT_CONFIG_GLOBAL=/dev/null"
-  "GIT_CONFIG_SYSTEM=/dev/null"
   "GIT_TERMINAL_PROMPT=0"
-  "GIT_CONFIG_COUNT=2"
-  "GIT_CONFIG_KEY_0=credential.helper"
-  "GIT_CONFIG_VALUE_0="
-  "GIT_CONFIG_KEY_1=credential.helper"
-  'GIT_CONFIG_VALUE_1=!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
-  # with no global config there is no identity either, and `git commit` would
-  # fail with "unable to auto-detect email address"
   "GIT_AUTHOR_NAME=${ANORAK_FACTORY_AGENT_NAME:-anorak-factory}"
   "GIT_AUTHOR_EMAIL=${ANORAK_FACTORY_AGENT_EMAIL:-anorak-factory@users.noreply.github.com}"
   "GIT_COMMITTER_NAME=${ANORAK_FACTORY_AGENT_NAME:-anorak-factory}"
   "GIT_COMMITTER_EMAIL=${ANORAK_FACTORY_AGENT_EMAIL:-anorak-factory@users.noreply.github.com}"
 )
+
+if [ -n "${ANORAK_FACTORY_AGENT_TOKEN:-}" ]; then
+  # A token of its own: no stored login is consulted, and the helper lives in
+  # the environment rather than in .git/config, where it would outlive the run
+  # and answer the person's own sessions with an empty password. Entry 0
+  # clears any helper the repo or the machine already configured.
+  origin_url=$(git -C "$repo" remote get-url origin 2>/dev/null)
+  case ${origin_url:-none} in
+    https://*) ;;
+    *) echo "run-agent.sh: origin is '${origin_url:-unset}'; a token can only push over https" >&2
+       exit 2 ;;
+  esac
+  agent_env+=(
+    "GH_TOKEN=$ANORAK_FACTORY_AGENT_TOKEN"
+    "GITHUB_TOKEN=$ANORAK_FACTORY_AGENT_TOKEN"
+    "GH_CONFIG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/anorak-factory-gh.XXXXXX")"
+    "GIT_CONFIG_GLOBAL=/dev/null"
+    "GIT_CONFIG_SYSTEM=/dev/null"
+    "GIT_CONFIG_COUNT=2"
+    "GIT_CONFIG_KEY_0=credential.helper"
+    "GIT_CONFIG_VALUE_0="
+    "GIT_CONFIG_KEY_1=credential.helper"
+    'GIT_CONFIG_VALUE_1=!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+  )
+fi
 
 # --tools fixes the built-in tools, --permission-mode dontAsk denies every call
 # no rule allows (so no WebFetch, no subagents, nothing to prompt a person

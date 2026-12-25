@@ -87,11 +87,21 @@ credentials if issue text steers it into trying. Never write otherwise in a
 skill, a README or a PR body — claiming a fence that is not there is worse than
 not having one.
 
-What is left: the token's scope (one repo, contents and pull requests — so a
-leak cannot reach another repo, the workflows, the settings or the statuses),
-the tamper guard over CI, hooks and `.claude/`, the config, definitions and
-profile read from the default branch rather than the agent's branch, and the
-two switches. The token's scope is the one that genuinely holds.
+What is left: the default branch's rules, the tamper guard over CI, hooks and
+`.claude/`, the config, definitions and profile read from the default branch
+rather than the agent's branch, and the two switches. The branch rules are the
+one that genuinely holds, which is why the gate reads their bypass actors — the
+agent runs as the repo's owner by default, and a ruleset an admin may bypass is
+no rule at all when the agent *is* the admin.
+
+The agent token is optional and is not a boundary. A shell command reads
+`~/.config/gh` and acts as the owner whatever the environment says, so a token
+of its own buys accident containment (a confused run cannot reach another repo)
+and legible authorship, nothing more. Without one the agent uses the owner's
+`gh` and `git`, the normal shape for a factory on someone's machine; with one,
+`run-agent.sh` withholds the stored login, the global git config and the
+keychain, and refuses an `ssh` origin. Either way the commits are authored by
+`anorak-factory`.
 
 `agent.bash` is not in that list on purpose. It grants Bash per command, and
 `run-agent.sh` refuses to start rather than fall back to a bare `Bash` grant
@@ -160,7 +170,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 159 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 163 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
