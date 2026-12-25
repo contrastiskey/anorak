@@ -5,7 +5,8 @@ This repo is also its own marketplace (`anorak`).
 
 For anyone using Claude Code on a Python, Rust, Go, TypeScript or Terraform
 codebase (FastAPI, Django and plain repos alike). Install it, run one command,
-and the project has conventions, a map of itself, formatting and a sandbox.
+and the project has conventions, a map of itself, formatting and permission
+rules.
 Nothing else is required of the repo: no tests, no CI, no particular layout.
 
 ## Summary
@@ -40,8 +41,8 @@ work instead of on noise.
   enforce isn't in the skill: it lives in a recommended `ruff` / clippy /
   `golangci-lint` / ESLint / TFLint config that setup offers, and in a
   `linted.md` the skill reads only when the repo has no linter.
-- **One-command, safe setup.** `/anorak:claude-code-setup` writes a sandboxed
-  `.claude/settings.json`, `CLAUDE.md`, the overview and the procedures skill
+- **One-command setup.** `/anorak:claude-code-setup` writes a
+  `.claude/settings.json` of permission rules, `CLAUDE.md`, the overview and the procedures skill
   once you approve them, committed for the team or kept local and git-ignored,
   and offers to install a status line in `~/.claude`. Secrets
   stay out of reach, and safe commands skip the prompt.
@@ -92,7 +93,7 @@ makes a small budget go far.
 | skill | `anorak:go-code-style`, `anorak:go-tests` | Go |
 | skill | `anorak:typescript-code-style` | TypeScript / JavaScript |
 | skill | `anorak:terraform-patterns` | Terraform: HashiCorp's recommended practices, style guide and module docs |
-| skill | `/anorak-factory:setup` | any GitHub repo: sets a repo up for the factory and reports whether it may be switched on — writes the config, the two agent definitions and the agent sandbox profile, adds the labels and the switch (off), then refuses until the readiness audit passes in full and the default branch's rules are confirmed |
+| skill | `/anorak-factory:setup` | any GitHub repo: sets a repo up for the factory and reports whether it may be switched on — writes the config, the two agent definitions and the agent's deny rules, adds the labels and both switches (off), then refuses until the readiness audit passes in full and the default branch's rules are confirmed |
 | script | `anorak-factory/scripts/factory.sh` | the queue: the switch, the preflight before a token is spent, one repair attempt, one model review, the commit status, the per-issue log and one report |
 | script | `anorak-factory/scripts/checks.sh` | what the runner reproduces for itself: the repo's own checks, the proof each category needs, and the tamper guard |
 | script | `anorak-factory/scripts/merge.sh` | the only writer to the default branch, and the only thing that can take a merge back: the speed limit, one merge at a time, the revert when the branch turns red, and the pause only you can clear |
@@ -132,8 +133,8 @@ The security-audit skill loads on its own for security questions, or run it
 yourself, e.g. `/anorak:security-audit review this branch against main`. A full
 audit starts many agents: upstream measures 1-2.5 hours and $17-51 for a
 medium repo. The skill asks before it starts agents or fetches anything, and
-its dependency check calls OSV, outside the setup's sandbox network allowlist,
-so that call prompts too. Its scripts need Node.js 18+ and git.
+its dependency check calls OSV, which is not on any allow rule, so that call
+prompts too. Its scripts need Node.js 18+ and git.
 
 Project-specific knowledge (architecture, fixtures, clients to mock, tooling
 commands, permissions) stays in each project's CLAUDE.md, `codebase-overview`
@@ -156,14 +157,19 @@ is; Claude Code loads your local files on top of it. To try it before the
 plugin is enabled in that repo, start the session with
 `claude --plugin-dir ~/IdeaProjects/anorak/plugins/anorak`.
 
-The generated `.claude/settings.json` turns on Claude Code's sandbox: every
-Bash command runs with no read access to `.env*`, `secrets/` or `~/.ssh` /
-`~/.aws`-style credentials, writes only inside the project, and network access
-only to package registries and GitHub (other hosts prompt). Permission rules
-still decide what runs without asking: read-only commands and `git add` /
-`git commit`, plus the stack's build/test subcommands. `git push`, `reset`,
-`rebase`, `clean`, `checkout`, `find`, `sed`, `awk` and anything else prompt.
-On Linux the sandbox needs `bubblewrap` and `socat`.
+The generated `.claude/settings.json` is permission rules, and they are the
+whole fence: what runs without asking is commands that cannot execute another
+program or write a file, plus `git add` / `git commit` and the stack's build
+and test subcommands. `git push`, `reset`, `rebase`, `clean`, `checkout`,
+`find`, `sed`, `awk` and anything else prompt. Reads and edits of `.env*`,
+`secrets/` and the home credential stores (`~/.ssh`, `~/.aws`, `~/.config/gh`,
+`~/.npmrc` and the rest) are denied.
+
+**What a deny rule does not do:** it binds the Read and Edit tools and an
+obvious `cat`, not a program. A script or a test that opens `.env` reads it.
+There is no `sandbox` block, which is the one thing that would hold a command
+rather than a tool call — the setup skill explains the trade and how to turn
+one on for a repo that wants it.
 
 It also offers to install a status line (model, branch, context bar, cost or
 tokens, 5-hour usage with its reset time) as `~/.claude/statusline.sh`, set in
