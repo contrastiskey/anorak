@@ -27,7 +27,7 @@ routes = json.loads(open(os.environ["FAKE_GH_ROUTES"]).read())
 with open(os.environ["FAKE_GH_LOG"], "a") as log:
     log.write(" ".join(args) + "\n")
 
-method, path, filt, rest, explicit = "GET", None, None, [], False
+method, path, filt, rest, explicit, slurp = "GET", None, None, [], False, False
 i = 0
 while i < len(args):
     if args[i] == "-X":
@@ -38,6 +38,8 @@ while i < len(args):
         rest.append(args[i + 1]); i += 2
         if method == "GET" and not explicit:
             method = "POST"      # gh infers it from the fields, like the real one
+    elif args[i] == "--slurp":
+        slurp = True; i += 1
     elif args[i] in ("api", "--paginate", "--silent"):
         i += 1
     else:
@@ -45,13 +47,19 @@ while i < len(args):
             path = args[i]
         i += 1
 
+# a write only matches a route named for its method: falling back to the
+# bare path would let a PATCH be answered by a GET route, which hides
+# exactly the kind of failure these tests are looking for
 bare = (path or "").split("?")[0]
-body = routes.get(f"{method} {path}", routes.get(path))
-if body is None:
-    body = routes.get(f"{method} {bare}", routes.get(bare))
+body = routes.get(f"{method} {path}", routes.get(f"{method} {bare}"))
+if body is None and method == "GET":
+    body = routes.get(path, routes.get(bare))
 if body is None:
     print(f"gh: {path} not found (HTTP 404)", file=sys.stderr)
     sys.exit(1)
+# --slurp wraps every page in one array, which changes the shape jq sees
+if slurp and not isinstance(body, str):
+    body = [body]
 text = body if isinstance(body, str) else json.dumps(body)
 if filt:
     out = subprocess.run(["jq", "-r", filt], input=text, capture_output=True, text=True)
@@ -1015,14 +1023,37 @@ class QueueLoop(FactoryCase):
         self.assertNotIn("-X DELETE", self.loop(2)[2])
 
     def test_a_pile_of_checked_prs_stops_new_work(self):
-        # three checked PRs waiting to merge is the default ceiling
+        # three checked PRs still open is the default ceiling
+        routes = dict(self.routes)
         for issue in (91, 92, 93):
             d = self.state / "anorak-factory" / "owner-repo" / "issues" / str(issue)
             d.mkdir(parents=True, exist_ok=True)
-            (d / "checked.json").write_text(json.dumps({"issue": issue, "pr": issue}))
+            (d / "checked.json").write_text(json.dumps(
+                {"issue": issue, "pr": issue, "category": "bug"}))
+            routes[f"repos/{{owner}}/{{repo}}/pulls/{issue}"] = {"state": "open"}
+        self.set_routes(routes)
         code, err, log = self.loop(0)
         self.assertIn("checked PR(s) waiting to merge", err)
         self.assertNotIn("-X DELETE", log)   # it never got as far as an issue
+
+    def test_a_pr_a_person_merged_stops_counting(self):
+        # only merge.sh writes the local merged event, so counting that alone
+        # would hold the queue shut for ever once a person merged one by hand
+        routes = dict(self.routes)
+        for issue, state in ((91, "closed"), (92, "closed"), (93, "closed")):
+            d = self.state / "anorak-factory" / "owner-repo" / "issues" / str(issue)
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "checked.json").write_text(json.dumps(
+                {"issue": issue, "pr": issue, "category": "bug"}))
+            routes[f"repos/{{owner}}/{{repo}}/pulls/{issue}"] = {"state": state}
+        self.set_routes(routes)
+        code, err, log = self.loop(0)
+        self.assertNotIn("checked PR(s) waiting to merge", err)
+        self.assertIn("nothing left to merge", err)
+        self.assertIn("-X DELETE", log)      # the queue carried on
+        for issue in (91, 92, 93):
+            self.assertFalse((self.state / "anorak-factory" / "owner-repo" / "issues"
+                              / str(issue) / "checked.json").exists())
 
 
 class AgentProfile(unittest.TestCase):
@@ -1493,14 +1524,24 @@ class RevertOnRed(FactoryCase):
             "method": "squash"}) + "\n")
         self.watch_routes(self.RED)
 
-    def watch_routes(self, state):
-        self.set_routes({
+    def watch_routes(self, state, revert_pr="open", revert_checks=None, **extra):
+        routes = {
             "repos/{owner}/{repo}": REPO_ROUTE,
             f"repos/{{owner}}/{{repo}}/commits/{self.bad}/check-runs": state,
             "repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY_MERGING": {"value": "on"},
             "PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY_MERGING": {"value": "paused"},
             "POST repos/{owner}/{repo}/pulls": {"html_url": "https://github.com/owner/repo/pull/99"},
-        })
+            # the listing the revert reads back to learn its own PR number
+            "repos/{owner}/{repo}/pulls": [
+                {"number": 99, "head": {"ref": f"revert/{self.bad}", "sha": "7" * 40}}],
+            "repos/{owner}/{repo}/pulls/99": {
+                "state": revert_pr, "head": {"ref": f"revert/{self.bad}", "sha": "7" * 40}},
+            f"repos/{{owner}}/{{repo}}/commits/{'7' * 40}/check-runs":
+                revert_checks if revert_checks is not None else self.GREEN,
+            "PUT repos/{owner}/{repo}/pulls/99/merge": {"merged": True, "sha": "8" * 40},
+            **extra,
+        }
+        self.set_routes({k: v for k, v in routes.items() if v is not None})
 
     def watch(self):
         return self.call("merge.sh", "watch")
@@ -1519,7 +1560,40 @@ class RevertOnRed(FactoryCase):
         self.watch_routes(self.RUNNING)
         code, _, err = self.watch()
         self.assertEqual(code, 1)
-        self.assertIn("still running", err)
+        self.assertIn("have not finished", err)
+        self.assertEqual(self.events(), ["merged"])
+
+    def test_a_cancelled_run_is_not_a_failure(self):
+        # a push to the default branch cancels the factory's own run under
+        # `cancel-in-progress`, and that must not revert a good change
+        for conclusion in ("cancelled", "stale", "action_required"):
+            with self.subTest(conclusion=conclusion):
+                self.log.write_text(self.log.read_text().splitlines()[0] + "\n")
+                self.watch_routes({"check_runs": [
+                    {"conclusion": conclusion, "status": "completed", "name": "tests"}]})
+                code, _, err = self.watch()
+                self.assertEqual(code, 1)
+                self.assertIn("without a verdict", err)
+                self.assertEqual(self.events(), ["merged"])
+
+    def test_a_failing_job_on_a_second_page_is_not_missed(self):
+        # --slurp gives one array of every page; a 30-run default page would
+        # have shown only the green ones
+        self.watch_routes({"check_runs":
+                           [{"conclusion": "success", "name": f"t{n}"} for n in range(40)]
+                           + [{"conclusion": "failure", "name": "late"}]})
+        code, _, err = self.watch()
+        self.assertEqual(code, 0, err)
+        self.assertIn("reverted", self.events())
+
+    def test_neutral_and_skipped_jobs_are_green(self):
+        # `unique` sorts, so any list of combinations misses some
+        self.watch_routes({"check_runs": [
+            {"conclusion": "neutral", "name": "a"}, {"conclusion": "skipped", "name": "b"},
+            {"conclusion": "success", "name": "c"}]})
+        code, _, err = self.watch()
+        self.assertEqual(code, 0)
+        self.assertIn("is green", err)
         self.assertEqual(self.events(), ["merged"])
 
     def test_a_red_branch_is_reverted_and_merging_is_paused(self):
@@ -1534,13 +1608,41 @@ class RevertOnRed(FactoryCase):
                                 capture_output=True, text=True).stdout
         self.assertEqual(branch, "x = 1\n")
 
-    def test_a_revert_is_not_done_twice(self):
-        self.watch()
-        before = len(self.events())
+    def test_the_revert_is_merged_once_its_own_checks_pass(self):
+        # opening the revert PR is not undoing anything; this is
         code, _, err = self.watch()
-        self.assertEqual(code, 0)
-        self.assertIn("already reverted", err)
-        self.assertEqual(len(self.events()), before)
+        self.assertEqual(code, 0, err)
+        self.assertIn("revert_landed", self.events())
+        self.assertIn("PUT", self.gh_log.read_text())
+        self.assertIn("pulls/99/merge", self.gh_log.read_text())
+
+    def test_a_revert_is_not_done_twice(self):
+        self.watch_routes(self.RED, revert_checks=self.RUNNING)
+        self.watch()
+        self.assertEqual(self.events().count("reverted"), 1)
+        code, _, err = self.watch()
+        self.assertEqual(code, 1)
+        self.assertIn("waiting", err)
+        self.assertEqual(self.events().count("reverted"), 1)
+
+    def test_the_revert_does_not_touch_the_working_tree(self):
+        # watch runs on a schedule, so an agent may be working in this clone
+        (self.repo / "wip.py").write_text("x = 1\n")
+        before = self.git("rev-parse", "--abbrev-ref", "HEAD")
+        self.watch()
+        self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD"), before)
+        self.assertTrue((self.repo / "wip.py").exists())
+
+    def test_a_pause_that_cannot_be_written_still_holds(self):
+        self.watch_routes(self.RED, **{
+            "PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY_MERGING": None})
+        _, _, err = self.watch()
+        self.assertIn("COULD NOT WRITE", err)
+        self.assertTrue((self.state / "anorak-factory" / "owner-repo" / "merging-paused").exists())
+        # and the marker is what merging_allowed reads, whatever the API says
+        code, _, err = self.call("merge.sh", "merging_allowed")
+        self.assertEqual(code, 1)
+        self.assertIn("paused locally", err)
 
     def test_a_revert_happens_even_with_the_factory_switched_off(self):
         # undoing a bad merge is not work the factory's switch governs
