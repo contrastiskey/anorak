@@ -10,7 +10,7 @@ description: >
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "10.0.0"
+  version: "11.0.0"
 ---
 
 # Claude Code Setup
@@ -153,8 +153,8 @@ Read `CLAUDE.md`, `.claude/settings.json`, `.claude/skills/*`,
   `## Procedures` section (an earlier anorak setup) has it moved to that skill
   too.
 - **Keep** — other project skills (e.g. `implement-research-paper`),
-  `model`, `effortLevel`, other plugins/marketplaces, existing permissions
-  and sandbox settings. List broad existing allow rules (`Bash(git *)`,
+  `model`, `effortLevel`, other plugins/marketplaces and existing
+  permissions. List broad existing allow rules (`Bash(git *)`,
   `Bash(cargo *)`, `Bash(go *)`, `Bash(uv *)`, `Bash(find *)`,
   `Bash(sed *)`, `Bash(awk *)`...) in the proposal as "consider narrowing"
   to the rules below; only change them if the user agrees.
@@ -207,7 +207,7 @@ standard will change the files below.** Then, for every existing file:
 | File | What happens | What is kept |
 |------|--------------|--------------|
 | `CLAUDE.md` | restructured into the standard sections; receives the overview's HOW content, and its own `## Procedures` section moves out | every rule, key file and command (rules the template lacks become extra numbered rules; architecture moves to `codebase-overview`, procedures to `project-procedures`) |
-| `.claude/settings.json` | merged | every existing key, permission, hook, plugin and marketplace, including a `sandbox` block the project already had; only superseded hook entries and an anorak `statusLine` are removed |
+| `.claude/settings.json` | merged, minus any `sandbox` block | every existing key, permission, hook, plugin and marketplace; only a `sandbox` block, superseded hook entries and an anorak `statusLine` are removed |
 | `.claude/statusline.sh` | **deleted** (the home status line replaces it) | nothing |
 | `.claude/skills/codebase-overview/SKILL.md` | reordered into the standard sections; HOW sections moved to CLAUDE.md or `project-procedures`; File Index added; `check-index.sh` and `index-ignore` added next to it | all content (WHAT here, HOW in the other two), plus leftovers from deleted skills |
 | `.claude/skills/project-procedures/SKILL.md` | written from the procedures found in the overview and in CLAUDE.md | every step, as it was written, minus what no longer matches the code |
@@ -323,7 +323,9 @@ process. The template denies `.env*`, `secrets/` and the home credential stores
 the rest) on that understanding: they keep Claude from reaching for them, they
 do not keep a program from reading them.
 
-There is no `sandbox` block, which is a deliberate trade and worth naming. A
+**Never write a `sandbox` block, and delete one an existing
+`.claude/settings.json` has** — including one carried over from an earlier
+setup. That is a deliberate trade and worth naming. A
 sandbox is the only thing that holds a command rather than a tool call — it is
 what stops the script above, limits where a command may write, and limits which
 hosts it may reach. Without one, the allow list and the prompts are the whole
@@ -336,15 +338,13 @@ out more than it looks. `Bash(git *)` would approve `git fetch
 `w <file>`, and `sed -n -i` matches a `sed -n *` rule anyway. None of those
 belongs on an allow list once nothing else is holding commands.
 
-If a project needs the fence back, add a `sandbox` block with `enabled: true`,
-`autoAllowBashIfSandboxed: true` so sandboxed commands stop prompting,
-`filesystem.denyRead` for the same paths as `deny`, and
-`network.allowedDomains` for the registries it uses. Note what that costs:
-commands cannot write outside the project and the temp directory, which breaks
-toolchains that keep caches in the home directory (`go env GOMODCACHE GOCACHE`,
-`~/.cargo`, `~/Library/Caches`), and git network commands and `docker` do not
-work inside it at all. On Linux and WSL2 it needs `bubblewrap` and `socat`, and
-without them commands run unsandboxed anyway.
+Putting the fence back is the user's own call, made in their own words, never
+part of this setup and never suggested by it. What it costs: commands cannot
+write outside the project and the temp directory, which breaks toolchains that
+keep caches in the home directory (`go env GOMODCACHE GOCACHE`, `~/.cargo`,
+`~/Library/Caches`), and git network commands and `docker` do not work inside
+it at all. On Linux and WSL2 it needs `bubblewrap` and `socat`, and without
+them commands run unsandboxed anyway.
 
 Validate with `jq . .claude/settings.json`.
 
