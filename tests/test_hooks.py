@@ -272,6 +272,35 @@ class Statusline(unittest.TestCase):
         self.assertIn("session:", out)
         self.assertNotIn("↻", out)
 
+    def test_after_bash_it_formats_the_files_the_command_changed(self):
+        # an edit made through Bash names no file, so the hook formats what the
+        # working tree changed; a file nobody touched stays as committed
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "bin").mkdir()
+            ruff = root / "bin" / "ruff"
+            ruff.write_text('#!/bin/bash\necho formatted > "${@: -1}"\n')
+            ruff.chmod(0o755)
+            (root / "ruff.toml").write_text("line-length = 88\n")
+            (root / "pkg").mkdir()
+            for name in ("old.py", "edited.py"):
+                (root / "pkg" / name).write_text("x=1\n")
+            git = ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t"]
+            subprocess.run([*git, "init", "-q"], check=True)
+            subprocess.run([*git, "add", "."], check=True)
+            subprocess.run([*git, "commit", "-qm", "init"], check=True)
+            (root / "pkg" / "edited.py").write_text("x  =  2\n")
+            (root / "pkg" / "new.py").write_text("y=3\n")
+
+            run_hook("format-on-edit.sh",
+                     {"tool_name": "Bash", "cwd": str(root / "pkg"),
+                      "tool_input": {"command": "python3 sub.py edited.py"}},
+                     env={"PATH": f"{root / 'bin'}:{os.environ['PATH']}"})
+
+            self.assertEqual(
+                {n: (root / "pkg" / n).read_text() for n in ("old.py", "edited.py", "new.py")},
+                {"old.py": "x=1\n", "edited.py": "formatted\n", "new.py": "formatted\n"})
+
 
 class ReviewAgentsOnSonnet(unittest.TestCase):
     def model(self, **tool_input):

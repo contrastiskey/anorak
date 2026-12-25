@@ -1,5 +1,5 @@
 {
-  "description": "Trim test runs, successful installs/builds and lockfile diffs to what matters; run /simplify's review agents on Sonnet; format edited files with the project's configured formatter; at the end of each turn, ask Claude to fix the codebase-overview File Index when it no longer matches the repo; offer the user the optional ponytail plugin when it isn't installed",
+  "description": "Trim test runs, successful installs/builds and lockfile diffs to what matters; run /simplify's review agents on Sonnet; format edited files, and the files a shell command changed, with the project's configured formatter; at the end of each turn, ask Claude to fix the codebase-overview File Index when it no longer matches the repo; offer the user the optional ponytail plugin when it isn't installed",
   "hooks": {
     "PreToolUse": [
       {
@@ -37,6 +37,10 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/trim-output.sh\""
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/format-on-edit.sh\""
           }
         ]
       }

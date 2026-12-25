@@ -247,7 +247,9 @@ python3 tests/test_hooks.py
 They feed JSON to each hook and check what it prints: which test commands the
 test hook rewrites and approves (and which must pass through), what the trim
 hook cuts or leaves alone, that the format hook is a no-op without a
-formatter config, and
+formatter config and, after a Bash command, formats the files the working tree
+changed and leaves committed ones alone (an edit made through a shell script
+once reached CI unformatted in eetc-utils), and
 what the setup's `check-index.sh` reports in a temp git repo and when the Stop
 hook that runs it blocks. They also cover `check-readiness.sh`, which is not a
 hook: what it reports in temp repos for a fully configured Python project, an
