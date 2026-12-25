@@ -77,11 +77,19 @@ The credential fence is `sandbox.filesystem.denyRead` in
 `templates/agent-settings.json`, not a permission `deny` rule: a deny rule
 stops the Read tool, while `cat ~/.config/gh/hosts.yml` in a Bash command walks
 straight past it — `anorak:claude-code-setup` says this already, and the
-factory's first draft got it wrong. `gh` therefore stays out of
-`excludedCommands` so it runs inside the sandbox, and `run-agent.sh` hands the
+factory's first draft got it wrong. `excludedCommands` is empty and has to
+stay empty: a command outside the sandbox is a command that ignores `denyRead`,
+and one flag turns an excluded `git fetch` into any command at all, because
+git hands `--upload-pack` to a shell. `anorak`'s own template excludes the git
+network commands as not working sandboxed, so whether an agent can push from
+inside one is the open question the trial run answers — a failed push is the
+thing to investigate, never an exclusion to add back. `run-agent.sh` hands the
 agent `GH_TOKEN`, a throwaway `GH_CONFIG_DIR`, no global or system git config,
-and a credential helper that answers from the environment, so a push that has
-to leave the sandbox still carries only the scoped token. It refuses to start
+its own committer identity, and a credential helper passed through
+`GIT_CONFIG_KEY_*` rather than written into `.git/config`, where it would
+outlive the run and answer the person's own sessions with an empty password.
+An `ssh` origin is refused outright, because the token is not used over ssh and
+the push would run as the person. It refuses to start
 an agent at all when `ANORAK_FACTORY_AGENT_TOKEN` is unset, because the
 alternative is an agent acting as the person. What no test can prove is that
 the sandbox then holds: step 7 of the setup skill is one real run that asks the
@@ -102,7 +110,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 109 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 118 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
