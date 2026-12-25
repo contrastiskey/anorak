@@ -73,13 +73,19 @@ could change.
    done
    ```
 
-5. **Create the switch, off.** A repository variable, because it can be read
-   and changed from anywhere without touching the repo, and neither the
-   agents' token nor the factory's own can write it:
+5. **Create the two switches, both off.** Repository variables, because they
+   can be read and changed from anywhere without touching the repo, and
+   neither the agents' token nor the factory's own can write them:
 
    ```bash
    gh api repos/{owner}/{repo}/actions/variables -f name=ANORAK_FACTORY -f value=off
+   gh api repos/{owner}/{repo}/actions/variables -f name=ANORAK_FACTORY_MERGING -f value=paused
    ```
+
+   `ANORAK_FACTORY` governs whether anything runs at all. `ANORAK_FACTORY_MERGING`
+   governs only the last step, so the factory can work through its queue and
+   leave checked pull requests for a person while merging stays paused — which
+   is how to start. A revert pauses it again, and only the owner clears that.
 
 6. **Report, and refuse.** Run the gate and show its table:
 
@@ -153,11 +159,27 @@ could change.
    outside the sandbox. If the agent's push fails here, that is the thing to
    investigate — not an exclusion to add back.
 
+## Running it
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" run       # work through the queue
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" report    # one list of where it all is
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" watch       # revert a merge that broke the branch
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" limit       # today's merge allowance, and why
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" resume      # after a revert, the owner's one command
+```
+
+`run` calls `watch` itself before it reads either switch, so a queue run undoes
+a bad merge before doing anything else. Put `watch` on its own schedule as well
+— every 10 minutes is enough — because a merge that breaks the branch should
+not wait for the next queue run, and a revert is not work the switch governs.
+
 ## Switching on and off
 
 ```bash
 gh api -X PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY -f value=on
 gh api -X PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY -f value=off
+gh api -X PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY_MERGING -f value=on
 ```
 
 The switch is read before every issue. Anything but `on` — including a value
