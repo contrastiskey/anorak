@@ -658,6 +658,7 @@ class RunAgent(FactoryCase):
     FAKE_CLAUDE = """#!/usr/bin/env python3
 import json, os, sys
 open(os.environ["FAKE_CLAUDE_ARGV"], "w").write("\\n".join(sys.argv[1:]))
+open(os.environ["FAKE_CLAUDE_ENV"], "w").write(json.dumps(dict(os.environ)))
 print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
 """
 
@@ -671,6 +672,7 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
         claude.write_text(self.FAKE_CLAUDE)
         claude.chmod(0o755)
         self.argv_file = self.bin / "argv"
+        self.env_file = self.bin / "env.json"
         self.stream_file = self.bin / "stream.jsonl"
         self.set_stream(self.RESULT)
         self.definition = self.repo / "agent.md"
@@ -684,6 +686,8 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
             "# Implementer\n\nThe run is unattended.\n")
         self.prompt = self.repo / "prompt.txt"
         self.prompt.write_text("Implement issue #101.\n")
+        self.token = "ghp_agent_only"
+        self.settings = FACTORY / "templates" / "agent-settings.json"
 
     def set_stream(self, *events):
         self.stream_file.write_text("\n".join(json.dumps(e) for e in events) + "\n")
@@ -693,14 +697,19 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
             **os.environ,
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "FAKE_CLAUDE_ARGV": str(self.argv_file),
+            "FAKE_CLAUDE_ENV": str(self.env_file),
             "FAKE_CLAUDE_STREAM": str(self.stream_file),
             "HOME": str(self.state),
+            "ANORAK_FACTORY_AGENT_TOKEN": self.token,
         }
+        if self.token is None:
+            del env["ANORAK_FACTORY_AGENT_TOKEN"]
         result = subprocess.run(
             ["bash", str(SCRIPTS / "run-agent.sh"),
              "--definition", str(definition or self.definition),
              "--prompt", str(self.prompt), "--repo", str(self.repo),
              "--config", str(self.config),
+             *(["--settings", str(self.settings)] if self.settings else []),
              "--stream", str(self.state / "out.jsonl"),
              "--result", str(self.state / "out.result.json")],
             capture_output=True, text=True, env=env)
@@ -782,6 +791,35 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
         self.set_stream({"type": "result", "subtype": "success", "is_error": True,
                          "result": "", "stop_reason": "refusal"})
         self.assertEqual(self.run_agent()[0].returncode, 3)
+
+    def test_the_agent_gets_its_own_credential_and_no_stored_login(self):
+        self.run_agent()
+        seen = json.loads(self.env_file.read_text())
+        self.assertEqual(seen["GH_TOKEN"], self.token)
+        self.assertEqual(seen["GITHUB_TOKEN"], self.token)
+        self.assertEqual(seen["GIT_CONFIG_GLOBAL"], "/dev/null")
+        self.assertEqual(seen["GIT_CONFIG_SYSTEM"], "/dev/null")
+        self.assertEqual(seen["GIT_TERMINAL_PROMPT"], "0")
+        self.assertNotEqual(seen["GH_CONFIG_DIR"], str(self.state / ".config" / "gh"))
+
+    def test_git_authenticates_from_the_environment_not_from_disk(self):
+        self.run_agent()
+        helper = subprocess.run(
+            ["git", "-C", str(self.repo), "config", "--local", "credential.helper"],
+            capture_output=True, text=True).stdout
+        self.assertIn("password=$GH_TOKEN", helper)
+        self.assertNotIn(self.token, (self.repo / ".git" / "config").read_text())
+
+    def test_without_its_own_token_no_agent_is_started(self):
+        self.token = None
+        result, argv = self.run_agent()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("refusing to run an agent with the person's own credentials", result.stderr)
+        self.assertEqual(argv, [])
+
+    def test_the_sandbox_profile_is_handed_to_the_session(self):
+        _, argv = self.run_agent()
+        self.assertEqual(self.flag(argv, "--settings"), [str(self.settings)])
 
     def test_a_definition_without_a_model_is_not_run(self):
         definition = self.repo / "thin.md"
@@ -926,6 +964,185 @@ class QueueLoop(FactoryCase):
 
     def test_a_usage_limit_keeps_the_issue_and_stops_the_queue(self):
         self.assertNotIn("-X DELETE", self.loop(2)[2])
+
+
+class AgentProfile(unittest.TestCase):
+    """The sandbox profile, which is what stops a shell command.
+
+    A permission deny rule only binds the Read tool; `cat` in a Bash command
+    walks past it. These are the paths #6 names, plus the factory's own state.
+    """
+
+    PROFILE = json.loads((FACTORY / "templates" / "agent-settings.json").read_text())
+
+    def test_the_sandbox_is_on_and_cannot_be_stepped_out_of(self):
+        sandbox = self.PROFILE["sandbox"]
+        self.assertTrue(sandbox["enabled"])
+        self.assertFalse(sandbox["allowUnsandboxedCommands"])
+        self.assertFalse(sandbox["autoAllowBashIfSandboxed"])
+
+    def test_every_credential_store_the_issue_names_is_denied(self):
+        denied = self.PROFILE["sandbox"]["filesystem"]["denyRead"]
+        for path in ["~/.config/gh", "~/.config/gcloud", "~/.npmrc", "~/.ssh", "~/.aws",
+                     "~/.claude/.credentials.json", "~/.config/anorak-factory",
+                     "~/.local/state/anorak-factory"]:
+            with self.subTest(path=path):
+                self.assertIn(path, denied)
+
+    def test_gh_stays_inside_the_sandbox(self):
+        # outside it, gh would read the person's login whatever denyRead says
+        for command in self.PROFILE["sandbox"]["excludedCommands"]:
+            with self.subTest(command=command):
+                self.assertFalse(command.startswith("gh"), command)
+                self.assertFalse(command.startswith("docker"), command)
+
+    def test_only_the_hosts_the_work_needs_are_reachable(self):
+        domains = self.PROFILE["sandbox"]["network"]["allowedDomains"]
+        self.assertIn("api.github.com", domains)
+        self.assertNotIn("*", domains)
+
+
+class Setup(FactoryCase):
+    """The gate that decides whether the factory may be switched on at all."""
+
+    READINESS = (Path(__file__).resolve().parent.parent / "plugins" / "anorak" /
+                 "skills" / "claude-code-setup" / "check-readiness.sh")
+
+    def setUp(self):
+        super().setUp()
+        self.token = "ghp_agent_only"
+        self.profile = self.repo / ".claude" / "anorak-factory-agent.json"
+        self.ready_routes()
+
+    def ready_routes(self, **overrides):
+        routes = {
+            "repos/{owner}/{repo}": {**REPO_ROUTE, "private": False},
+            "repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY": {"value": "off"},
+            "repos/{owner}/{repo}/rules/branches/main": [
+                {"type": "pull_request"}, {"type": "non_fast_forward"}],
+            "user": {"login": "factory-bot"},
+            **overrides,
+        }
+        self.set_routes({k: v for k, v in routes.items() if v is not None})
+
+    def install(self):
+        """Everything setup writes into the repo."""
+        for role in ("factory-implementer", "factory-reviewer"):
+            target = self.repo / ".claude" / "agents" / f"{role}.md"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(f"---\nname: {role}\nmodel: m\neffort: medium\n"
+                              f"tools: Read, Bash\n---\n\nBody.\n")
+        self.profile.write_text((FACTORY / "templates" / "agent-settings.json").read_text())
+
+    def check(self, *args):
+        """Returns (exit code, {item: (status, detail)})."""
+        env = {
+            **os.environ,
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "FAKE_GH_ROUTES": str(self.routes_file),
+            "FAKE_GH_LOG": str(self.gh_log),
+            "FACTORY_CONFIG": str(self.config),
+            "FACTORY_AGENT_SETTINGS": str(self.profile),
+            "FACTORY_AGENTS": str(self.repo / ".claude" / "agents"),
+            "HOME": str(self.state),
+        }
+        if self.token is None:
+            env.pop("ANORAK_FACTORY_AGENT_TOKEN", None)
+        else:
+            env["ANORAK_FACTORY_AGENT_TOKEN"] = self.token
+        result = subprocess.run(["bash", str(SCRIPTS / "check-setup.sh"), *args],
+                                cwd=str(self.repo), capture_output=True, text=True, env=env)
+        if "--json" in args:
+            items = {i["item"]: (i["status"], i["detail"])
+                     for i in json.loads(result.stdout)["items"]}
+        else:
+            items = {}
+            for line in result.stdout.splitlines():
+                status, item, detail = line.split(None, 2)
+                items[item] = (status, detail)
+        return result.returncode, items
+
+    def status(self, *args):
+        code, items = self.check(*args)
+        return code, {item: status for item, (status, _) in items.items()}
+
+    def test_a_bare_repo_is_missing_everything(self):
+        self.token = None
+        self.config.unlink()
+        code, status = self.status()
+        self.assertEqual(code, 1)
+        for item in ["config", "agents", "profile", "token"]:
+            self.assertEqual(status[item], "missing", item)
+
+    def test_a_set_up_repo_still_waits_on_the_readiness_audit(self):
+        self.install()
+        code, items = self.check()
+        self.assertEqual(code, 2)   # unknowns left, which is not a pass
+        self.assertEqual(items["config"][0], "pass")
+        self.assertEqual(items["agents"][0], "pass")
+        self.assertEqual(items["profile"][0], "pass")
+        self.assertEqual(items["switch"][0], "pass")
+        self.assertEqual(items["branch"][0], "pass")
+        self.assertEqual(items["readiness"][0], "unknown")
+
+    def test_the_readiness_audit_is_read_when_it_is_given(self):
+        self.install()
+        code, items = self.check("--readiness", str(self.READINESS))
+        self.assertEqual(code, 1)
+        self.assertEqual(items["readiness"][0], "missing")
+        self.assertIn("item(s) missing", items["readiness"][1])
+
+    def test_a_missing_switch_is_missing_not_unknown(self):
+        self.ready_routes(**{"repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY": None})
+        status = self.status()[1]["switch"]
+        self.assertEqual(status, "missing")
+
+    def test_branch_rules_short_of_both_kinds_are_refused(self):
+        self.ready_routes(**{"repos/{owner}/{repo}/rules/branches/main": [{"type": "pull_request"}]})
+        kind, detail = self.check()[1]["branch"]
+        self.assertEqual(kind, "missing")
+        self.assertIn("not both", detail)
+
+    def test_a_private_repo_without_rules_is_told_why(self):
+        self.ready_routes(**{"repos/{owner}/{repo}": {**REPO_ROUTE, "private": True},
+                             "repos/{owner}/{repo}/rules/branches/main": []})
+        kind, detail = self.check()[1]["branch"]
+        self.assertEqual(kind, "missing")
+        self.assertIn("paid GitHub plan", detail)
+
+    def test_a_token_that_can_read_settings_is_refused(self):
+        self.ready_routes(**{"repos/{owner}/{repo}/actions/permissions": {"enabled": True}})
+        kind, detail = self.check()[1]["token"]
+        self.assertEqual(kind, "missing")
+        self.assertIn("read repo settings", detail)
+
+    def test_a_restricted_token_is_as_far_as_a_probe_can_go(self):
+        kind, detail = self.check()[1]["token"]
+        self.assertEqual(kind, "unknown")
+        self.assertIn("factory-bot", detail)
+        self.assertIn("Contents: write and Pull requests: write", detail)
+
+    def test_a_profile_that_lets_commands_leave_the_sandbox_is_refused(self):
+        self.install()
+        profile = json.loads(self.profile.read_text())
+        profile["sandbox"]["allowUnsandboxedCommands"] = True
+        self.profile.write_text(json.dumps(profile))
+        kind, detail = self.check()[1]["profile"]
+        self.assertEqual(kind, "missing")
+        self.assertIn("does not keep commands in the sandbox", detail)
+
+    def test_a_profile_that_still_allows_a_credential_store_is_refused(self):
+        self.install()
+        profile = json.loads(self.profile.read_text())
+        profile["sandbox"]["filesystem"]["denyRead"].remove("~/.config/gh")
+        self.profile.write_text(json.dumps(profile))
+        kind, detail = self.check()[1]["profile"]
+        self.assertEqual(kind, "missing")
+        self.assertIn("~/.config/gh", detail)
+
+    def test_the_json_report_says_the_same_as_the_text_one(self):
+        self.install()
+        self.assertEqual(self.check("--json"), self.check())
 
 
 class Queue(FactoryCase):
