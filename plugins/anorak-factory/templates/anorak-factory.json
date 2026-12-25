@@ -7,6 +7,7 @@
   ],
   "switch_variable": "ANORAK_FACTORY",
   "checks": {
+    "setup": null,
     "tests": null,
     "lint": null,
     "format": null,
