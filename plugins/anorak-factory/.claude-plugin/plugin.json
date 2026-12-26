@@ -1,7 +1,7 @@
 {
   "name": "anorak-factory",
   "displayName": "anorak-factory",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Takes agent-ready issues to merged pull requests on its own, using the anorak skills",
   "author": {
     "name": "contrastiskey"

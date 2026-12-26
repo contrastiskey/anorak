@@ -1,9 +1,9 @@
 #!/bin/bash
 # Reports whether this repo is set up for the factory to be switched on:
-# pass, missing or unknown for the readiness audit, the switch, the config, the
-# agent definitions, the agent profile and the agent's token. Who may push or
-# merge is GitHub's own permissions, which the gate leaves alone. Reads config
-# and the GitHub API; changes nothing.
+# pass, missing or unknown for the readiness audit, the switch, the reviewer,
+# the config, the agent definitions, the agent profile and the agent's token.
+# Who may push or merge is GitHub's own permissions, which the gate leaves
+# alone. Reads config and the GitHub API; changes nothing.
 #   bash check-setup.sh [--json] [--readiness <path to check-readiness.sh>]
 # Exit: 0 everything passes, 1 something is missing, 2 only unknowns left.
 # An unknown is not a pass: setup refuses to switch the factory on below 0,
@@ -128,6 +128,21 @@ elif grep -qi 'not found\|404' <<<"$value"; then
   report missing switch "$switch does not exist (setup creates it as 'off')"
 else
   report unknown switch "$(gh_err "$value")"
+fi
+
+# the reviewer, who merges what the factory only checks: features
+reviewer=$(jq -r '.reviewer_variable // "ANORAK_PR_REVIEWER"' "$config" 2>/dev/null)
+reviewer=${reviewer:-ANORAK_PR_REVIEWER}
+if value=$(gh api "repos/{owner}/{repo}/actions/variables/$reviewer" --jq .value 2>&1); then
+  if [ -n "$value" ]; then
+    report pass reviewer "$reviewer is '$value', who reviews and merges features"
+  else
+    report missing reviewer "$reviewer is empty (setup sets it to the repo owner's handle)"
+  fi
+elif grep -qi 'not found\|404' <<<"$value"; then
+  report missing reviewer "$reviewer does not exist (setup sets it to the repo owner's handle)"
+else
+  report unknown reviewer "$(gh_err "$value")"
 fi
 
 # the agent's credentials: a token of its own, or the owner's. Neither is a

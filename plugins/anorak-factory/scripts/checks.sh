@@ -43,6 +43,30 @@ verify_pr() {
   jq -r .head.sha <<<"$json"
 }
 
+# check_runs <sha>: every check run on a commit, as one array. The default
+# page holds 30, which in a repo with a wider matrix hides a failing job on
+# the second page and reads as green.
+check_runs() {
+  # gh refuses --slurp together with --jq, so the pages go through jq here
+  local pages
+  pages=$(gh api "repos/{owner}/{repo}/commits/$1/check-runs?per_page=100" --paginate --slurp 2>/dev/null) ||
+    return 1
+  jq -c '[.[].check_runs[]]' <<<"$pages"
+}
+
+# verdict <runs>: green, pending, broken or unknown, from what the runs are
+# rather than from a list of combinations — `unique` sorts, so any list of
+# them is a list of the ones somebody thought of.
+verdict() {
+  jq -r 'if length == 0 then "none"
+         elif any(.[]; (.status // "completed") != "completed"
+                       or .conclusion == null) then "pending"
+         elif any(.[]; .conclusion == "failure" or .conclusion == "timed_out") then "broken"
+         elif all(.[]; .conclusion == "success" or .conclusion == "neutral"
+                       or .conclusion == "skipped") then "green"
+         else "unknown" end' <<<"$1"
+}
+
 # set_status <sha> <pending|success|failure> <description>
 set_status() {
   gh api -X POST "repos/{owner}/{repo}/statuses/$1" \
@@ -103,7 +127,9 @@ prove() {
   case $category in
     bug|security) prove_fail_then_pass "$base" "$head" "$dir" ;;
     performance) prove_benchmark "$base" "$head" "$dir" ;;
-    maintenance) prove_tests_intact "$base" "$head" "$dir" ;;
+    # a person judges whether a feature does what was asked; the runner only
+    # proves it took nothing away
+    maintenance|feature) prove_tests_intact "$base" "$head" "$dir" ;;
     *) echo "prove: no proof defined for category '$category'" >&2; return 1 ;;
   esac
 }

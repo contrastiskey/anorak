@@ -3,9 +3,11 @@
     "maintenance",
     "performance",
     "bug",
-    "security"
+    "security",
+    "feature"
   ],
   "switch_variable": "ANORAK_FACTORY",
+  "reviewer_variable": "ANORAK_PR_REVIEWER",
   "checks": {
     "setup": null,
     "tests": null,
@@ -33,7 +35,8 @@
       "maintenance": 24,
       "performance": 24,
       "bug": 48,
-      "security": 72
+      "security": 72,
+      "feature": 48
     }
   },
   "agent": {

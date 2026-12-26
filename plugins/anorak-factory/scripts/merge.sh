@@ -113,28 +113,13 @@ limit() {
 
 # --------------------------------------------------------- is it allowed
 
-# check_runs <sha>: every check run on a commit, as one array. The default
-# page holds 30, which in a repo with a wider matrix hides a failing job on
-# the second page and reads as green.
-check_runs() {
-  # gh refuses --slurp together with --jq, so the pages go through jq here
-  local pages
-  pages=$(gh api "repos/{owner}/{repo}/commits/$1/check-runs?per_page=100" --paginate --slurp 2>/dev/null) ||
-    return 1
-  jq -c '[.[].check_runs[]]' <<<"$pages"
-}
-
-# verdict <runs>: green, pending, broken or unknown, from what the runs are
-# rather than from a list of combinations — `unique` sorts, so any list of
-# them is a list of the ones somebody thought of.
-verdict() {
-  jq -r 'if length == 0 then "none"
-         elif any(.[]; (.status // "completed") != "completed"
-                       or .conclusion == null) then "pending"
-         elif any(.[]; .conclusion == "failure" or .conclusion == "timed_out") then "broken"
-         elif all(.[]; .conclusion == "success" or .conclusion == "neutral"
-                       or .conclusion == "skipped") then "green"
-         else "unknown" end' <<<"$1"
+# approved <pr>: someone approved the PR and nobody's latest review asks for
+# changes or was dismissed. An answer that cannot be read is not an approval.
+approved() {
+  gh api "repos/{owner}/{repo}/pulls/$1/reviews?per_page=100" --paginate --slurp 2>/dev/null |
+    jq -e '[add // [] | .[] | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))]
+           | group_by(.user.login) | map(last.state)
+           | any(. == "APPROVED") and all(. == "APPROVED")' >/dev/null 2>&1
 }
 
 # ready <issue>: every condition, each one its own line of output. Silence and
@@ -149,6 +134,8 @@ ready() {
   pr=$(jq -r .pr "$evidence"); head=$(jq -r .head "$evidence")
   category=$(jq -r .category "$evidence"); proof=$(jq -r '.proof // ""' "$evidence")
   patch=$(jq -r '.patch_id // ""' "$evidence")
+  routine "$category" || approved "$pr" ||
+    { echo "ready: #$issue is a $category, waiting for an approval on PR #$pr"; held=1; }
   [ -n "$proof" ] || { echo "ready: #$issue has no proof recorded"; held=1; }
   [ -f "$dir/review.json" ] || { echo "ready: #$issue has no review recorded"; held=1; }
   [ "$(jq -r '.verdict // ""' "$dir/review.json" 2>/dev/null)" = nothing_blocking ] ||

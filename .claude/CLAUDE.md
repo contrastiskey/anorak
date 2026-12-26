@@ -160,6 +160,33 @@ the pair too); and a passing proof printed nothing, so the merge read its empty
 record as no proof (each proof now prints a `proof:` line, and the tests
 assert it).
 
+Only routine work merges on the factory's own evidence. `feature` is a
+category like the others — implemented, checked, proved (the existing tests
+intact) and reviewed by the agent — and `merge.sh ready` additionally wants an
+approval on its PR: someone's latest review `APPROVED` and nobody's latest a
+change request or dismissed. Once the PR's CI is green, `merge_checked` asks the
+person in the `ANORAK_PR_REVIEWER` repository variable to review it, once
+(`handed-off`), and nothing waits for the answer: every later pass looks once,
+and an approved feature merges like any other PR, speed limit and revert
+included. Features waiting on a person do not count towards
+`checked_prs_waiting`, so they never hold the queue. The guard's findings on a
+feature are carried in `checked.json` as `notes` and go to the reviewer instead
+of holding the PR, since a feature legitimately needs migrations and
+dependencies. The variable defaults to the repo owner, or the logged-in account
+when an organisation owns the repo, because a review cannot be asked of one;
+GitHub refuses a review request from the PR's author — the owner, when the
+agent runs on the owner's `gh` — so that falls back to assigning it, and the
+author cannot approve their own PR either, so with the reviewer as author a
+feature is merged by hand. Setup creates the variable and the gate's
+`reviewer` row requires it.
+
+`anorak:merge-pr` is part of every merge: once `merge.sh ready` passes, one
+unattended round (feedback, the branch's own work, rebase, push, stop before
+the merge) runs before `merge.sh merge`, and a round that pushed waits for the
+new head's CI on a later pass. Nothing else looks at comments, because that
+skill does. `merge-pr-round` holds the PR it ran for, so it is once per PR,
+plus again whenever the base moves under it, which is the old rebase path.
+
 Two switches, both repository variables. `ANORAK_FACTORY` governs whether
 anything runs; `ANORAK_FACTORY_MERGING` governs only the merge, so the factory
 can keep working through its queue while merging is paused — which is how setup
@@ -247,7 +274,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 183 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 205 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
