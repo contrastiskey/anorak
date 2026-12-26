@@ -61,6 +61,6 @@ Your last message is one JSON object and nothing else:
 
 - `verdict` is `blocked` only when `findings` holds at least one `blocking`
   entry; otherwise it is `nothing_blocking`.
-- `severity` has exactly these two values. A `note` never blocks a merge and is
-  there only so the run's log keeps it.
+- `severity` has exactly these two values. A `note` never blocks a merge. The
+  factory posts every finding, notes included, as a comment on the PR.
 - `findings` is `[]` when there is nothing to say.

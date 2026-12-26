@@ -1797,6 +1797,46 @@ class HandOff(FactoryCase):
             self.assertEqual(self.factory(f"routine {category}")[0], routine, category)
 
 
+class ReviewComment(FactoryCase):
+    """The reviewer's findings, posted on the PR whatever the verdict."""
+
+    def setUp(self):
+        super().setUp()
+        self.issue_dir = self.state / "anorak-factory" / "owner-repo" / "issues" / "101"
+        self.issue_dir.mkdir(parents=True, exist_ok=True)
+        self.set_routes({"POST repos/{owner}/{repo}/issues/42/comments": {"html_url": "u"}})
+
+    def post(self, review):
+        code, _, _ = self.factory(f"post_review 101 42 {shlex.quote(json.dumps(review))}")
+        return code, (self.issue_dir / "review.md").read_text()
+
+    def test_a_blocking_review_is_posted_with_its_evidence(self):
+        code, body = self.post({"verdict": "blocked", "findings": [
+            {"severity": "blocking", "file": "app/x.py", "line": 7,
+             "claim": "it drops the last row", "evidence": "rows=[1, 2]\ngives [1]"}]})
+        self.assertEqual(code, 0)
+        self.assertIn("blocks the merge", body)
+        self.assertIn("- **blocking** `app/x.py:7`: it drops the last row", body)
+        self.assertIn("  rows=[1, 2]\n  gives [1]", body)
+        self.assertIn("issues/42/comments -F body=@", self.gh_log.read_text())
+
+    def test_notes_are_posted_even_when_nothing_blocks(self):
+        code, body = self.post({"verdict": "nothing_blocking", "findings": [
+            {"severity": "note", "claim": "no file given"}]})
+        self.assertEqual(code, 0)
+        self.assertIn("found nothing blocking", body)
+        self.assertIn("- **note**: no file given", body)
+
+    def test_a_comment_that_cannot_be_posted_fails(self):
+        self.set_routes({})
+        code, _ = self.post({"verdict": "nothing_blocking", "findings": []})
+        self.assertNotEqual(code, 0)
+
+    def test_a_blocking_review_does_not_turn_the_status_red(self):
+        source = (SCRIPTS / "factory.sh").read_text()
+        self.assertNotIn('failure "the review blocks the merge"', source)
+
+
 class MergeChecked(FactoryCase):
     """What happens to a checked PR on each pass: hand-off, merge-pr, merge."""
 

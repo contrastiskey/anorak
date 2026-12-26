@@ -154,6 +154,20 @@ comment_on_issue() {  # comment_on_issue <issue> <file>
   gh api "repos/{owner}/{repo}/issues/$1/comments" -F body=@"$2" --jq .html_url 2>/dev/null
 }
 
+# post_review <issue> <pr> <review-json>: the reviewer's verdict and every
+# finding as a comment on the PR, so a person sees what the review saw
+# without reading the state directory
+post_review() {
+  local file; file="$(state_dir)/issues/$1/review.md"
+  jq -r '
+    if .verdict == "blocked" then "**The anorak-factory review blocks the merge.**"
+    else "The anorak-factory review found nothing blocking." end,
+    (.findings[] | "",
+      "- **\(.severity)**\(if .file then " `\(.file)\(if .line then ":\(.line)" else "" end)`" else "" end): \(.claim)",
+      (.evidence // empty | "", "  " + gsub("\n"; "\n  ")))
+  ' <<<"$3" >"$file" && comment_on_issue "$2" "$file" >/dev/null
+}
+
 # category <issue-json>: the strictest category label the issue carries, or
 # nothing when it has none. Strictest first, so a second label can never skip a
 # feature's approval or shorten security's settling period.
@@ -483,10 +497,19 @@ check_and_review() (
       record "$issue" failed "$category" "the review returned no valid verdict" "$pr"
       return 1
     }
+    # Saved only once posted, so a review that never reached the PR is redone
+    # rather than reused unseen.
+    post_review "$issue" "$pr" "$json" || {
+      set_status "$head" failure "the review's findings could not be posted"
+      record "$issue" failed "$category" "the review's findings could not be posted on PR #$pr" "$pr"
+      return 1
+    }
     jq -c --arg patch "$patch_id" '. + {patch_id: $patch}' <<<"$json" >"$dir/review.json"
   fi
   if [ "$(jq -r .verdict <<<"$json")" = blocked ]; then
-    set_status "$head" failure "the review blocks the merge"
+    # The checks passed: the findings wait on a person in the PR comment, and
+    # a red status would say the code is broken.
+    set_status "$head" success "checks passed, the review asks for changes in its PR comment"
     record "$issue" blocked "$category" "$(jq -r '[.findings[] | select(.severity == "blocking") | .claim] | join("; ")' <<<"$json")" "$pr"
     return 1
   fi

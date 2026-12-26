@@ -190,6 +190,15 @@ PR, plus again whenever the base moves under it: a moved base still holds the
 merge in `ready`, and when it is the only thing holding it, the round is what
 rebases.
 
+Every fresh review is posted on the PR as a comment (`post_review`): the
+verdict and every finding with its evidence, notes included. Posting is
+mandatory: a review that cannot be posted fails the run and is not saved, so
+the next run reviews again rather than reusing a verdict nobody saw. A
+blocking review leaves the issue `blocked` and unmerged but sets the commit
+status to `success`, because the checks passed and the findings wait on a
+person, not on a broken build; red is kept for what failed (the checks, the
+proof, the guard, an unreadable verdict).
+
 Two switches, both repository variables. `ANORAK_FACTORY` governs whether
 anything runs; `ANORAK_FACTORY_MERGING` governs only the merge, so the factory
 can keep working through its queue while merging is paused — which is how setup
@@ -277,7 +286,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 208 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 212 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
