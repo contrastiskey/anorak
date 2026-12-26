@@ -237,6 +237,11 @@ claude plugin install ponytail@ponytail
 You do this once per repo. After the last step, your only job is labelling
 issues.
 
+Run every command below from the repo's own folder (`cd` into it first): the
+factory works on the repo it is started in. Each command finds the newest
+installed version of the factory by itself, so they work as pasted, also after
+an update. In a Claude Code session, put `!` in front to run one there.
+
 **1. Check the machine.** The factory runs on your own computer, not in the
 cloud, so pick one that is often awake: a schedule only fires while it is. It
 needs macOS or Linux, `git`, `jq`, `claude`, and `gh` logged in as the repo's
@@ -272,15 +277,14 @@ factory needs, each `pass`, `missing` or `unknown`. Fix each row that isn't
 again at any time:
 
 ```bash
-F=$(ls -d ~/.claude/plugins/cache/anorak/anorak-factory/*/scripts | sort -V | tail -1)
-bash "$F/check-setup.sh"
+bash "$(ls -d ~/.claude/plugins/cache/anorak/anorak-factory/*/scripts | sort -V | tail -1)/check-setup.sh"
 ```
 
 **6. Start it.** Once the gate passes, setup offers to start the factory. Or
 run it yourself:
 
 ```bash
-bash "$F/factory.sh" start
+bash "$(ls -d ~/.claude/plugins/cache/anorak/anorak-factory/*/scripts | sort -V | tail -1)/factory.sh" start
 ```
 
 This switches the factory on, turns merging on, and schedules a run every 10
@@ -299,12 +303,14 @@ the text makes it wait for #12.
    merging;
 2. stops there if the switch is off;
 3. merges pull requests it finished earlier but couldn't merge yet;
-4. takes up to 3 new issues. For each one, an agent writes the change on its
-   own branch and opens a pull request. The factory then runs your tests, lint,
-   format and type checks itself, plus the proof the category needs (for a
-   bug, a test that fails without the fix). It checks that nothing touched CI,
-   hooks or `.claude/`, gives the agent one try to repair a failure, has a
-   second agent review the change, and squash-merges it.
+4. takes up to 3 new issues. For each one, an agent works in its own git
+   worktree, a separate checkout made fresh from `master`, so your own checkout
+   is never touched, and opens a pull request. The factory then runs your
+   tests, lint, format and type checks itself, plus the proof the category
+   needs (for a bug, a test that fails without the fix). It checks that nothing
+   touched CI, hooks or `.claude/` (your project's skills under
+   `.claude/skills/` are fine), gives the agent one try to repair a failure,
+   has a second agent review the change, and squash-merges it.
 
 Merges start at one a day. Every 5 merges that stay clean through their
 category's waiting period add one more a day, up to 5. The waiting period is
@@ -313,8 +319,10 @@ category's waiting period add one more a day, up to 5. The waiting period is
 **9. Check on it when you like.**
 
 ```bash
-bash "$F/factory.sh" report    # the switch, merging, today's spend, each issue
-tail ~/.local/state/anorak-factory/*/factory.log
+# the switch, merging, today's spend, and what happened to each issue
+bash "$(ls -d ~/.claude/plugins/cache/anorak/anorak-factory/*/scripts | sort -V | tail -1)/factory.sh" report
+# every run's output
+tail -50 ~/.local/state/anorak-factory/*/factory.log
 ```
 
 On GitHub, the factory's commits carry a `Co-Authored-By: anorak-factory` line;
@@ -322,16 +330,70 @@ On GitHub, the factory's commits carry a `Co-Authored-By: anorak-factory` line;
 
 **10. When it needs you.**
 
-- **After a revert**, merging stays paused. Look at what broke, then run
-  `bash "$F/merge.sh" resume`.
+- **After a revert**, merging stays paused. Look at what broke, then turn
+  merging back on:
+
+  ```bash
+  bash "$(ls -d ~/.claude/plugins/cache/anorak/anorak-factory/*/scripts | sort -V | tail -1)/merge.sh" resume
+  ```
+
 - **A revert that won't apply cleanly** stops and says so in the log.
 - **A blocked issue** loses its label, and the report says why. Fix the issue
   and label it again.
 
-**11. Stop it.** `bash "$F/factory.sh" stop` switches it off and removes the
-schedule. To stop it from anywhere, set the repository variable
-`ANORAK_FACTORY` to `off` (**Settings → Secrets and variables → Actions →
-Variables**). It is read before every issue.
+**11. Stop it** whenever you like: see [Stopping the factory](#stopping-the-factory).
+
+### Stopping the factory
+
+**Stop it completely.** This switches the factory off and removes the
+schedule, so nothing starts again until you run `start`:
+
+```bash
+bash "$(ls -d ~/.claude/plugins/cache/anorak/anorak-factory/*/scripts | sort -V | tail -1)/factory.sh" stop
+```
+
+A run that is already working finishes the issue it is on, then stops: the
+switch is read before every issue.
+
+**Stop it from anywhere**, without your machine: set the repository variable
+`ANORAK_FACTORY` to `off` on GitHub, under **Settings → Secrets and variables
+→ Actions → Variables**, or from any terminal in the repo:
+
+```bash
+gh variable set ANORAK_FACTORY --body off
+```
+
+The schedule keeps ticking, but each tick only checks for a merge to revert.
+Run `stop` later to remove the schedule too, or `start` to switch it back on.
+
+**Cut off a run that is working right now**, instead of letting it finish its
+issue:
+
+```bash
+pkill -f anorak-factory
+```
+
+This ends every process whose command line names the factory: the run, its
+agent and the agent's approver. The issue it was on keeps its `agent-ready`
+label, and its branch `fix/issue-<number>` may hold half-done work; the next
+run starts that issue over from a fresh checkout.
+
+**Pause only merging.** The factory keeps turning issues into checked pull
+requests, but merges none of them until you resume:
+
+```bash
+gh variable set ANORAK_FACTORY_MERGING --body paused
+bash "$(ls -d ~/.claude/plugins/cache/anorak/anorak-factory/*/scripts | sort -V | tail -1)/merge.sh" resume    # later, to merge again
+```
+
+**Check that it's stopped.** `status` prints `on` or `off`, and the schedule
+should be gone:
+
+```bash
+bash "$(ls -d ~/.claude/plugins/cache/anorak/anorak-factory/*/scripts | sort -V | tail -1)/factory.sh" status
+launchctl list | grep anorak-factory    # macOS: prints nothing once removed
+crontab -l | grep anorak-factory        # Linux: prints nothing once removed
+```
 
 **What it can reach.** The factory acts as you, with your own `gh` login, and
 there is no sandbox. A run steered by a malicious issue could read your
