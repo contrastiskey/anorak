@@ -332,13 +332,13 @@ merge_pr_round() {
   check_and_review "$1" "$2" "$3" "$4"
 }
 
-prompt_for() {  # prompt_for <issue> <category> <file> [failing output]
-  local issue=$1 category=$2 file=$3 failures=${4:-}
+prompt_for() {  # prompt_for <issue> <category> <file> [failing output] [what failed]
+  local issue=$1 category=$2 file=$3 failures=${4:-} what=${5:-failed the checks}
   {
     printf 'Implement issue #%s, which is labelled %s.\n\n' "$issue" "$category"
     printf 'You are on branch %s, cut from the default branch.\n\n' "$(branch_for "$issue")"
     if [ -n "$failures" ]; then
-      printf 'A previous run of this issue failed the checks. This is the one\n'
+      printf 'A previous run of this issue %s. This is the one\n' "$what"
       printf 'repair attempt: read the output below, fix the cause, and push to\n'
       printf 'the same branch and pull request.\n\n----\n%s\n----\n\n' "$(tail -c 4000 <<<"$failures")"
     fi
@@ -408,6 +408,25 @@ work_on() {
   check_and_review "$issue" "$pr" "$category" "$base"
 }
 
+# send_back <issue> <pr> <category> <head> <what failed> <details>: one round
+# for the implementer to fix what the proof or the review found, once per PR,
+# after which the caller checks the PR again. Returns 0 when the round ran, 1
+# when this PR already had it, 2 when a usage limit stopped it, 3 when it could
+# not run at all.
+send_back() {
+  local issue=$1 pr=$2 category=$3 head=$4 what=$5 details=$6 dir prompt tree
+  dir="$(state_dir)/issues/$issue"
+  [ "$(cat "$dir/fix-round" 2>/dev/null)" = "$pr" ] && return 1
+  # written first, so a round that dies halfway is still its one round
+  printf '%s' "$pr" >"$dir/fix-round"
+  say "#$issue: PR #$pr $what — one round to fix it"
+  prompt="$dir/fix.prompt"; prompt_for "$issue" "$category" "$prompt" "$details" "$what"
+  tree=$(agent_tree "$issue" "$head") || return 3
+  run_agent "$issue" fix "$FACTORY_AGENTS/factory-implementer.md" "$prompt" "$tree" >/dev/null
+  [ $? = 4 ] && { say "#$issue: a usage limit stopped the fix"; return 2; }
+  return 0
+}
+
 # prepare_head <pr> <sha>: a clean worktree detached at exactly the commit the
 # PR points at. Prints its path.
 prepare_head() {
@@ -461,6 +480,8 @@ check_and_review() (
 
   local proof
   if ! proof=$(prove "$category" "$merge_base" "$head" "$work" 2>&1); then
+    send_back "$issue" "$pr" "$category" "$head" "failed the $category proof" "$proof"
+    case $? in 0) check_and_review "$@"; return ;; 2) return 2 ;; 3) return 3 ;; esac
     set_status "$head" failure "no proof for a $category change"
     record "$issue" failed "$category" "no proof: $proof" "$pr"
     return 1
@@ -503,6 +524,9 @@ check_and_review() (
     jq -c --arg patch "$patch_id" '. + {patch_id: $patch}' <<<"$json" >"$dir/review.json"
   fi
   if [ "$(jq -r .verdict <<<"$json")" = blocked ]; then
+    send_back "$issue" "$pr" "$category" "$head" "was blocked by the factory's review" \
+      "$(jq -r '.findings[] | select(.severity == "blocking") | "- " + .claim + "\n  " + (.evidence // "")' <<<"$json")"
+    case $? in 0) check_and_review "$@"; return ;; 2) return 2 ;; 3) return 3 ;; esac
     # The checks passed: the findings wait on a person in the PR comment, and
     # a red status would say the code is broken.
     set_status "$head" success "checks passed, the review asks for changes in its PR comment"

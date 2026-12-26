@@ -186,6 +186,20 @@ status to `success`, because the checks passed and the findings wait on a
 person, not on a broken build; red is kept for what failed (the checks, the
 proof, the guard, an unreadable verdict).
 
+A failed proof or a blocking review is not a dead end: `send_back` gives the
+implementer one round with the proof's output or the blocking findings, once
+per PR (`fix-round`, written before the round runs), and `check_and_review`
+then runs again from the top on whatever it pushed. A second failure, or a
+round that pushed nothing, ends as before. The guard's holds are not sent
+back, because those are a person's call.
+
+The guard lets dependencies through by the owner's decision: migrations and
+lockfiles are off the template's protected list, and `deps_only` passes a
+`pyproject.toml` or `package.json` change that differs only in its dependency
+lists, so the lint, type and coverage settings and the `scripts` beside them
+stay held. It fails closed: a new or deleted manifest, one that will not
+parse, or a `python3` without `tomllib` counts as more than dependencies.
+
 Two switches, both repository variables. `ANORAK_FACTORY` governs whether
 anything runs; `ANORAK_FACTORY_MERGING` governs only the merge, so the factory
 can keep working through its queue while merging is paused — which is how setup
@@ -273,7 +287,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 198 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 204 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
@@ -285,7 +299,8 @@ blocked by an open issue and one another PR already covers — while letting the
 factory pick its own PR back up. The tamper guard holds a protected path, a
 removed or skipped test and an over-size diff, lets any change to the repo's
 own skills under `.claude/skills/` through, and still holds the rest of
-`.claude/`. The proofs are run for real
+`.claude/`, and lets a dependency-only manifest change, a migration and a
+lockfile through. The proofs are run for real
 against a small package — a bug fix whose test fails on the base and passes on
 the head, a test that already passed, a test that only fails to import, and
 maintenance with a test quietly dropped. The schema cases check that an agent's

@@ -12,7 +12,7 @@ description: >
   anorak:claude-code-setup), or running the factory's queue, which is
   `factory.sh run`.
 metadata:
-  version: "6.0.0"
+  version: "6.1.0"
 ---
 
 # Factory setup
@@ -142,8 +142,10 @@ could change.
      with no `agent.bash` at all is an unrestricted shell, and both
      `run-agent.sh` and the gate refuse it.
    - **The tamper guard.** CI, lint, hooks, `CLAUDE.md`, `.claude/` and the
-     dependency manifests are held, so a run cannot quietly change what judges
-     the next one. The repo's own skills under `.claude/skills/` are the
+     settings in the dependency manifests are held, so a run cannot quietly
+     change what judges the next one. Migrations, lockfiles and a
+     `pyproject.toml` or `package.json` change that touches only the
+     dependency lists go through. The repo's own skills under `.claude/skills/` are the
      exception: keeping the codebase overview and the project's skills up to
      date is part of the agent's work.
    - **Trusted rules.** The config, the definitions and this profile are read

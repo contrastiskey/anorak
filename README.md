@@ -315,7 +315,10 @@ the text makes it wait for #12.
    `.claude/skills/` are fine), gives the agent one try to repair a failure,
    has a second agent review the change, and merges it through
    `/anorak:merge-pr`, which answers every review comment first. The
-   review's findings are posted on the pull request.
+   review's findings are posted on the pull request, and a failed proof or a
+   blocking review goes back to the agent for one round of fixes before the
+   pull request is checked again. Migrations, lockfiles and a manifest change
+   that only adds or bumps dependencies are not held.
 
 Merges start at one an hour. Every 5 merges that stay clean through their
 category's waiting period add one more an hour, up to 5. The waiting period is

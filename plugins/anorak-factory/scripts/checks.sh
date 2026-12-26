@@ -279,6 +279,34 @@ protected() {
   return 1
 }
 
+# deps_only <base> <head> <path>: the manifest changed nothing but its
+# dependency lists, so a new dependency is not held while the settings beside
+# it (lint rules, the coverage floor, scripts) still are. A file it cannot
+# parse, a new or deleted one, or a python3 without tomllib counts as more.
+deps_only() {
+  local before after
+  before=$(git show "$1:$3" 2>/dev/null) && after=$(git show "$2:$3" 2>/dev/null) || return 1
+  case $3 in
+    pyproject.toml|*/pyproject.toml)
+      python3 -c '
+import sys, tomllib
+def bare(text):
+    t = tomllib.loads(text)
+    for key in ("dependencies", "optional-dependencies"):
+        t.get("project", {}).pop(key, None)
+    t.pop("dependency-groups", None)
+    for key in ("dependencies", "group"):
+        t.get("tool", {}).get("poetry", {}).pop(key, None)
+    return t
+sys.exit(bare(sys.argv[1]) != bare(sys.argv[2]))' "$before" "$after" 2>/dev/null ;;
+    package.json|*/package.json)
+      local strip='del(.dependencies, .devDependencies, .peerDependencies, .optionalDependencies)'
+      jq -e . <<<"$after" >/dev/null 2>&1 &&
+        [ "$(jq -S "$strip" <<<"$before" 2>/dev/null)" = "$(jq -S "$strip" <<<"$after" 2>/dev/null)" ] ;;
+    *) return 1 ;;
+  esac
+}
+
 guard() {
   local base=$1 head=$2 held=0 files lines path pattern
   files=$(git diff --no-renames --name-only "$base" "$head")
@@ -301,7 +329,7 @@ guard() {
     case $path in .claude/skills/*) continue ;; esac
     while IFS= read -r pattern; do
       [ -n "$pattern" ] || continue
-      if protected "$path" "$pattern"; then
+      if protected "$path" "$pattern" && ! deps_only "$base" "$head" "$path"; then
         echo "guard: $path is protected ($pattern)"; held=1
       fi
     done < <(jq -r '(.guard.protected_paths // []) + (.guard.extra_protected_paths // []) | .[]' "$FACTORY_CONFIG" 2>/dev/null)

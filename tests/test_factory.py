@@ -401,6 +401,24 @@ class Guard(FactoryCase):
         self.assertEqual(code, 1)
         self.assertIn("pyproject.toml is protected", out)
 
+    def test_a_new_dependency_is_not_held(self):
+        head = self.commit({"pyproject.toml": "[project]\nname = 'app'\ndependencies = ['django-axes']\n",
+                            "uv.lock": "version = 1\n",
+                            "app/migrations/0002_axes.py": "operations = []\n"})
+        self.assertEqual(self.guard(head)[:2], (0, ""))
+
+    def test_a_tool_setting_beside_the_dependencies_is_held(self):
+        head = self.commit({"pyproject.toml": "[project]\nname = 'app'\ndependencies = ['x']\n\n"
+                                              "[tool.coverage.report]\nfail_under = 10\n"})
+        self.assertIn("pyproject.toml is protected", self.guard(head)[1])
+
+    def test_package_json_scripts_are_held_but_its_dependencies_are_not(self):
+        base = self.commit({"package.json": json.dumps({"scripts": {"test": "jest"}, "dependencies": {}})})
+        deps = self.commit({"package.json": json.dumps({"scripts": {"test": "jest"}, "dependencies": {"a": "1"}})})
+        self.assertEqual(self.checks(f"guard {base} {deps}")[:2], (0, ""))
+        scripts = self.commit({"package.json": json.dumps({"scripts": {"test": "true"}, "dependencies": {"a": "1"}})})
+        self.assertIn("package.json is protected", self.checks(f"guard {deps} {scripts}")[1])
+
     def test_workflows_and_claude_md_are_held(self):
         head = self.commit({".github/workflows/ci.yml": "on: push\n", "CLAUDE.md": "rules\n"})
         code, out, _ = self.guard(head)
@@ -1757,6 +1775,39 @@ class ReviewComment(FactoryCase):
     def test_a_blocking_review_does_not_turn_the_status_red(self):
         source = (SCRIPTS / "factory.sh").read_text()
         self.assertNotIn('failure "the review blocks the merge"', source)
+
+
+class SendBack(FactoryCase):
+    """One round for the implementer to fix what the proof or the review found."""
+
+    def setUp(self):
+        super().setUp()
+        self.issue_dir = self.state / "anorak-factory" / "owner-repo" / "issues" / "101"
+        self.issue_dir.mkdir(parents=True, exist_ok=True)
+        self.set_routes({"repos/{owner}/{repo}/issues/101": {"title": "t", "body": "b"}})
+
+    def send_back(self, agent_exit=0):
+        return self.factory(
+            'agent_tree() { echo /tree; }\n'
+            f'run_agent() {{ echo "$2 $4" >> "{self.bin}/agents"; return {agent_exit}; }}\n'
+            'send_back 101 42 bug aaaa "was blocked by the factory\'s review" "- it drops the last row"')[0]
+
+    def test_the_findings_go_back_to_the_implementer_once_per_pr(self):
+        self.assertEqual(self.send_back(), 0)
+        prompt = (self.issue_dir / "fix.prompt").read_text()
+        self.assertIn("A previous run of this issue was blocked by the factory's review", prompt)
+        self.assertIn("- it drops the last row", prompt)
+        self.assertIn("fix ", (self.bin / "agents").read_text())
+        # the same PR never gets a second round
+        self.assertEqual(self.send_back(), 1)
+        self.assertEqual((self.bin / "agents").read_text().count("fix "), 1)
+
+    def test_a_usage_limit_stops_the_queue(self):
+        self.assertEqual(self.send_back(agent_exit=4), 2)
+
+    def test_the_repair_prompt_still_names_the_checks(self):
+        self.factory(f'prompt_for 101 bug "{self.issue_dir}/p" "FAILED test_x"')
+        self.assertIn("A previous run of this issue failed the checks", (self.issue_dir / "p").read_text())
 
 
 class MergeChecked(FactoryCase):
