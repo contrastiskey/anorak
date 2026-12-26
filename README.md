@@ -321,7 +321,9 @@ the text makes it wait for #12.
 
 Merges start at one an hour. Every 5 merges that stay clean through their
 category's waiting period add one more an hour, up to 5. The waiting period is
-1 to 3 days. Spending stops at $8 a day, $2 per issue, both set in the config.
+1 to 3 days. Spending stops at $20 a day and $20 per issue, both set in the
+config. On a Claude subscription there is no daily cap, because the plan's own
+usage limit stops the queue; the per-issue cap still holds.
 
 **9. Check on it when you like.**
 

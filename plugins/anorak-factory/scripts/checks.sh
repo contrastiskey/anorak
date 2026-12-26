@@ -286,7 +286,7 @@ guard() {
 
   local count; count=$(wc -l <<<"$files" | tr -d ' ')
   local max_files max_lines
-  max_files=$(setting .limits.changed_files 20); max_lines=$(setting .limits.changed_lines 400)
+  max_files=$(setting .limits.changed_files 20); max_lines=$(setting .limits.changed_lines 2000)
   [ "$count" -le "$max_files" ] || { echo "guard: $count files changed, limit is $max_files"; held=1; }
   lines=$(git diff --numstat "$base" "$head" | awk '{a += $1; d += $2} END {print a + d + 0}')
   [ "$lines" -le "$max_lines" ] || { echo "guard: $lines lines changed, limit is $max_lines"; held=1; }

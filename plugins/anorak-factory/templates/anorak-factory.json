@@ -18,11 +18,11 @@
     "benchmark": null
   },
   "limits": {
-    "usd_per_issue": 2.0,
-    "usd_per_day": 8.0,
+    "usd_per_issue": 20.0,
+    "usd_per_day": 20.0,
     "issues_per_run": 3,
     "changed_files": 20,
-    "changed_lines": 400
+    "changed_lines": 2000
   },
   "merge": {
     "method": "squash",

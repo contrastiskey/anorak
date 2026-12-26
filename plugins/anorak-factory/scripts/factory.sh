@@ -116,12 +116,21 @@ spent() {  # spent [issue] — today's total, for one issue or the whole day
     '[.[] | select(.day == $day) | select($issue == "" or .issue == $issue) | .usd] | add // 0' "$file"
 }
 
+# subscription: Claude is signed in to a claude.ai plan rather than an API key.
+# The agent inherits this environment, so it bills the same way. Unreadable
+# counts as no plan, so the day's cap holds.
+subscription() {
+  claude auth status 2>/dev/null |
+    jq -e '.authMethod == "claude.ai" and .subscriptionType != null' >/dev/null 2>&1
+}
+
 # budget_left <issue>: 0 while both caps still have room. The day's cap stops
-# the queue; one issue's cap stops that issue.
+# the queue, except on a plan, whose dollars are notional and whose own usage
+# limit stops the queue instead; one issue's cap stops that issue.
 budget_left() {
   local issue=$1 day_cap issue_cap
-  day_cap=$(setting .limits.usd_per_day 8); issue_cap=$(setting .limits.usd_per_issue 2)
-  awk -v s="$(spent)" -v c="$day_cap" 'BEGIN { exit (s < c) ? 0 : 1 }' || {
+  day_cap=$(setting .limits.usd_per_day 20); issue_cap=$(setting .limits.usd_per_issue 20)
+  subscription || awk -v s="$(spent)" -v c="$day_cap" 'BEGIN { exit (s < c) ? 0 : 1 }' || {
     say "budget: the day's cap of \$$day_cap is used up"; return 2; }
   awk -v s="$(spent "$issue")" -v c="$issue_cap" 'BEGIN { exit (s < c) ? 0 : 1 }' || {
     say "budget: issue #$issue has used its \$$issue_cap"; return 1; }
@@ -775,7 +784,7 @@ report() {
   pause_name=$(setting .merge.pause_variable ANORAK_FACTORY_MERGING)
   pause_value=$(gh api "repos/{owner}/{repo}/actions/variables/$pause_name" --jq .value 2>/dev/null)
   printf 'merging: %s\n' "${pause_value:-paused (unreadable)}"
-  printf 'spent today: $%s of $%s\n' "$(spent)" "$(setting .limits.usd_per_day 8)"
+  printf 'spent today: $%s of $%s\n' "$(spent)" "$(setting .limits.usd_per_day 20)"
   if [ -f "$(merge_log)" ]; then
     printf 'merged today: %s\n' "$(jq -s --arg day "$(date -u +%F)" \
       '[.[] | select(.event == "merged") | select(.at | startswith($day))] | length' "$(merge_log)")"

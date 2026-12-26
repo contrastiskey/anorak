@@ -294,9 +294,29 @@ class Budget(FactoryCase):
     def test_the_day_cap_stops_the_queue(self):
         self.write_config(limits={"usd_per_issue": 100, "usd_per_day": 1})
         self.factory("spend 102 implementer 1.5")
+        self.claude_auth({"authMethod": "api_key", "subscriptionType": None})
         code, _, err = self.factory("budget_left 101")
         self.assertEqual(code, 2)
         self.assertIn("day's cap", err)
+
+    def claude_auth(self, status):
+        claude = self.bin / "claude"
+        claude.write_text(f"#!/bin/sh\necho '{json.dumps(status)}'\n")
+        claude.chmod(0o755)
+
+    def test_a_subscription_has_no_day_cap(self):
+        self.write_config(limits={"usd_per_issue": 100, "usd_per_day": 1})
+        self.factory("spend 102 implementer 1.5")
+        self.claude_auth({"authMethod": "claude.ai", "subscriptionType": "pro"})
+        self.assertEqual(self.factory("budget_left 101")[0], 0)
+        self.claude_auth({"authMethod": "api_key", "subscriptionType": None})
+        self.assertEqual(self.factory("budget_left 101")[0], 2)
+
+    def test_a_subscription_keeps_the_issue_cap(self):
+        self.write_config(limits={"usd_per_issue": 0.5, "usd_per_day": 100})
+        self.factory("spend 101 implementer 0.6")
+        self.claude_auth({"authMethod": "claude.ai", "subscriptionType": "pro"})
+        self.assertEqual(self.factory("budget_left 101")[0], 1)
 
     def test_room_left_on_both_caps_runs(self):
         self.factory("spend 101 implementer 0.1")
