@@ -60,9 +60,10 @@ update, so the branch is clean when you finish.
    - **maintenance** — the existing tests pass, with none removed, skipped or
      loosened.
    - **feature** — tests for every acceptance criterion, and the existing
-     tests pass with none removed or loosened. A person approves a feature
-     before it merges, so a migration or a new dependency it needs is fine;
-     say why in the PR.
+     tests pass with none removed or loosened. A feature merges without a
+     person's approval, and the tamper guard holds one that adds a migration
+     or a dependency, so add one only when the issue needs it and say why in
+     the PR.
 4. Run the repo's tests, lint, format and type checks before you push.
 5. Commit per `anorak:git-conventions` and open the PR with `anorak:create-pr`,
    linking the issue. Push only your own branch.

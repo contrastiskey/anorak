@@ -64,7 +64,7 @@ more of the repo than the first.
 | Mode | What it is | Status | What your repo needs |
 |------|------------|--------|----------------------|
 | **`anorak`, you drive** | You work in one session. Claude writes to the same standards everywhere, scripts catch what scripts can, and you approve every command and plan. | **Shipped** | Nothing. Any repo, any stack. |
-| **`anorak-factory`, it drives** | You label an issue `agent-ready` and walk away. It implements on its own branch, opens the PR, reproduces the proof its category needs, holds anything that touches the rules an agent could bend, and merges it — slowly at first, faster as clean merges accumulate. A merge that turns the default branch red is reverted, and merging pauses until you resume it. Features are built and checked the same way, then handed to a reviewer you name: only routine work is merged without a person. | **Being built** ([#6](https://github.com/contrastiskey/anorak/issues/6)) | Tests, lint, format and type checks that pass and mean something; a readiness audit that passes in full. Public or private, it asks for no branch rules: by default it acts with your own `gh` and `git`, so it can push and merge what GitHub lets you — the setup skill says exactly what that covers. |
+| **`anorak-factory`, it drives** | You label an issue `agent-ready` and walk away. It implements on its own branch, opens the PR, reproduces the proof its category needs, holds anything that touches the rules an agent could bend, and merges it — slowly at first, faster as clean merges accumulate. A merge that turns the default branch red is reverted, and merging pauses until you resume it. Features are built, checked and merged the same way, with no approval asked for. | **Being built** ([#6](https://github.com/contrastiskey/anorak/issues/6)) | Tests, lint, format and type checks that pass and mean something; a readiness audit that passes in full. Public or private, it asks for no branch rules: by default it acts with your own `gh` and `git`, so it can push and merge what GitHub lets you — the setup skill says exactly what that covers. |
 
 So don't install the first expecting the second: the factory is the mode that
 needs a repo an agent can prove things in, and it says no until it has one.
@@ -295,10 +295,8 @@ because each run uses the newest installed version.
 `/anorak:create-github-issue`, and give it the `agent-ready` label plus a
 category: `bug`, `maintenance`, `performance`, `security` or `feature`.
 With several, the strictest counts: feature, then security, bug, performance,
-maintenance. A feature goes through all the same steps, and once its pull request's CI is
-green the factory asks the person in `ANORAK_PR_REVIEWER` (the repo owner by
-default) to review it. It does not wait: once the pull request is approved, a
-later run merges it like any other. Only issues
+maintenance. A feature goes through all the same steps and merges the same
+way, with no approval asked for. Only issues
 written by you, a member or a collaborator are picked up. "Blocked by #12" in
 the text makes it wait for #12.
 
@@ -316,8 +314,8 @@ the text makes it wait for #12.
    touched CI, hooks or `.claude/` (your project's skills under
    `.claude/skills/` are fine), gives the agent one try to repair a failure,
    has a second agent review the change, and merges it through
-   `/anorak:merge-pr`, which answers every review comment first. A feature
-   waits for an approval before that.
+   `/anorak:merge-pr`, which answers every review comment first. The
+   review's findings are posted on the pull request.
 
 Merges start at one an hour. Every 5 merges that stay clean through their
 category's waiting period add one more an hour, up to 5. The waiting period is

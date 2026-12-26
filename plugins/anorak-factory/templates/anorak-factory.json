@@ -7,7 +7,6 @@
     "feature"
   ],
   "switch_variable": "ANORAK_FACTORY",
-  "reviewer_variable": "ANORAK_PR_REVIEWER",
   "checks": {
     "setup": null,
     "tests": null,

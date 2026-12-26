@@ -169,8 +169,8 @@ post_review() {
 }
 
 # category <issue-json>: the strictest category label the issue carries, or
-# nothing when it has none. Strictest first, so a second label can never skip a
-# feature's approval or shorten security's settling period.
+# nothing when it has none. Strictest first, so a second label can never
+# shorten security's settling period.
 category() {
   local labels wanted c
   labels=$(jq -r '.labels[].name' <<<"$1")
@@ -466,12 +466,8 @@ check_and_review() (
     return 1
   fi
 
-  # A person reads every line of a feature before it merges, so what the guard
-  # finds there — a migration, a new dependency, its size — goes to them as a
-  # note instead of holding the PR.
   local held
-  if held=$(guard "$merge_base" "$head"); then :
-  elif routine "$category"; then
+  if ! held=$(guard "$merge_base" "$head"); then
     set_status "$head" failure "held by the tamper guard"
     record "$issue" held "$category" "$held" "$pr"
     return 1
@@ -524,80 +520,19 @@ check_and_review() (
   jq -n --argjson issue "$issue" --argjson pr "$pr" --arg category "$category" \
     --arg head "$head" --arg base_sha "$merge_base" \
     --arg merge_base "$merge_base" --arg proof "$proof" --arg patch "$patch_id" \
-    --arg notes "$held" --arg at "$(date -u +%FT%TZ)" \
+    --arg at "$(date -u +%FT%TZ)" \
     '{issue: $issue, pr: $pr, category: $category, head: $head, base_sha: $base_sha,
-      merge_base: $merge_base, proof: $proof, patch_id: $patch, notes: $notes, at: $at}' \
+      merge_base: $merge_base, proof: $proof, patch_id: $patch, at: $at}' \
     >"$dir/checked.json"
   return 0
 )
 
-# routine <category>: whether the factory merges that kind of work on its own
-# evidence. A feature is a product decision, so merge.sh also wants a person's
-# approval on its PR.
-routine() { [ "$1" != feature ]; }
-
-# reviewer: the person asked to approve a feature — the repository variable, or
-# its default when that cannot be read
-reviewer() {
-  local who
-  who=$(gh api "repos/{owner}/{repo}/actions/variables/$(setting .reviewer_variable ANORAK_PR_REVIEWER)" \
-    --jq .value 2>/dev/null)
-  [ -n "$who" ] || who=$(default_reviewer)
-  printf '%s' "${who#@}"
-}
-
-# default_reviewer: the repo's owner, or whoever gh runs as when an
-# organisation owns it, because a review cannot be asked of an organisation
-default_reviewer() {
-  gh api repos/{owner}/{repo} --jq 'select(.owner.type == "User") | .owner.login' 2>/dev/null | grep . ||
-    gh api user --jq .login 2>/dev/null
-}
-
-# hand_off <issue> <pr> <head> <category> <proof> [notes]: a checked feature put
-# in front of the reviewer. GitHub refuses a review request from the PR's own
-# author, which is who opened it when the agent runs on the owner's gh, so that
-# falls back to assigning it to them.
-hand_off() {
-  local issue=$1 pr=$2 head=$3 category=$4 proof=$5 notes=${6:-} who dir
-  dir="$(state_dir)/issues/$issue"; who=$(reviewer)
-  set_status "$head" success "checked, waiting for an approval${who:+ from @$who}"
-  {
-    printf '%sThe factory checked this %s PR. Approve it and the factory merges it.\n\n' \
-      "${who:+@$who }" "$category"
-    printf -- '- the repo'\''s tests, lint, format and type checks pass\n- %s\n' "${proof#proof: }"
-    printf -- '- the factory'\''s own review found nothing blocking\n'
-    if [ -n "$notes" ]; then
-      printf '\nWhat would have held a routine PR, for you to look at:\n\n'
-      sed 's/^guard: /- /' <<<"$notes"
-    fi
-  } >"$dir/handoff.md"
-  comment_on_issue "$pr" "$dir/handoff.md" >/dev/null || say "#$issue: cannot comment on PR #$pr"
-  if [ -z "$who" ]; then
-    say "#$issue: no reviewer could be read — PR #$pr waits for anyone's approval"
-  elif ! gh api "repos/{owner}/{repo}/pulls/$pr/requested_reviewers" -f "reviewers[]=$who" >/dev/null 2>&1 &&
-       ! gh api "repos/{owner}/{repo}/issues/$pr/assignees" -f "assignees[]=$who" >/dev/null 2>&1; then
-    say "#$issue: cannot ask @$who to review PR #$pr"
-  fi
-  printf '%s' "$pr" >"$dir/handed-off"
-  record "$issue" review "$category" "waiting for an approval${who:+ from @$who}" "$pr"
-}
-
 # merge_checked <issue> <category> <base>: hand a checked PR to merge.sh.
 # Returns 0 merged, 1 left for later, 2 the queue must stop.
 merge_checked() {
-  local issue=$1 category=$2 base=$3 why pr dir head runs
+  local issue=$1 category=$2 base=$3 why pr dir
   dir="$(state_dir)/issues/$issue"
-  pr=$(jq -r .pr "$dir/checked.json" 2>/dev/null); head=$(jq -r .head "$dir/checked.json" 2>/dev/null)
-  # A feature goes in front of its reviewer once its CI is green. Asking is all
-  # this does: nothing waits for the answer, and every later pass looks once.
-  if ! routine "$category" && [ "$(cat "$dir/handed-off" 2>/dev/null)" != "$pr" ]; then
-    if runs=$(check_runs "$head") && [ "$(verdict "$runs")" = green ]; then
-      hand_off "$issue" "$pr" "$head" "$category" "$(jq -r .proof "$dir/checked.json")" \
-        "$(jq -r '.notes // ""' "$dir/checked.json")"
-    else
-      say "#$issue: the review of PR #$pr is asked for once its CI is green"; return 1
-    fi
-  fi
+  pr=$(jq -r .pr "$dir/checked.json" 2>/dev/null)
   if why=$(bash "$here/merge.sh" ready "$issue" 2>&1) &&
      [ "$(cat "$dir/merge-pr-round" 2>/dev/null)" = "$pr" ]; then
     bash "$here/merge.sh" merge "$issue" >/dev/null && return 0
@@ -606,8 +541,7 @@ merge_checked() {
   # anorak:merge-pr is part of every merge, once per PR and again whenever the
   # base moves under it, since the rebase is the skill's. Only when nothing else
   # is in the way: `why` lists every reason, and a round costs a model call that
-  # a paused switch, a used-up allowance or a missing approval would make
-  # pointless.
+  # a paused switch or a used-up allowance would make pointless.
   if [ -z "$why" ] || { [ "$(grep -c . <<<"$why")" = 1 ] && grep -q 'moved since the checks ran' <<<"$why"; }; then
     say "#$issue: anorak:merge-pr on PR #$pr before the merge"
     merge_pr_round "$issue" "$pr" "$category" "$base"; case $? in

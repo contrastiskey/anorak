@@ -1389,7 +1389,6 @@ class Setup(FactoryCase):
     def ready_routes(self, **overrides):
         routes = {
             "repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY": {"value": "off"},
-            "repos/{owner}/{repo}/actions/variables/ANORAK_PR_REVIEWER": {"value": "owner"},
             "user": {"login": "factory-bot"},
             **overrides,
         }
@@ -1488,17 +1487,6 @@ class Setup(FactoryCase):
         self.ready_routes(**{"repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY": None})
         status = self.status()[1]["switch"]
         self.assertEqual(status, "missing")
-
-    def test_a_missing_reviewer_is_missing(self):
-        self.ready_routes(**{"repos/{owner}/{repo}/actions/variables/ANORAK_PR_REVIEWER": None})
-        kind, detail = self.check()[1]["reviewer"]
-        self.assertEqual(kind, "missing")
-        self.assertIn("repo owner's handle", detail)
-
-    def test_the_reviewer_is_reported_by_name(self):
-        kind, detail = self.check()[1]["reviewer"]
-        self.assertEqual(kind, "pass")
-        self.assertIn("'owner'", detail)
 
     def test_a_token_that_can_read_settings_is_refused(self):
         self.ready_routes(**{"repos/{owner}/{repo}/actions/permissions": {"enabled": True}})
@@ -1731,72 +1719,6 @@ class Scheduling(FactoryCase):
         self.assertNotIn("com.anorak-factory.owner-repo", self.schedule())
 
 
-class HandOff(FactoryCase):
-    """A feature, checked like any PR and then put in front of a person."""
-
-    def setUp(self):
-        super().setUp()
-        self.issue_dir = self.state / "anorak-factory" / "owner-repo" / "issues" / "101"
-        self.issue_dir.mkdir(parents=True, exist_ok=True)
-        self.hand_routes()
-
-    def hand_routes(self, **overrides):
-        routes = {
-            "repos/{owner}/{repo}/actions/variables/ANORAK_PR_REVIEWER": {"value": "@reviewer"},
-            "POST repos/{owner}/{repo}/issues/42/comments": {"html_url": "u"},
-            "POST repos/{owner}/{repo}/pulls/42/requested_reviewers": {},
-            "POST repos/{owner}/{repo}/issues/42/assignees": {},
-            "user": {"login": "logged-in"},
-            **overrides,
-        }
-        self.set_routes({k: v for k, v in routes.items() if v is not None})
-
-    def hand_off(self, held=""):
-        code, out, err = self.factory(
-            f"hand_off 101 42 {'a' * 40} feature 'proof: the existing tests pass' '{held}'")
-        self.assertEqual(code, 0, err)
-        return err, self.gh_log.read_text()
-
-    def test_the_reviewer_is_asked_and_the_pr_is_recorded_as_waiting(self):
-        _, log = self.hand_off()
-        self.assertIn("pulls/42/requested_reviewers -f reviewers[]=reviewer", log)
-        self.assertNotIn("assignees", log)
-        self.assertIn("@reviewer ", (self.issue_dir / "handoff.md").read_text())
-        run = json.loads((self.issue_dir / "run.json").read_text())
-        self.assertEqual((run["state"], run["pr"]), ("review", 42))
-        # nothing a merge could pick up
-        self.assertFalse((self.issue_dir / "checked.json").exists())
-
-    def test_a_reviewer_who_opened_the_pr_is_assigned_instead(self):
-        # GitHub refuses a review request from the PR's author with a 422
-        self.hand_routes(**{"POST repos/{owner}/{repo}/pulls/42/requested_reviewers": None})
-        _, log = self.hand_off()
-        self.assertIn("issues/42/assignees -f assignees[]=reviewer", log)
-
-    def test_without_the_variable_the_repos_owner_reviews(self):
-        self.hand_routes(**{"repos/{owner}/{repo}/actions/variables/ANORAK_PR_REVIEWER": None,
-                            "repos/{owner}/{repo}": {**REPO_ROUTE, "owner": {"login": "owner", "type": "User"}}})
-        self.assertIn("reviewers[]=owner", self.hand_off()[1])
-
-    def test_an_organisations_repo_falls_back_to_the_logged_in_account(self):
-        self.hand_routes(**{"repos/{owner}/{repo}/actions/variables/ANORAK_PR_REVIEWER": None,
-                            "repos/{owner}/{repo}": {**REPO_ROUTE, "owner": {"login": "org", "type": "Organization"}}})
-        self.assertIn("reviewers[]=logged-in", self.hand_off()[1])
-
-    def test_what_the_guard_found_goes_to_the_reviewer(self):
-        self.hand_off(held="guard: app/migrations/0002.py is protected (**/migrations/**)")
-        self.assertIn("- app/migrations/0002.py is protected", (self.issue_dir / "handoff.md").read_text())
-
-    def test_the_hand_off_is_recorded_so_it_happens_once(self):
-        self.hand_off()
-        self.assertEqual((self.issue_dir / "handed-off").read_text(), "42")
-        self.assertIn("Approve it and the factory merges it", (self.issue_dir / "handoff.md").read_text())
-
-    def test_only_a_feature_is_handed_off(self):
-        for category, routine in (("feature", 1), ("bug", 0), ("maintenance", 0), ("security", 0)):
-            self.assertEqual(self.factory(f"routine {category}")[0], routine, category)
-
-
 class ReviewComment(FactoryCase):
     """The reviewer's findings, posted on the PR whatever the verdict."""
 
@@ -1838,7 +1760,7 @@ class ReviewComment(FactoryCase):
 
 
 class MergeChecked(FactoryCase):
-    """What happens to a checked PR on each pass: hand-off, merge-pr, merge."""
+    """What happens to a checked PR on each pass: merge-pr, then the merge."""
 
     HEAD = "a" * 40
 
@@ -1857,7 +1779,7 @@ class MergeChecked(FactoryCase):
     def checked(self, category):
         (self.issue_dir / "checked.json").write_text(json.dumps(
             {"issue": 101, "pr": 42, "category": category, "head": self.HEAD,
-             "proof": "proof: p", "notes": ""}))
+             "proof": "proof: p"}))
 
     def ci(self, runs):
         self.set_routes({f"repos/{{owner}}/{{repo}}/commits/{self.HEAD}/check-runs": runs})
@@ -1870,7 +1792,6 @@ class MergeChecked(FactoryCase):
         code, out, err = self.factory(
             f'here="{self.fake}"\n'
             'merge_pr_round() { echo "round $*"; printf 42 > "$(state_dir)/issues/101/merge-pr-round"; }\n'
-            'hand_off() { echo "hand_off $*"; printf 42 > "$(state_dir)/issues/101/handed-off"; }\n'
             f'merge_checked 101 {category} main')
         merges = self.bin / "merge.log"
         return code, out, merges.read_text() if merges.exists() else ""
@@ -1900,23 +1821,7 @@ class MergeChecked(FactoryCase):
         (self.issue_dir / "merge-pr-round").write_text("17")
         self.assertIn("round", self.merge_checked("bug")[1])
 
-    def test_a_feature_is_handed_off_once_its_ci_is_green(self):
-        self.why("ready: #101 is a feature, waiting for an approval on PR #42\n")
-        code, out, merges = self.merge_checked("feature")
-        self.assertIn("hand_off 101 42", out)
-        self.assertNotIn("round", out)          # no merge-pr before it is about to merge
-        self.assertNotIn("merge 101", merges)
-        # and only once, however many passes look at it
-        self.assertNotIn("hand_off", self.merge_checked("feature")[1])
-
-    def test_a_feature_whose_ci_is_running_is_not_handed_off_yet(self):
-        self.ci({"check_runs": [{"status": "in_progress", "conclusion": None}]})
-        code, out, merges = self.merge_checked("feature")
-        self.assertNotIn("hand_off", out)
-        self.assertEqual(merges, "")             # nothing waits, and nothing merges
-
-    def test_an_approved_feature_merges_like_any_other(self):
-        (self.issue_dir / "handed-off").write_text("42")
+    def test_a_feature_merges_like_any_other(self):
         code, out, merges = self.merge_checked("feature")
         self.assertIn("round 101 42 feature main", out)
         self.assertIn("merge 101", merges)
@@ -1993,30 +1898,11 @@ class Merging(FactoryCase):
         (self.issue_dir / "checked.json").unlink()
         self.refuses("no evidence of a passing check")
 
-    def test_a_feature_waits_for_an_approval(self):
+    def test_a_feature_needs_no_approval(self):
         self.evidence(category="feature")
-        self.merge_routes(**{"repos/{owner}/{repo}/pulls/42/reviews?per_page=100": [
-            {"user": {"login": "owner"}, "state": "COMMENTED"}]})
-        self.refuses("waiting for an approval")
-
-    def test_an_approval_overtaken_by_a_change_request_does_not_count(self):
-        self.evidence(category="feature")
-        self.merge_routes(**{"repos/{owner}/{repo}/pulls/42/reviews?per_page=100": [
-            {"user": {"login": "a"}, "state": "APPROVED"},
-            {"user": {"login": "b"}, "state": "CHANGES_REQUESTED"}]})
-        self.refuses("waiting for an approval")
-
-    def test_unreadable_reviews_are_not_an_approval(self):
-        self.evidence(category="feature")
-        self.refuses("waiting for an approval")
-
-    def test_an_approved_feature_is_ready(self):
-        self.evidence(category="feature")
-        self.merge_routes(**{"repos/{owner}/{repo}/pulls/42/reviews?per_page=100": [
-            {"user": {"login": "owner"}, "state": "APPROVED"},
-            {"user": {"login": "owner"}, "state": "COMMENTED"}]})
         code, out, err = self.merging("ready 101")
         self.assertEqual(code, 0, out + err)
+        self.assertNotIn("pulls/42/reviews", self.gh_log.read_text())
 
     def test_without_a_proof_nothing_is_merged(self):
         self.evidence(proof="")

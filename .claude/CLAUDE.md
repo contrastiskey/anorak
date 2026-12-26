@@ -160,26 +160,13 @@ the pair too); and a passing proof printed nothing, so the merge read its empty
 record as no proof (each proof now prints a `proof:` line, and the tests
 assert it).
 
-Only routine work merges on the factory's own evidence. `feature` is a
-category like the others — implemented, checked, proved (the existing tests
-intact) and reviewed by the agent — and `merge.sh ready` additionally wants an
-approval on its PR: someone's latest review `APPROVED` and nobody's latest a
-change request or dismissed. Once the PR's CI is green, `merge_checked` asks the
-person in the `ANORAK_PR_REVIEWER` repository variable to review it, once
-(`handed-off`), and nothing waits for the answer: every later pass looks once,
-and an approved feature merges like any other PR, speed limit and revert
-included. Nothing caps how many checked PRs may wait, by the owner's decision:
-the speed limit paces the merges, and a cap on waiting PRs only held the queue
-shut behind them. The guard's findings on a
-feature are carried in `checked.json` as `notes` and go to the reviewer instead
-of holding the PR, since a feature legitimately needs migrations and
-dependencies. The variable defaults to the repo owner, or the logged-in account
-when an organisation owns the repo, because a review cannot be asked of one;
-GitHub refuses a review request from the PR's author — the owner, when the
-agent runs on the owner's `gh` — so that falls back to assigning it, and the
-author cannot approve their own PR either, so with the reviewer as author a
-feature is merged by hand. Setup creates the variable and the gate's
-`reviewer` row requires it.
+Every category merges on the factory's own evidence under the same rules, by
+the owner's decision: `feature` is implemented, checked, proved (the existing
+tests intact), held by the tamper guard and reviewed like any other, and no
+person's approval is asked for. A feature that needs a migration or a new
+dependency is therefore held like a routine PR that touches them. Nothing caps
+how many checked PRs may wait, by the owner's decision: the speed limit paces
+the merges, and a cap on waiting PRs only held the queue shut behind them.
 
 `anorak:merge-pr` is part of every merge: once `merge.sh ready` passes, one
 unattended round runs before `merge.sh merge`, and a round that pushed waits
@@ -286,7 +273,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 212 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 198 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a

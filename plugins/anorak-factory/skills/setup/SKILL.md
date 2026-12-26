@@ -3,7 +3,7 @@ name: setup
 description: >
   Sets a repo up for the factory and reports whether it may be switched on:
   runs anorak's own setup in committed mode, writes the config, the two agent
-  definitions and the agent's deny rules, adds the labels, both switches and the reviewer,
+  definitions and the agent's deny rules, adds the labels and both switches,
   then refuses to turn the factory on until the readiness audit passes in
   full, and once it does, offers to start it on a schedule.
   TRIGGER when: the user asks to set up, install, configure or switch on
@@ -12,7 +12,7 @@ description: >
   anorak:claude-code-setup), or running the factory's queue, which is
   `factory.sh run`.
 metadata:
-  version: "5.2.1"
+  version: "6.0.0"
 ---
 
 # Factory setup
@@ -98,26 +98,9 @@ could change.
    marker in the state directory and `merge.sh` says so loudly; clear it by
    resuming, not by deleting the file.
 
-   Then the reviewer. `feature` is the one category the factory does not
-   merge on its own evidence: it implements, checks and reviews a feature like
-   any other issue, and once the pull request's CI is green it asks the person
-   `ANORAK_PR_REVIEWER` names to review it — a review request, or an
-   assignment when that person opened the PR, since GitHub refuses a review
-   from the author. Nothing waits for the answer; once the PR is approved, a
-   later run merges it like any other. An author cannot approve their own PR,
-   so when the reviewer is also the account the agent opens PRs as, they merge
-   features by hand.
-   It defaults to the repo owner's handle, or to the logged-in account when an
-   organisation owns the repo, because a review cannot be asked of one:
-
-   ```bash
-   reviewer=$(gh api repos/{owner}/{repo} --jq 'select(.owner.type == "User") | .owner.login')
-   [ -n "$reviewer" ] || reviewer=$(gh api user --jq .login)
-   gh api repos/{owner}/{repo}/actions/variables -f name=ANORAK_PR_REVIEWER -f value="$reviewer"
-   ```
-
-   Tell the owner who it is, and that `gh variable set ANORAK_PR_REVIEWER
-   --body <handle>` changes it.
+   Every category, `feature` included, merges on the factory's own evidence
+   under the same rules: the checks, the proof, the tamper guard, the review,
+   the speed limit and the revert. No person's approval is asked for.
 
 6. **Report, and refuse.** Run the gate and show its table:
 
@@ -140,7 +123,7 @@ could change.
      logged in, which means nothing can reach GitHub at all. A token of its own
      is optional: see step 7.
    - **profile**, **config**, **agents** — step 3 did not finish.
-   - **switch**, **reviewer** — step 5 did not finish.
+   - **switch** — step 5 did not finish.
 
    What stands in place of a sandbox, and it is worth knowing exactly what each
    one covers:
