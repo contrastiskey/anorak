@@ -1494,6 +1494,17 @@ class Scheduling(FactoryCase):
         self.assertIn("merging stays paused", err)
         self.assertFalse((self.bin / "merge.log").exists())
 
+    def test_resume_works_on_a_machine_that_never_ran_the_factory(self):
+        # 0.7.0's start died here: resume appended to merges.jsonl in a state
+        # directory nothing had created yet
+        self.set_routes({"PATCH repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY_MERGING":
+                         {"value": "on"}})
+        self.assertFalse((self.state / "anorak-factory").exists())
+        code, _, err = self.call("merge.sh", "resume")
+        self.assertEqual(code, 0, err)
+        log = self.state / "anorak-factory" / "owner-repo" / "merges.jsonl"
+        self.assertEqual(json.loads(log.read_text())["event"], "resumed")
+
     def test_stop_switches_off_and_removes_the_schedule(self):
         self.start()
         code, _, err = self.factory("stop")

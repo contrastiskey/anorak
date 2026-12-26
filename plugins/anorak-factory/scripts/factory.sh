@@ -74,7 +74,9 @@ switched_on() {
 # ------------------------------------------------------------- the budget
 
 ledger() { printf '%s/usage.jsonl' "$(state_dir)"; }
-merge_log() { printf '%s/merges.jsonl' "$(state_dir)"; }
+# merge_log: every caller appends to it, so the directory has to exist first —
+# on a fresh machine the first write can be resume's, before any issue ran
+merge_log() { local d; d=$(state_dir); mkdir -p "$d"; printf '%s/merges.jsonl' "$d"; }
 
 # waiting_to_merge: checked pull requests still open. Too many of them means
 # the merges are the bottleneck, and taking more issues on would only make the
