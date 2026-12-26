@@ -12,7 +12,7 @@ description: >
   anorak:claude-code-setup), or running the factory's queue, which is
   `factory.sh run`.
 metadata:
-  version: "5.0.0"
+  version: "5.1.0"
 ---
 
 # Factory setup
@@ -138,7 +138,9 @@ could change.
      `run-agent.sh` and the gate refuse it.
    - **The tamper guard.** CI, lint, hooks, `CLAUDE.md`, `.claude/` and the
      dependency manifests are held, so a run cannot quietly change what judges
-     the next one.
+     the next one. The repo's own skills under `.claude/skills/` are the
+     exception: keeping the codebase overview and the project's skills up to
+     date is part of the agent's work.
    - **Trusted rules.** The config, the definitions and this profile are read
      from the default branch, never from the branch the agent worked on.
    - **The switch.** Nothing runs until you turn it on, and merging is a second

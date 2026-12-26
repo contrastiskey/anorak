@@ -251,13 +251,36 @@ verdict_ok() {  # verdict_ok <json>: the reviewer's schema
   ' <<<"$1" >/dev/null 2>&1
 }
 
-# run_agent <issue> <stage> <definition> <prompt-file>: one model call, its
-# usage booked against the issue. Prints the agent's last message.
+# agent_tree <issue> <commit>: the agent's own checkout, a worktree on its
+# issue's branch, made fresh from <commit> for every run, so nothing one run
+# leaves behind reaches the next and the owner's checkout is never touched.
+# It lives outside the state directory, whose files the agent is denied, and
+# is prepared with the repo's setup command like the checks' worktrees.
+# Prints its path.
+agent_tree() {
+  local issue=$1 commit=$2 tree setup
+  tree="${XDG_CACHE_HOME:-$HOME/.cache}/anorak-factory/$(basename "$(state_dir)")/issue-$issue"
+  git worktree remove --force "$tree" >/dev/null 2>&1
+  rm -rf "$tree"; git worktree prune
+  mkdir -p "$(dirname "$tree")" || return 1
+  git worktree add --quiet -B "$(branch_for "$issue")" "$tree" "$commit" >&2 || {
+    say "#$issue: cannot make a worktree on $(branch_for "$issue") — is that branch checked out somewhere else?"
+    return 1; }
+  setup=$(setting .checks.setup)
+  if [ -n "$setup" ] && ! (cd "$tree" && eval "$setup") >"$(state_dir)/issues/$issue/setup.log" 2>&1; then
+    say "#$issue: the setup command failed in the agent's worktree (setup.log)"; return 1
+  fi
+  printf '%s' "$tree"
+}
+
+# run_agent <issue> <stage> <definition> <prompt-file> <tree>: one model call in
+# the agent's worktree, its usage booked against the issue. Prints the agent's
+# last message.
 run_agent() {
-  local issue=$1 stage=$2 definition=$3 prompt=$4 dir text status
+  local issue=$1 stage=$2 definition=$3 prompt=$4 tree=$5 dir text status
   dir="$(state_dir)/issues/$issue"; mkdir -p "$dir"
   text=$(bash "$here/run-agent.sh" --definition "$definition" --prompt "$prompt" \
-    --repo "$PWD" --config "$FACTORY_CONFIG" \
+    --repo "$tree" --config "$FACTORY_CONFIG" \
     ${FACTORY_AGENT_SETTINGS:+--settings} ${FACTORY_AGENT_SETTINGS:+"$FACTORY_AGENT_SETTINGS"} \
     --stream "$dir/$stage.jsonl" --result "$dir/$stage.result.json")
   status=$?
@@ -272,8 +295,11 @@ run_agent() {
 # has to catch up before it can be merged. anorak:merge-pr does the rebase, the
 # conflicts and the push in unattended mode, and stops before the merge itself.
 update_branch() {
-  local issue=$1 pr=$2 dir prompt text
+  local issue=$1 pr=$2 dir prompt text tree
   dir="$(state_dir)/issues/$issue"; prompt="$dir/rebase.prompt"
+  git fetch --quiet origin "+refs/pull/$pr/head:refs/anorak-factory/pr-$pr" || {
+    say "#$issue: cannot fetch the head of PR #$pr"; return 1; }
+  tree=$(agent_tree "$issue" "refs/anorak-factory/pr-$pr") || return 1
   {
     printf 'The default branch has moved under pull request #%s, so its checks\n' "$pr"
     printf 'have to run again on an up-to-date branch.\n\n'
@@ -282,7 +308,7 @@ update_branch() {
     printf 'default branch, resolve conflicts from the code, and push. Stop\n'
     printf 'there and report the head sha — the merge itself is not yours.\n'
   } >"$prompt"
-  text=$(run_agent "$issue" rebase "$FACTORY_AGENTS/factory-implementer.md" "$prompt")
+  text=$(run_agent "$issue" rebase "$FACTORY_AGENTS/factory-implementer.md" "$prompt" "$tree")
   case $? in 4) return 2 ;; esac
   return 0
 }
@@ -332,11 +358,11 @@ work_on() {
   else
     [ "$dry" = true ] && { say "#$issue: dry run, would implement $category"; return 0; }
     git fetch --quiet origin "$base" || { say "#$issue: cannot fetch $base"; return 3; }
-    git switch --quiet -C "$(branch_for "$issue")" "origin/$base" || return 3
+    local tree; tree=$(agent_tree "$issue" "origin/$base") || return 3
 
     local prompt text json
     prompt="$dir/implementer.prompt"; prompt_for "$issue" "$category" "$prompt"
-    text=$(run_agent "$issue" implementer "$FACTORY_AGENTS/factory-implementer.md" "$prompt")
+    text=$(run_agent "$issue" implementer "$FACTORY_AGENTS/factory-implementer.md" "$prompt" "$tree")
     case $? in 4) say "#$issue: a usage limit stopped the run"; return 2 ;; esac
     json=$(agent_json "$text") && outcome_ok "$json" || {
       say "#$issue: the agent reported no valid outcome"
@@ -398,9 +424,10 @@ check_and_review() (
   if ! failures=$(run_checks "$work" 2>&1); then
     say "#$issue: the checks failed — one repair attempt"
     git worktree remove --force "$work" >/dev/null 2>&1; work=
-    local prompt text
+    local prompt text tree
     prompt="$dir/repair.prompt"; prompt_for "$issue" "$category" "$prompt" "$failures"
-    text=$(run_agent "$issue" repair "$FACTORY_AGENTS/factory-implementer.md" "$prompt")
+    tree=$(agent_tree "$issue" "$head") || return 3
+    text=$(run_agent "$issue" repair "$FACTORY_AGENTS/factory-implementer.md" "$prompt" "$tree")
     case $? in 4) say "#$issue: a usage limit stopped the repair"; return 2 ;; esac
     head=$(verify_pr "$pr" "$(branch_for "$issue")" "$issue") || {
       record "$issue" blocked "$category" "PR #$pr did not verify after the repair" "$pr"; return 1; }
@@ -439,7 +466,8 @@ check_and_review() (
   else
     local prompt text
     prompt="$dir/reviewer.prompt"; review_prompt "$issue" "$pr" "$merge_base" "$head" "$prompt"
-    text=$(run_agent "$issue" reviewer "$FACTORY_AGENTS/factory-reviewer.md" "$prompt")
+    # in the checks' worktree, so it reads the code at exactly the reviewed commit
+    text=$(run_agent "$issue" reviewer "$FACTORY_AGENTS/factory-reviewer.md" "$prompt" "$work")
     case $? in 4) say "#$issue: a usage limit stopped the review"; return 2 ;; esac
     json=$(agent_json "$text") && verdict_ok "$json" || {
       set_status "$head" failure "the review returned no valid verdict"
@@ -633,8 +661,8 @@ run() {
   done
   if ! take_lock; then
     # Another run is working. A merge that broke the default branch still
-    # comes back out, judged by that run's copy of the rules rather than the
-    # working tree, which is the agent's branch right now.
+    # comes back out, judged by that run's copy of the rules from the default
+    # branch rather than whatever the owner's checkout has.
     say "run: another run is working (pid $(cat "$(state_dir)/run.lock/pid" 2>/dev/null)) — watching only"
     [ -f "$(state_dir)/trusted/anorak-factory.json" ] &&
       FACTORY_CONFIG="$(state_dir)/trusted/anorak-factory.json" bash "$here/merge.sh" watch

@@ -231,8 +231,6 @@ tests_weakened() {
 
 # -------------------------------------------------------- the tamper guard
 
-OVERVIEW=.claude/skills/codebase-overview/SKILL.md
-
 # guard <base> <head>: prints every reason the factory must not merge this PR.
 # Silence means nothing held it. Exit 1 when anything is held.
 # protected <path> <pattern>: a configured pattern holds the path at the repo
@@ -262,12 +260,15 @@ guard() {
 
   while IFS= read -r path; do
     [ -n "$path" ] || continue
+    # The repo's own skills are the agent's to keep up to date, by the owner's
+    # decision: the codebase overview, the procedures and any other skill. The
+    # rest of .claude/ stays held — the agent definitions, the settings, the
+    # factory's config and profile — because those decide what an agent may do
+    # and what judges it.
+    case $path in .claude/skills/*) continue ;; esac
     while IFS= read -r pattern; do
       [ -n "$pattern" ] || continue
       if protected "$path" "$pattern"; then
-        if [ "$path" = "$OVERVIEW" ] && overview_only_reindexes "$base" "$head"; then
-          continue
-        fi
         echo "guard: $path is protected ($pattern)"; held=1
       fi
     done < <(jq -r '(.guard.protected_paths // []) + (.guard.extra_protected_paths // []) | .[]' "$FACTORY_CONFIG" 2>/dev/null)
@@ -275,36 +276,6 @@ guard() {
 
   tests_weakened "$base" "$head" && { echo "guard: the PR removes or skips tests"; held=1; }
   return $held
-}
-
-# The one exception: the File Index may gain or lose the lines of the files the
-# PR itself adds, renames or removes, because the Stop hook asks for exactly
-# that. Any other edit to the overview is a change to the agent's instructions.
-overview_only_reindexes() {
-  local base=$1 head=$2 touched line body entry
-  # Adding, deleting or renaming the overview is not re-indexing: it is the
-  # instruction file itself appearing or going away.
-  case $(git diff --name-status --no-renames "$base" "$head" -- "$OVERVIEW" | cut -f1) in
-    A|D) return 1 ;;
-  esac
-  touched=$(git diff --name-status --no-renames "$base" "$head" --diff-filter=AD |
-    cut -f2- | tr '\t' '\n' | grep -v "^$OVERVIEW$")
-  [ -n "$touched" ] || return 1
-  while IFS= read -r line; do
-    case $line in
-      '+++'*|'---'*) continue ;;
-      [+-]*) ;;
-      *) continue ;;
-    esac
-    body=${line:1}
-    [ -n "${body// }" ] || continue
-    # only a File Index entry, and only one naming a file this PR itself added
-    # or removed — a line that merely mentions the path is prose
-    entry=$(printf '%s' "$body" | sed -n 's/^[[:space:]]*- `\([^`]*\)`.*/\1/p')
-    [ -n "$entry" ] || return 1
-    grep -qxF "$entry" <<<"$touched" || return 1
-  done < <(git diff --no-renames "$base" "$head" -- "$OVERVIEW")
-  return 0
 }
 
 # --------------------------------------------------------------- as a command

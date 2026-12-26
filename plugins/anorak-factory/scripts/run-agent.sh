@@ -16,6 +16,8 @@
 # Exit: 0 finished, 2 bad usage, 3 the agent errored or refused, 4 usage limit.
 set -uo pipefail
 
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
 [ "${1:-}" = --help ] && { awk 'NR > 1 && !/^#/ { exit } NR > 1 { print substr($0, 3) }' "$0"; exit 0; }
 
 definition= prompt= repo= stream= result= config= settings=
@@ -47,7 +49,31 @@ frontmatter() {
   ' "$definition"
 }
 # the body, which is everything after the frontmatter
-system_prompt() { awk 'body { print } /^---$/ { if (++fences == 2) body = 1 }' "$definition"; }
+# runner_notes: what this script and factory.sh set up around the agent. They
+# come from the plugin rather than the definition, so a repo set up with an
+# older definition still gets them.
+runner_notes() {
+  cat <<'NOTES'
+
+## How the runner set this session up
+
+- You are in your own git worktree of the repo, on your issue's branch, made
+  fresh for this run from the commit named in the prompt. The owner's checkout
+  is elsewhere, and nothing you leave here reaches another issue.
+- If the repo has a `.venv`, it is already active: its `bin` is first on PATH
+  and VIRTUAL_ENV is set. Never run `source .venv/bin/activate` — this session
+  refuses `source` — even where the repo's instructions say to; run the command
+  that follows it on its own.
+- Edit and Write work on the repo's own skills under `.claude/skills/`, such
+  as the codebase overview: keep them up to date as the repo's instructions
+  ask. The rest of `.claude/` — agent definitions, settings, the factory's
+  config — is refused, and the factory holds any pull request that changes it.
+NOTES
+}
+system_prompt() {
+  awk 'body { print } /^---$/ { if (++fences == 2) body = 1 }' "$definition"
+  runner_notes
+}
 
 model=$(frontmatter model)
 effort=$(frontmatter effort)
@@ -104,6 +130,9 @@ author_email=$(git -C "$repo" config user.email 2>/dev/null)
 agent_env=(
   "GIT_TERMINAL_PROMPT=0"
 )
+# The repo's virtualenv, active the way `source .venv/bin/activate` would make
+# it: the agent cannot run `source`, which no command rule allows.
+[ -d "$repo/.venv/bin" ] && agent_env+=("VIRTUAL_ENV=$repo/.venv" "PATH=$repo/.venv/bin:$PATH")
 # An inherited `commit.gpgsign = true` either fails (no key for the committer)
 # or waits for a passphrase nobody will type, and a repo-level setting survives
 # even when the global config is suppressed. Entry 0 is always this; a token
@@ -157,10 +186,14 @@ while [ $index -lt ${#git_config[@]} ]; do
   index=$((index + 2))
 done
 
-# --tools fixes the built-in tools, --permission-mode dontAsk denies every call
-# no rule allows (so no WebFetch, no subagents, nothing to prompt a person
-# who is not there), and --strict-mcp-config with an empty config starts no MCP
-# server, whatever the machine has configured. --setting-sources project keeps
+# --tools fixes the built-in tools. What no rule allows goes to approver.py as
+# the permission prompt, in place of the person who is not there: it approves
+# edits of the repo's own skills under .claude/skills/ and denies everything
+# else (so no WebFetch, no subagents). That is dontAsk plus one exception, and
+# dontAsk cannot carry it: Claude Code protects .claude/ and, in that mode,
+# denies a write there before any rule or hook is read. --strict-mcp-config
+# with a config naming only the approver starts no other MCP server, whatever
+# the machine has configured. --setting-sources project keeps
 # the person's own ~/.claude/settings.json out of it: --allowedTools adds to
 # whatever the loaded settings allow, so a `Bash(curl *)` rule of theirs would
 # otherwise apply to the agent too. The repo's own settings still load, which
@@ -193,9 +226,11 @@ done <<<"$tools"
     --tools "${tool_list[@]}" \
     --allowedTools "${allow_list[@]}" \
     ${denied[0]+--disallowedTools} ${denied[0]+"${denied[@]}"} \
-    --permission-mode dontAsk \
+    --permission-mode default \
+    --permission-prompt-tool mcp__anorak-factory__approve \
     --setting-sources project \
-    --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
+    --strict-mcp-config --mcp-config "$(jq -cn --arg py "$here/approver.py" --arg repo "$repo" \
+      '{mcpServers: {"anorak-factory": {command: "python3", args: [$py, $repo]}}}')" \
     ${settings:+--settings} ${settings:+"$settings"}
 ) >"$stream" 2>"$stream.err"
 status=$?

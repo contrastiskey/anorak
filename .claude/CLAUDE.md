@@ -93,8 +93,10 @@ skill, a README or a PR body — claiming a fence that is not there is worse tha
 not having one.
 
 What is left: GitHub's own permissions on the account the agent runs as, the
-tamper guard over CI, hooks and `.claude/`, the config, definitions and profile read from the default branch
-rather than the agent's branch, and the two switches.
+tamper guard over CI, hooks and `.claude/` (except the repo's own skills under
+`.claude/skills/`, which the agent keeps up to date by the owner's decision),
+the config, definitions and profile read from the default branch rather than
+the agent's branch, and the two switches.
 
 **None of those is a wall in the default setup, and no document here may say
 otherwise.** The agent runs with the owner's own `gh`, and `agent.bash` allows
@@ -176,8 +178,28 @@ schedule — launchd on macOS, cron elsewhere — that runs `factory.sh run` eve
 `factory.sh`, because a plugin update deletes the version directory the
 schedule was installed from. One run works at a time, through a `mkdir` lock
 holding the pid: a tick that finds a live run only runs `watch`, pointed at
-that run's trusted copy of the config, because the working tree is the agent's
-branch at that moment.
+that run's trusted copy of the config rather than the owner's checkout.
+
+Every agent run gets its own git worktree of its issue's branch, made fresh
+from `origin/<base>` for the implementer and from the PR's head for a repair or
+a rebase, under `~/.cache/anorak-factory/` — not the state directory, whose
+files the agent profile denies. The owner's checkout is never switched or
+written, which is what let one issue's leftovers reach the next before. The
+worktree runs `checks.setup` first, like the checks' own, and `run-agent.sh`
+puts its `.venv/bin` on `PATH` with `VIRTUAL_ENV` set, because no command rule
+allows `source`. The reviewer runs in the checks' worktree at the PR's exact
+head commit.
+
+The agent runs in Claude Code's default permission mode with `approver.py` as
+its `--permission-prompt-tool`, not in `dontAsk`. The approver answers every
+prompt: yes to an Edit or Write whose real path is under the worktree's
+`.claude/skills/`, no to everything else, so the session is `dontAsk` plus one
+exception. `dontAsk` cannot carry it. `.claude/` is one of Claude Code's
+protected paths, and in `dontAsk` a write there is denied before any allow rule
+or hook is read — an allow rule in either place, an approving hook and a
+worktree under `.claude/worktrees/` were all tried against 2.1.302 and all
+denied. An approver that dies leaves the run without a result event, and one
+that answers garbage gets every prompt denied, so both fail closed.
 
 Undoing is two steps, and only the second undoes anything — `watch` opens a
 revert pull request, and a later pass merges it once its own checks pass. A run
@@ -209,7 +231,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 172 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 179 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
@@ -219,8 +241,9 @@ exactly `on` (and off when it cannot be read at all), the preflight turns away
 an outsider's issue, a closed one, one with none or several categories, one
 blocked by an open issue and one another PR already covers — while letting the
 factory pick its own PR back up. The tamper guard holds a protected path, a
-removed or skipped test and an over-size diff, and allows the one exception:
-File Index lines naming files the PR itself adds. The proofs are run for real
+removed or skipped test and an over-size diff, lets any change to the repo's
+own skills under `.claude/skills/` through, and still holds the rest of
+`.claude/`. The proofs are run for real
 against a small package — a bug fix whose test fails on the base and passes on
 the head, a test that already passed, a test that only fails to import, and
 maintenance with a test quietly dropped. The schema cases check that an agent's
@@ -234,7 +257,14 @@ store. The scheduling cases put a recording `launchctl` and `crontab` on `PATH`
 and check that `start` refuses below a full gate, switches on, resumes merging
 and schedules the run, that it leaves a revert's pause alone, that `stop`
 undoes it, that a tick finding a live run only watches while a dead run's lock
-is taken over, and that a switched-off run watches but retries nothing.
+is taken over, and that a switched-off run watches but retries nothing. The
+worktree cases check that the agent's tree is a fresh branch off the default
+branch outside the state directory, that the owner's branch and uncommitted
+edits survive it, that a previous run's leftovers are gone, and that a branch
+the owner has checked out is refused by name. The approver cases drive
+`approver.py` over its JSON-RPC protocol: yes for a skill edit or a new skill,
+no for settings, agent definitions, a `..` escape, a symlink out of `skills/`,
+Bash and WebFetch.
 
 ## Submitting to the plugin directory
 
