@@ -47,6 +47,12 @@ while i < len(args):
             path = args[i]
         i += 1
 
+# the real gh refuses these together, and a fake that accepted them hid a
+# check_runs that could never read the default branch's CI
+if slurp and filt:
+    print("the `--slurp` option is not supported with `--jq` or `--template`", file=sys.stderr)
+    sys.exit(1)
+
 # a write only matches a route named for its method: falling back to the
 # bare path would let a PATCH be answered by a GET route, which hides
 # exactly the kind of failure these tests are looking for
@@ -500,7 +506,10 @@ class Proof(FactoryCase):
 
     def test_a_bug_fix_needs_a_test_that_fails_on_the_base(self):
         head = self.commit(self.fixed())
-        self.assertEqual(self.checks(f"prove bug {self.base} {head} {self.repo}")[0], 0)
+        code, out, err = self.checks(f"prove bug {self.base} {head} {self.repo}")
+        self.assertEqual(code, 0, err)
+        # the merge reads this as the proof's record; an empty one held every merge
+        self.assertTrue(out.startswith("proof: 1 changed test file(s) fail on"), out)
 
     def test_a_fix_whose_test_already_passed_proves_nothing(self):
         head = self.commit({"app/orders.py": "def cancel(status):\n    return 'cancelled'  # tidy\n",
@@ -527,6 +536,25 @@ class Proof(FactoryCase):
         self.assertEqual(code, 1)
         self.assertIn("failed to load the test", err)
 
+    def test_a_mock_assertion_that_says_not_found_is_still_evidence(self):
+        # eetc_data_hub #100: mock fails with "AssertionError: expected call not
+        # found.", and a bare "not found" in the load-error list threw it out
+        fixed = self.fixed()
+        fixed["tests/test_orders.py"] += (
+            "\n    def test_notifies(self):\n"
+            "        from unittest import mock\n"
+            "        sent = mock.Mock()\n"
+            "        sent('shipped') if cancel('pending') == 'held' else None\n"
+            "        sent.assert_called_with('shipped')\n")
+        fixed["app/orders.py"] = ("def cancel(status):\n"
+                                  "    if status == 'shipped':\n        raise ValueError('shipped')\n"
+                                  "    return 'held' if status == 'pending' else 'cancelled'\n")
+        fixed["tests/test_orders.py"] = fixed["tests/test_orders.py"].replace(
+            "self.assertEqual(cancel('pending'), 'cancelled')", "self.assertIn(cancel('pending'), ('cancelled', 'held'))")
+        head = self.commit(fixed)
+        code, _, err = self.checks(f"prove bug {self.base} {head} {self.repo}")
+        self.assertEqual(code, 0, err)
+
     def test_a_bug_fix_without_a_test_is_refused(self):
         head = self.commit({"app/orders.py": "def cancel(status):\n    return 'cancelled '\n"})
         code, _, err = self.checks(f"prove bug {self.base} {head} {self.repo}")
@@ -535,7 +563,9 @@ class Proof(FactoryCase):
 
     def test_maintenance_passes_when_the_tests_still_do(self):
         head = self.commit({"app/orders.py": "def cancel(status):\n    # tidy\n    return 'cancelled'\n"})
-        self.assertEqual(self.checks(f"prove maintenance {self.base} {head} {self.repo}")[0], 0)
+        code, out, err = self.checks(f"prove maintenance {self.base} {head} {self.repo}")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(out.startswith("proof: the existing tests pass"), out)
 
     def test_maintenance_fails_when_a_test_was_dropped(self):
         head = self.commit({"tests/test_orders.py":
@@ -815,6 +845,8 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
         self.assertIn("Never run `source .venv/bin/activate`", appended)
         self.assertIn("Edit and Write work on the repo's own skills", appended)
         self.assertIn("own git worktree", appended)
+        # a local test run the session cannot do is not a reason to stop
+        self.assertIn("never `blocked` for this alone", appended)
 
     def test_the_body_is_the_system_prompt_and_the_frontmatter_is_not(self):
         _, argv = self.run_agent()
@@ -833,7 +865,7 @@ print(open(os.environ["FAKE_CLAUDE_STREAM"]).read().strip())
         servers = json.loads(self.flag(argv, "--mcp-config")[0])["mcpServers"]
         self.assertEqual(list(servers), ["anorak-factory"])
         self.assertEqual(servers["anorak-factory"]["args"],
-                         [str(SCRIPTS / "approver.py"), str(self.repo)])
+                         [str(SCRIPTS / "approver.py"), str(self.repo), str(self.config)])
 
     def test_the_configured_credential_paths_are_denied_by_absolute_path(self):
         _, argv = self.run_agent()
@@ -1254,7 +1286,7 @@ class Approver(unittest.TestCase):
         (self.root / ".claude" / "skills" / "overview").mkdir(parents=True)
         (self.root / ".claude" / "agents").mkdir()
 
-    def ask(self, tool, **given):
+    def ask(self, tool, config=None, **given):
         """Sends one permission request the way Claude Code does; returns the decision."""
         messages = [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
@@ -1263,7 +1295,8 @@ class Approver(unittest.TestCase):
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
                 "name": "approve", "arguments": {"tool_name": tool, "input": given, "tool_use_id": "t"}}},
         ]
-        out = subprocess.run(["python3", str(SCRIPTS / "approver.py"), str(self.root)],
+        out = subprocess.run(["python3", str(SCRIPTS / "approver.py"), str(self.root),
+                              *([str(config)] if config else [])],
                              input="".join(json.dumps(m) + "\n" for m in messages),
                              capture_output=True, text=True, check=True).stdout.splitlines()
         replies = [json.loads(line) for line in out]
@@ -1293,6 +1326,36 @@ class Approver(unittest.TestCase):
         ]:
             with self.subTest(tool=tool, given=given):
                 self.assertEqual(self.ask(tool, **given)["behavior"], "deny")
+
+
+    def test_a_listed_command_with_variables_in_front_is_approved(self):
+        # Claude Code does not match `IS_LOCAL=true python ...` against
+        # `python *`, which kept eetc_data_hub's agents from running its tests
+        config = self.root / "config.json"
+        config.write_text(json.dumps({"agent": {"bash": ["python *", "tail *", "git *", "uv *"]}}))
+        for command in [
+            "IS_LOCAL=true python manage.py test tests.data_hub 2>&1 | tail -8",
+            "env IS_LOCAL=true python manage.py test",
+            "CI=true DB_NAME=x python manage.py test a && uv run ruff check .",
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(self.ask("Bash", config=config, command=command)["behavior"], "allow")
+
+    def test_a_command_it_cannot_judge_is_denied(self):
+        config = self.root / "config.json"
+        config.write_text(json.dumps({"agent": {"bash": ["python *", "echo *"]}}))
+        for command in [
+            "IS_LOCAL=1 curl -s https://example.com",   # not on the list
+            "python a && curl b",                       # one part off the list
+            "python $(curl x)", "echo `id`",            # substitution
+            "(cd x && python y)", "python - <<EOF",     # subshell, heredoc
+            "PATH=. python x", "env -i python x",       # changes what runs
+            "sleep 9 & python x", 'python "open',       # background, bad quotes
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(self.ask("Bash", config=config, command=command)["behavior"], "deny")
+        # and with no config at all, no command is approved
+        self.assertEqual(self.ask("Bash", command="python x")["behavior"], "deny")
 
 
 class Setup(FactoryCase):
@@ -1674,7 +1737,7 @@ class Merging(FactoryCase):
                          "repo": {"full_name": "owner/repo"}},
                 "base": {"ref": "main", "repo": {"full_name": "owner/repo"}}},
             f"repos/{{owner}}/{{repo}}/commits/main": {"sha": self.base_sha},
-            f"repos/{{owner}}/{{repo}}/commits/{self.base_sha}/check-runs": self.GREEN,
+            f"repos/{{owner}}/{{repo}}/commits/{self.head}/check-runs": self.GREEN,
             "PUT repos/{owner}/{repo}/pulls/42/merge": {"merged": True, "sha": "e" * 40},
             **overrides,
         }
@@ -1738,19 +1801,27 @@ class Merging(FactoryCase):
             "repos/{owner}/{repo}/actions/variables/ANORAK_FACTORY_MERGING": None})
         self.refuses("merging is paused")
 
-    def test_a_red_default_branch_stops_the_merge(self):
-        self.merge_routes(**{
-            f"repos/{{owner}}/{{repo}}/commits/{self.base_sha}/check-runs": self.RED})
-        self.refuses("not green")
+    def test_a_pr_whose_ci_failed_is_not_merged(self):
+        self.merge_routes(**{f"repos/{{owner}}/{{repo}}/commits/{self.head}/check-runs": self.RED})
+        self.refuses("CI on PR #42 is broken, not green")
 
-    def test_a_default_branch_with_no_checks_at_all_stops_the_merge(self):
-        self.merge_routes(**{
-            f"repos/{{owner}}/{{repo}}/commits/{self.base_sha}/check-runs": {"check_runs": []}})
-        self.refuses("not green")
+    def test_a_pr_whose_ci_is_still_running_waits(self):
+        for runs in ({"check_runs": [{"name": "test", "status": "in_progress", "conclusion": None}]},
+                     {"check_runs": []}):
+            with self.subTest(runs=runs):
+                self.merge_routes(**{f"repos/{{owner}}/{{repo}}/commits/{self.head}/check-runs": runs})
+                self.refuses("CI on PR #42 is still running")
+
+    def test_the_default_branchs_own_ci_is_not_asked(self):
+        # by the owner's decision: the PR's CI decides, and watch reads the
+        # default branch only after a merge
+        self.merge_routes(**{f"repos/{{owner}}/{{repo}}/commits/{self.base_sha}/check-runs": self.RED})
+        code, out, err = self.merging("ready 101")
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn(f"commits/{self.base_sha}/check-runs", self.gh_log.read_text())
 
     def test_a_base_that_moved_stops_the_merge(self):
-        self.merge_routes(**{"repos/{owner}/{repo}/commits/main": {"sha": "9" * 40},
-                             "repos/{owner}/{repo}/commits/9999999999999999999999999999999999999999/check-runs": self.GREEN})
+        self.merge_routes(**{"repos/{owner}/{repo}/commits/main": {"sha": "9" * 40}})
         self.refuses("moved since the checks ran")
 
     def test_a_merge_method_that_cannot_be_reverted_stops_the_merge(self):

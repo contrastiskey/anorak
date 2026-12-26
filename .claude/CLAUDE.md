@@ -62,7 +62,8 @@ the repo's own commands, the proof each category needs, the tamper guard — and
 the agent's own report never counts as evidence. `merge.sh` is the only writer to the default
 branch and the only thing that can take a merge back, which is why it is not in
 the queue script: it re-reads every piece of evidence against GitHub before it
-writes, merges one at a time onto a green branch, and reverts through a pull
+writes, merges one at a time once the PR's own CI has passed on the checked
+commit (the default branch's CI is not asked), and reverts through a pull
 request of its own when a merge turns the branch red. `factory.sh` decides what
 runs, in what order, and what counts as proof: the switch, the queue, the
 preflight, the budget, the log and the report. Every one of them fails closed,
@@ -152,7 +153,12 @@ before the tests caught them (`.is_error // true` read every finished run as an
 error, `.sandbox.allowUnsandboxedCommands // true` read a correct profile as
 broken). Ask `has("key")` or compare the raw value instead. The same pass found
 `mapfile` (bash 4; macOS ships 3.2) and `mktemp -t <prefix>` (BSD only, and CI
-caught that one on Linux).
+caught that one on Linux). The first real merge found two more that the tests
+had hidden: `gh api --slurp` refuses `--jq`, which the fake `gh` used to accept,
+so `check_runs` could never read the default branch's CI (the fake now refuses
+the pair too); and a passing proof printed nothing, so the merge read its empty
+record as no proof (each proof now prints a `proof:` line, and the tests
+assert it).
 
 Two switches, both repository variables. `ANORAK_FACTORY` governs whether
 anything runs; `ANORAK_FACTORY_MERGING` governs only the merge, so the factory
@@ -193,8 +199,18 @@ head commit.
 The agent runs in Claude Code's default permission mode with `approver.py` as
 its `--permission-prompt-tool`, not in `dontAsk`. The approver answers every
 prompt: yes to an Edit or Write whose real path is under the worktree's
-`.claude/skills/`, no to everything else, so the session is `dontAsk` plus one
-exception. `dontAsk` cannot carry it. `.claude/` is one of Claude Code's
+`.claude/skills/`, yes to a Bash command whose every part is on `agent.bash`
+once leading `NAME=value` assignments and an `env` are stripped — Claude Code
+does not match `IS_LOCAL=true python manage.py test` against `python *` — and
+no to everything else, so the session is `dontAsk` plus those two exceptions.
+It refuses any command it cannot judge safely: `$(...)`, backticks, subshells,
+heredocs, a background `&`, unbalanced quotes, and assignments to `PATH`,
+`LD_*` or `DYLD_*`.
+
+A local test run the agent cannot do is never a reason to stop, by the owner's
+decision: the runner notes tell it to finish, push, open the PR and say in the
+PR and on the issue what it could not run. The factory reruns every check on
+the pushed commit anyway, which is the evidence that counts. `dontAsk` cannot carry it. `.claude/` is one of Claude Code's
 protected paths, and in `dontAsk` a write there is denied before any allow rule
 or hook is read — an allow rule in either place, an approving hook and a
 worktree under `.claude/worktrees/` were all tried against 2.1.302 and all
@@ -231,7 +247,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 179 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 183 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
@@ -262,9 +278,10 @@ worktree cases check that the agent's tree is a fresh branch off the default
 branch outside the state directory, that the owner's branch and uncommitted
 edits survive it, that a previous run's leftovers are gone, and that a branch
 the owner has checked out is refused by name. The approver cases drive
-`approver.py` over its JSON-RPC protocol: yes for a skill edit or a new skill,
-no for settings, agent definitions, a `..` escape, a symlink out of `skills/`,
-Bash and WebFetch.
+`approver.py` over its JSON-RPC protocol: yes for a skill edit or a new skill
+and for a listed command with variables in front, no for settings, agent
+definitions, a `..` escape, a symlink out of `skills/`, a command it cannot
+judge, Bash with no config and WebFetch.
 
 ## Submitting to the plugin directory
 

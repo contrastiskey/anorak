@@ -117,8 +117,11 @@ limit() {
 # page holds 30, which in a repo with a wider matrix hides a failing job on
 # the second page and reads as green.
 check_runs() {
-  gh api "repos/{owner}/{repo}/commits/$1/check-runs?per_page=100" --paginate --slurp \
-    --jq '[.[].check_runs[]]' 2>/dev/null
+  # gh refuses --slurp together with --jq, so the pages go through jq here
+  local pages
+  pages=$(gh api "repos/{owner}/{repo}/commits/$1/check-runs?per_page=100" --paginate --slurp 2>/dev/null) ||
+    return 1
+  jq -c '[.[].check_runs[]]' <<<"$pages"
 }
 
 # verdict <runs>: green, pending, broken or unknown, from what the runs are
@@ -132,20 +135,6 @@ verdict() {
          elif all(.[]; .conclusion == "success" or .conclusion == "neutral"
                        or .conclusion == "skipped") then "green"
          else "unknown" end' <<<"$1"
-}
-
-# the default branch has to be green, and the previous merge finished, before
-# another one goes in: one merge at a time, and never onto a red branch
-base_is_green() {
-  local base sha runs
-  base=$(gh api repos/{owner}/{repo} --jq .default_branch 2>/dev/null) || return 1
-  sha=$(gh api "repos/{owner}/{repo}/commits/$base" --jq .sha 2>/dev/null) || return 1
-  runs=$(check_runs "$sha") || { say "base: cannot read the checks on $base"; return 1; }
-  case $(verdict "$runs") in
-    green) return 0 ;;
-    none) say "base: no checks ran on $base — nothing says it is green"; return 1 ;;
-    *) say "base: $base is $(verdict "$runs"), not green"; return 1 ;;
-  esac
 }
 
 # ready <issue>: every condition, each one its own line of output. Silence and
@@ -179,7 +168,17 @@ ready() {
     *) echo "ready: merge.method is '$(setting .merge.method squash)', which cannot be reverted as one commit"; held=1 ;;
   esac
   merging_allowed || { echo "ready: merging is paused"; held=1; }
-  base_is_green || { echo "ready: the default branch is not green"; held=1; }
+  # The PR's own CI on the commit the evidence names, by the owner's decision:
+  # that is what says the change works where it will land. The default
+  # branch's CI is not asked; watch reads it after a merge, to undo one that
+  # broke it. A CI still running holds the merge until a later pass.
+  local ci runs
+  if runs=$(check_runs "$head"); then ci=$(verdict "$runs"); else ci=unknown; fi
+  case $ci in
+    green) ;;
+    pending|none) echo "ready: CI on PR #$pr is still running"; held=1 ;;
+    *) echo "ready: CI on PR #$pr is $ci, not green"; held=1 ;;
+  esac
 
   local allowance today
   allowance=$(limit 2>/dev/null); today=$(merges_today)

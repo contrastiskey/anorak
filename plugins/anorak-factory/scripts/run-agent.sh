@@ -68,6 +68,20 @@ runner_notes() {
   as the codebase overview: keep them up to date as the repo's instructions
   ask. The rest of `.claude/` — agent definitions, settings, the factory's
   config — is refused, and the factory holds any pull request that changes it.
+- Commands run when every part of them is on the factory's command list, also
+  with leading variables such as `IS_LOCAL=true python manage.py test`. A
+  command with `$(...)`, backticks, a `( ... )` subshell or a heredoc is
+  refused, so run its parts on their own. Edit files with the Edit tool, not
+  `sed -i`.
+- Write a pull request's description to a file and pass `--body-file` to
+  `gh pr create`: a description with backticks on the command line is refused.
+- If you cannot run the tests or another check here — a command refused, a
+  service such as a database missing — that is not a reason to stop. Finish
+  the change, push it and open the pull request: the factory reruns every
+  check itself on the pushed commit, and CI runs too. Say in the pull request
+  and in a comment on the issue (`gh issue comment <n> --body-file <file>`)
+  what you could not run and why, and report `implemented` or `deviated` as
+  usual, never `blocked` for this alone.
 NOTES
 }
 system_prompt() {
@@ -229,8 +243,8 @@ done <<<"$tools"
     --permission-mode default \
     --permission-prompt-tool mcp__anorak-factory__approve \
     --setting-sources project \
-    --strict-mcp-config --mcp-config "$(jq -cn --arg py "$here/approver.py" --arg repo "$repo" \
-      '{mcpServers: {"anorak-factory": {command: "python3", args: [$py, $repo]}}}')" \
+    --strict-mcp-config --mcp-config "$(jq -cn --arg py "$here/approver.py" --arg repo "$repo" --arg config "$config" \
+      '{mcpServers: {"anorak-factory": {command: "python3", args: [$py, $repo, $config]}}}')" \
     ${settings:+--settings} ${settings:+"$settings"}
 ) >"$stream" 2>"$stream.err"
 status=$?

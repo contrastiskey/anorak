@@ -161,13 +161,20 @@ prove_fail_then_pass() {
     echo "prove: the changed tests pass on the base commit — they do not cover the fix" >&2
     return 1
   fi
-  if grep -qiE 'ImportError|ModuleNotFoundError|SyntaxError|collection error|errors during collection|cannot find package|unresolved import|not found|No such file' <<<"$output"; then
+  # The base suite passed before the tests were copied in, so an assertion
+  # failure now can only come from them, and that is the evidence. Only a run
+  # with none, that shows a test could not even load, proves nothing. Matching
+  # load errors alone threw out a real proof: mock's "AssertionError: expected
+  # call not found." read as a missing module.
+  if ! grep -qE 'AssertionError|assertion failed|assertion `|--- FAIL:|panicked at|^E +assert ' <<<"$output" &&
+     grep -qiE 'ImportError|ModuleNotFoundError|SyntaxError|collection error|errors during collection|cannot find package|unresolved import|command not found|module not found|Cannot find module|No such file' <<<"$output"; then
     echo "prove: the base run failed to load the test, not to assert — that is not evidence" >&2
     return 1
   fi
   (cd "$head_tree" && eval "$command") >/dev/null 2>&1 || {
     echo "prove: the changed tests do not pass on the PR" >&2; return 1; }
-  return 0
+  # the merge reads this line as the proof's record, so it must not be empty
+  echo "proof: $(wc -w <<<"$tests" | tr -d ' ') changed test file(s) fail on ${base:0:9} and pass on ${head:0:9}"
 }
 
 # The same benchmark on both commits, improved by the amount the issue asks
@@ -206,7 +213,7 @@ prove_tests_intact() {
   # working tree the agent was last in
   (cd "$dir" && eval "$command") >/dev/null 2>&1 || {
     echo "prove: the existing tests do not pass" >&2; return 1; }
-  return 0
+  echo "proof: the existing tests pass on ${head:0:9}, none removed or skipped"
 }
 
 # tests_weakened <base> <head>: true when the diff deletes tests or skips them.
