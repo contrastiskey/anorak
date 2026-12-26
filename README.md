@@ -169,8 +169,7 @@ and test subcommands. `git push`, `reset`, `rebase`, `clean`, `checkout`,
 **What a deny rule does not do:** it binds the Read and Edit tools and an
 obvious `cat`, not a program. A script or a test that opens `.env` reads it.
 There is no `sandbox` block, which is the one thing that would hold a command
-rather than a tool call — the setup skill explains the trade and how to turn
-one on for a repo that wants it.
+rather than a tool call — the setup skill explains the trade.
 
 It also offers to install a status line (model, branch, context bar, cost or
 tokens, 5-hour usage with its reset time) as `~/.claude/statusline.sh`, set in
@@ -196,14 +195,8 @@ claude plugin marketplace add contrastiskey/anorak
 claude plugin install anorak@anorak
 ```
 
-For the factory, install both and run its setup in the repo it should work on.
-Installing it is not switching it on: setup leaves the switch `off` and refuses
-to turn it on until the repo passes its readiness audit.
-
-```bash
-claude plugin install anorak@anorak anorak-factory@anorak
-# then, in the repo: /anorak-factory:setup
-```
+For the factory, see [Set up and run the factory](#set-up-and-run-the-factory)
+below.
 
 Per project — commit this to the project's `.claude/settings.json` so everyone
 who trusts the repo is prompted to install it:
@@ -238,6 +231,114 @@ Claude's context). Install it from a terminal:
 claude plugin marketplace add DietrichGebert/ponytail
 claude plugin install ponytail@ponytail
 ```
+
+## Set up and run the factory
+
+You do this once per repo. After the last step, your only job is labelling
+issues.
+
+**1. Check the machine.** The factory runs on your own computer, not in the
+cloud, so pick one that is often awake: a schedule only fires while it is. It
+needs macOS or Linux, `git`, `jq`, `claude`, and `gh` logged in as the repo's
+owner or an admin (`gh auth status`). Every agent run is billed to your Claude
+account.
+
+**2. Make the repo ready.** The factory refuses a repo it can't check. That
+means one test command with a coverage minimum, lint, format and type checks,
+CI that runs the tests on pull requests, and a codebase overview. Run
+`/anorak:claude-code-setup` in the repo, choose **committed** mode, and say yes
+to what its readiness audit offers to add. The repo must allow squash merges,
+or set `merge.method` to `merge` in the factory's config later. It refuses
+rebase merges because it can't revert one.
+
+**3. Install both plugins.**
+
+```bash
+claude plugin marketplace add contrastiskey/anorak
+claude plugin install anorak@anorak
+claude plugin install anorak-factory@anorak
+```
+
+**4. Run the factory's setup** in the repo: `/anorak-factory:setup`. It writes
+`.claude/anorak-factory.json` (the config), two agent definitions in
+`.claude/agents/` and the agent's deny rules, creates the labels, and creates
+both switches turned off. Make sure those files end up on the default branch.
+The factory reads its rules from there, never from a pull request, so a change
+can't rewrite the rules that judge it.
+
+**5. Get the gate to pass.** Setup ends with a table: one row per thing the
+factory needs, each `pass`, `missing` or `unknown`. Fix each row that isn't
+`pass`, usually a missing readiness item, until all of them pass. To check
+again at any time:
+
+```bash
+F=$(ls -d ~/.claude/plugins/cache/anorak/anorak-factory/*/scripts | sort -V | tail -1)
+bash "$F/check-setup.sh"
+```
+
+**6. Start it.** Once the gate passes, setup offers to start the factory. Or
+run it yourself:
+
+```bash
+bash "$F/factory.sh" start
+```
+
+This switches the factory on, turns merging on, and schedules a run every 10
+minutes: launchd on macOS, cron on Linux. A plugin update needs no restart,
+because each run uses the newest installed version.
+
+**7. Label issues.** Write an issue, or ask Claude to with
+`/anorak:create-github-issue`, and give it the `agent-ready` label plus exactly
+one category: `bug`, `maintenance`, `performance` or `security`. Only issues
+written by you, a member or a collaborator are picked up. "Blocked by #12" in
+the text makes it wait for #12.
+
+**8. Let it work.** Every 10 minutes the factory:
+
+1. reverts a factory merge that turned the default branch red, and pauses
+   merging;
+2. stops there if the switch is off;
+3. merges pull requests it finished earlier but couldn't merge yet;
+4. takes up to 3 new issues. For each one, an agent writes the change on its
+   own branch and opens a pull request. The factory then runs your tests, lint,
+   format and type checks itself, plus the proof the category needs (for a
+   bug, a test that fails without the fix). It checks that nothing touched CI,
+   hooks or `.claude/`, gives the agent one try to repair a failure, has a
+   second agent review the change, and squash-merges it.
+
+Merges start at one a day. Every 5 merges that stay clean through their
+category's waiting period add one more a day, up to 5. The waiting period is
+1 to 3 days. Spending stops at $8 a day, $2 per issue, both set in the config.
+
+**9. Check on it when you like.**
+
+```bash
+bash "$F/factory.sh" report    # the switch, merging, today's spend, each issue
+tail ~/.local/state/anorak-factory/*/factory.log
+```
+
+On GitHub, the factory's commits carry a `Co-Authored-By: anorak-factory` line;
+`git log --grep='Co-Authored-By: anorak-factory'` finds them all.
+
+**10. When it needs you.**
+
+- **After a revert**, merging stays paused. Look at what broke, then run
+  `bash "$F/merge.sh" resume`.
+- **A revert that won't apply cleanly** stops and says so in the log.
+- **A blocked issue** loses its label, and the report says why. Fix the issue
+  and label it again.
+
+**11. Stop it.** `bash "$F/factory.sh" stop` switches it off and removes the
+schedule. To stop it from anywhere, set the repository variable
+`ANORAK_FACTORY` to `off` (**Settings → Secrets and variables → Actions →
+Variables**). It is read before every issue.
+
+**What it can reach.** The factory acts as you, with your own `gh` login, and
+there is no sandbox. A run steered by a malicious issue could read your
+credentials or merge its own pull request. The checks, the review and the speed
+limit are rules it follows, not walls. That's acceptable because only members
+can file the issues it picks up, it runs only while switched on, and everything
+it does is in git. The setup skill spells out where that trade stops holding.
 
 ## Update
 
