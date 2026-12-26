@@ -91,24 +91,25 @@ clean_streak() {
 
 settling_hours_json() { jq -c '.merge.settling_hours // {}' "$FACTORY_CONFIG" 2>/dev/null || echo '{}'; }
 
-merges_today() {
+# merges_last_hour: a rolling hour, so a merge at 03:32 holds the next until 04:32
+merges_last_hour() {
   local file; file=$(merge_log)
   [ -f "$file" ] || { echo 0; return; }
-  jq -s --arg day "$(date -u +%F)" \
-    '[.[] | select(.event == "merged") | select(.at | startswith($day))] | length' "$file"
+  jq -s --argjson since "$(( $(date -u +%s) - 3600 ))" \
+    '[.[] | select(.event == "merged") | select((.at | fromdateiso8601) > $since)] | length' "$file"
 }
 
-# limit: how many merges today allows, and why
+# limit: how many merges an hour allows, and why
 limit() {
   local start most per streak allowance
-  start=$(setting .merge.per_day_at_start 1)
-  most=$(setting .merge.per_day_most 5)
+  start=$(setting .merge.per_hour_at_start 1)
+  most=$(setting .merge.per_hour_most 5)
   per=$(setting .merge.clean_merges_for_one_more 5)
   streak=$(clean_streak)
   allowance=$(( start + streak / per ))
   [ "$allowance" -gt "$most" ] && allowance=$most
   printf '%s\n' "$allowance"
-  say "limit: $allowance a day — $start at the start, $streak clean merge(s) in a row, one more per $per, at most $most"
+  say "limit: $allowance an hour — $start at the start, $streak clean merge(s) in a row, one more per $per, at most $most"
 }
 
 # --------------------------------------------------------- is it allowed
@@ -167,10 +168,10 @@ ready() {
     *) echo "ready: CI on PR #$pr is $ci, not green"; held=1 ;;
   esac
 
-  local allowance today
-  allowance=$(limit 2>/dev/null); today=$(merges_today)
-  [ "$today" -lt "$allowance" ] ||
-    { echo "ready: $today merge(s) today, the limit is $allowance"; held=1; }
+  local allowance recent
+  allowance=$(limit 2>/dev/null); recent=$(merges_last_hour)
+  [ "$recent" -lt "$allowance" ] ||
+    { echo "ready: $recent merge(s) in the last hour, the limit is $allowance"; held=1; }
 
   # the base must not have moved under the evidence
   local base base_sha

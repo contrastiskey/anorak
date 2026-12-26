@@ -223,15 +223,20 @@ class Preflight(FactoryCase):
         code, _, err = self.preflight(self.issue(pull_request={"url": "x"}))
         self.assertEqual((code, "pull request" in err), (1, True))
 
-    def test_it_needs_exactly_one_category(self):
-        for labels in [
-            [{"name": "agent-ready"}],
-            [{"name": "bug"}, {"name": "security"}, {"name": "agent-ready"}],
+    def test_it_needs_a_category(self):
+        code, _, err = self.preflight(self.issue(labels=[{"name": "agent-ready"}]))
+        self.assertEqual(code, 1)
+        self.assertIn("needs one of", err)
+
+    def test_several_categories_take_the_strictest(self):
+        for names, want in [
+            (["maintenance", "bug"], "bug"),
+            (["bug", "security"], "security"),
+            (["bug", "feature"], "feature"),
         ]:
-            with self.subTest(labels=labels):
-                code, _, err = self.preflight(self.issue(labels=labels))
-                self.assertEqual(code, 1)
-                self.assertIn("exactly one", err)
+            with self.subTest(names=names):
+                labels = [{"name": name} for name in [*names, "agent-ready"]]
+                self.assertEqual(self.preflight(self.issue(labels=labels))[:2], (0, want))
 
     def test_an_open_blocker_stops_it(self):
         routes = {**self.issue(body="Blocked by #99"),
@@ -1194,23 +1199,9 @@ class QueueLoop(FactoryCase):
     def test_a_usage_limit_keeps_the_issue_and_stops_the_queue(self):
         self.assertNotIn("-X DELETE", self.loop(2)[2])
 
-    def test_a_pile_of_checked_prs_stops_new_work(self):
-        # three checked PRs still open is the default ceiling
-        routes = dict(self.routes)
-        for issue in (91, 92, 93):
-            d = self.state / "anorak-factory" / "owner-repo" / "issues" / str(issue)
-            d.mkdir(parents=True, exist_ok=True)
-            (d / "checked.json").write_text(json.dumps(
-                {"issue": issue, "pr": issue, "category": "bug"}))
-            routes[f"repos/{{owner}}/{{repo}}/pulls/{issue}"] = {"state": "open"}
-        self.set_routes(routes)
-        code, err, log = self.loop(0)
-        self.assertIn("checked PR(s) waiting to merge", err)
-        self.assertNotIn("-X DELETE", log)   # it never got as far as an issue
-
-    def test_a_pr_a_person_merged_stops_counting(self):
-        # only merge.sh writes the local merged event, so counting that alone
-        # would hold the queue shut for ever once a person merged one by hand
+    def test_a_pr_a_person_merged_is_finished(self):
+        # only merge.sh writes the local merged event, so a PR a person merged
+        # by hand is known only from GitHub
         routes = dict(self.routes)
         for issue, state in ((91, "closed"), (92, "closed"), (93, "closed")):
             d = self.state / "anorak-factory" / "owner-repo" / "issues" / str(issue)
@@ -1220,7 +1211,6 @@ class QueueLoop(FactoryCase):
             routes[f"repos/{{owner}}/{{repo}}/pulls/{issue}"] = {"state": state}
         self.set_routes(routes)
         code, err, log = self.loop(0)
-        self.assertNotIn("checked PR(s) waiting to merge", err)
         self.assertIn("nothing left to merge", err)
         self.assertIn("-X DELETE", log)      # the queue carried on
         for issue in (91, 92, 93):
@@ -1641,6 +1631,13 @@ class Scheduling(FactoryCase):
         self.assertIn("another run is working", err)
         self.assertNotIn(".default_branch", self.gh_log.read_text())
 
+    def test_a_scheduled_run_stamps_each_log_line(self):
+        self.lock.mkdir(parents=True)
+        (self.lock / "pid").write_text(str(os.getpid()))
+        code, _, err = self.factory(f'bash "{SCRIPTS / "factory.sh"}" run')
+        self.assertEqual(code, 0)
+        self.assertRegex(err, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d run: another run is working")
+
     def test_a_lock_whose_process_is_gone_is_taken_over(self):
         self.lock.mkdir(parents=True)
         dead = subprocess.Popen(["true"]); dead.wait()
@@ -1864,13 +1861,6 @@ class MergeChecked(FactoryCase):
         self.assertIn("round 101 42 feature main", out)
         self.assertIn("merge 101", merges)
 
-    def test_features_waiting_on_a_person_do_not_hold_the_queue(self):
-        self.checked("feature")
-        self.set_routes({"repos/{owner}/{repo}/pulls/42": {"state": "open"}})
-        self.assertEqual(self.factory("waiting_to_merge")[1], "0")
-        self.checked("bug")
-        self.assertEqual(self.factory("waiting_to_merge")[1], "1")
-
 
 class Merging(FactoryCase):
     """The merge, which is the one step that cannot be taken back.
@@ -2029,14 +2019,23 @@ class Merging(FactoryCase):
         self.write_config(merge={"method": "rebase"})
         self.refuses("cannot be reverted as one commit")
 
-    def test_the_daily_limit_stops_the_merge(self):
+    def merged_ago(self, minutes):
+        import datetime
+        at = datetime.datetime.now(datetime.UTC) - datetime.timedelta(minutes=minutes)
         log = self.state / "anorak-factory" / "owner-repo" / "merges.jsonl"
         log.write_text(json.dumps({
-            "at": __import__("datetime").datetime.now(
-                __import__("datetime").UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "at": at.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "event": "merged", "issue": 99, "pr": 1, "category": "bug",
             "sha": "1" * 40, "before": "2" * 40, "method": "squash"}) + "\n")
-        self.refuses("the limit is 1")
+
+    def test_the_hourly_limit_stops_the_merge(self):
+        self.merged_ago(59)
+        self.refuses("1 merge(s) in the last hour, the limit is 1")
+
+    def test_a_merge_over_an_hour_ago_no_longer_counts(self):
+        self.merged_ago(61)
+        code, out, err = self.merging("ready 101")
+        self.assertEqual(code, 0, out + err)
 
     # ---- the merge itself -------------------------------------------------
 
@@ -2082,7 +2081,7 @@ class SpeedLimit(FactoryCase):
         self.assertEqual(code, 0, err)
         return int(out)
 
-    def test_it_starts_at_one_a_day(self):
+    def test_it_starts_at_one_an_hour(self):
         self.assertEqual(self.allowance(), 1)
 
     def test_five_clean_merges_in_a_row_buy_one_more(self):

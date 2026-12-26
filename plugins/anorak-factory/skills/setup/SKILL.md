@@ -12,7 +12,7 @@ description: >
   anorak:claude-code-setup), or running the factory's queue, which is
   `factory.sh run`.
 metadata:
-  version: "5.2.0"
+  version: "5.2.1"
 ---
 
 # Factory setup
@@ -92,7 +92,7 @@ could change.
    governs only the last step, so the factory can work through its queue and
    leave checked pull requests for a person while merging stays paused. Setup
    leaves it paused and step 8 turns it on with the factory; the speed limit,
-   one merge a day at first, is the ramp. A revert pauses it again, and only
+   one merge an hour at first, is the ramp. A revert pauses it again, and only
    the owner clears that.
    If the runner cannot write the variable, a pause still holds through a local
    marker in the state directory and `merge.sh` says so loudly; clear it by
@@ -253,7 +253,7 @@ could change.
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" start     # switch on, merge, run every 10 minutes
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" stop      # switch off, remove the schedule
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" report    # one list of where it all is
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" limit       # today's merge allowance, and why
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" limit       # the hourly merge allowance, and why
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" resume      # after a revert, the owner's one command
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" run       # one pass by hand; the schedule does this
 ```

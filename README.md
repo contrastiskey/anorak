@@ -292,9 +292,10 @@ minutes: launchd on macOS, cron on Linux. A plugin update needs no restart,
 because each run uses the newest installed version.
 
 **7. Label issues.** Write an issue, or ask Claude to with
-`/anorak:create-github-issue`, and give it the `agent-ready` label plus exactly
-one category: `bug`, `maintenance`, `performance`, `security` or `feature`.
-A feature goes through all the same steps, and once its pull request's CI is
+`/anorak:create-github-issue`, and give it the `agent-ready` label plus a
+category: `bug`, `maintenance`, `performance`, `security` or `feature`.
+With several, the strictest counts: feature, then security, bug, performance,
+maintenance. A feature goes through all the same steps, and once its pull request's CI is
 green the factory asks the person in `ANORAK_PR_REVIEWER` (the repo owner by
 default) to review it. It does not wait: once the pull request is approved, a
 later run merges it like any other. Only issues
@@ -318,8 +319,8 @@ the text makes it wait for #12.
    `/anorak:merge-pr`, which answers every review comment first. A feature
    waits for an approval before that.
 
-Merges start at one a day. Every 5 merges that stay clean through their
-category's waiting period add one more a day, up to 5. The waiting period is
+Merges start at one an hour. Every 5 merges that stay clean through their
+category's waiting period add one more an hour, up to 5. The waiting period is
 1 to 3 days. Spending stops at $8 a day, $2 per issue, both set in the config.
 
 **9. Check on it when you like.**

@@ -27,10 +27,9 @@
   "merge": {
     "method": "squash",
     "pause_variable": "ANORAK_FACTORY_MERGING",
-    "per_day_at_start": 1,
+    "per_hour_at_start": 1,
     "clean_merges_for_one_more": 5,
-    "per_day_most": 5,
-    "checked_prs_waiting": 3,
+    "per_hour_most": 5,
     "settling_hours": {
       "maintenance": 24,
       "performance": 24,

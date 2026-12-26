@@ -28,6 +28,10 @@ state_dir() {
 
 say() { printf '%s\n' "$*" >&2; }
 
+# stamp: each line of a run's log with the time it was written, so the log says
+# which tick did what
+stamp() { while IFS= read -r line; do printf '%s %s\n' "$(date '+%F %T')" "$line"; done; }
+
 # trust_config <base>: the config and the agent definitions, copied out of the
 # default branch to a directory the agent cannot write. The working tree is
 # the branch the implementer had Write and Bash on, so reading them from there
@@ -78,28 +82,9 @@ ledger() { printf '%s/usage.jsonl' "$(state_dir)"; }
 # on a fresh machine the first write can be resume's, before any issue ran
 merge_log() { local d; d=$(state_dir); mkdir -p "$d"; printf '%s/merges.jsonl' "$d"; }
 
-# waiting_to_merge: checked pull requests still open. Too many of them means
-# the merges are the bottleneck, and taking more issues on would only make the
-# pile deeper. GitHub decides, not the factory's own log: a pull request a
-# person merged or closed is finished, however it was finished, and counting
-# the log alone would hold the queue shut for good.
-waiting_to_merge() {
-  local file pr count=0
-  for file in "$(state_dir)"/issues/*/checked.json; do
-    [ -f "$file" ] || continue
-    pr=$(jq -r '.pr // empty' "$file")
-    [ -n "$pr" ] || continue
-    # a feature waits on a person, and that must not stop the factory's own work
-    routine "$(jq -r '.category // ""' "$file")" || continue
-    [ "$(gh api "repos/{owner}/{repo}/pulls/$pr" --jq .state 2>/dev/null)" = open ] || continue
-    count=$((count + 1))
-  done
-  printf '%s' "$count"
-}
-
 # retry_checked <base>: the checked pull requests of earlier runs. Their issues
 # have already lost the label, so nothing else would ever come back to them —
-# and being unmerged is the normal state while merging is paused, the day's
+# and being unmerged is the normal state while merging is paused, the hour's
 # allowance is used up, or the last merge's checks are still running.
 retry_checked() {
   local base=$1 file issue pr category state
@@ -160,15 +145,17 @@ comment_on_issue() {  # comment_on_issue <issue> <file>
   gh api "repos/{owner}/{repo}/issues/$1/comments" -F body=@"$2" --jq .html_url 2>/dev/null
 }
 
-# category <issue-json>: the one category label, or nothing when there is not
-# exactly one.
+# category <issue-json>: the strictest category label the issue carries, or
+# nothing when it has none. Strictest first, so a second label can never skip a
+# feature's approval or shorten security's settling period.
 category() {
-  local labels wanted found
+  local labels wanted c
   labels=$(jq -r '.labels[].name' <<<"$1")
   wanted=$(jq -r '.categories[]' "$FACTORY_CONFIG" 2>/dev/null)
-  found=$(grep -Fx -f <(printf '%s\n' "$wanted") <<<"$labels")
-  [ "$(grep -c . <<<"${found:-}")" = 1 ] || return 1
-  printf '%s' "$found"
+  for c in feature security bug performance maintenance $wanted; do
+    grep -Fxq -- "$c" <<<"$wanted" && grep -Fxq -- "$c" <<<"$labels" && { printf '%s' "$c"; return 0; }
+  done
+  return 1
 }
 
 # preflight <issue>: everything that can be known before a token is spent.
@@ -187,7 +174,7 @@ preflight() {
   esac
 
   local cat; cat=$(category "$json") || {
-    say "#$issue: needs exactly one of $(jq -r '.categories | join(", ")' "$FACTORY_CONFIG")"; return 1; }
+    say "#$issue: needs one of $(jq -r '.categories | join(", ")' "$FACTORY_CONFIG")"; return 1; }
 
   local blocker
   for blocker in $(jq -r '.body // ""' <<<"$json" |
@@ -306,10 +293,8 @@ update_branch() {
   {
     printf 'Pull request #%s is checked and about to be merged, and its checks\n' "$pr"
     printf 'will run again on whatever you push.\n\n'
-    printf 'Use `anorak:merge-pr` to get it ready: clear its review feedback, do\n'
-    printf 'whatever the repo requires on the branch, rebase onto the current\n'
-    printf 'default branch, resolve conflicts from the code, and push. Stop\n'
-    printf 'there and report the head sha — the merge itself is not yours.\n'
+    printf 'Merge it with `anorak:merge-pr`, and stop before the merge itself,\n'
+    printf 'which is not yours. Report the head sha.\n'
   } >"$prompt"
   text=$(run_agent "$issue" rebase "$FACTORY_AGENTS/factory-implementer.md" "$prompt" "$tree")
   case $? in 4) return 2 ;; esac
@@ -587,9 +572,10 @@ merge_checked() {
     return 1
   fi
   # anorak:merge-pr is part of every merge, once per PR and again whenever the
-  # base moves under it. Only when nothing else is in the way: `why` lists every
-  # reason, and a round costs a model call that a paused switch, a used-up
-  # allowance or a missing approval would make pointless.
+  # base moves under it, since the rebase is the skill's. Only when nothing else
+  # is in the way: `why` lists every reason, and a round costs a model call that
+  # a paused switch, a used-up allowance or a missing approval would make
+  # pointless.
   if [ -z "$why" ] || { [ "$(grep -c . <<<"$why")" = 1 ] && grep -q 'moved since the checks ran' <<<"$why"; }; then
     say "#$issue: anorak:merge-pr on PR #$pr before the merge"
     merge_pr_round "$issue" "$pr" "$category" "$base"; case $? in
@@ -762,13 +748,8 @@ run() {
 
   local limit worked=0 issue category
   limit=$(setting .limits.issues_per_run 3)
-  local waiting cap
-  cap=$(setting .merge.checked_prs_waiting 3)
   for issue in ${only:-$(queue)}; do
     [ "$worked" -lt "$limit" ] || { say "run: $limit issues this run, stopping"; break; }
-    waiting=$(waiting_to_merge)
-    [ "$waiting" -lt "$cap" ] ||
-      { say "run: $waiting checked PR(s) waiting to merge, the limit is $cap — stopping"; break; }
     switched_on || break
     budget_left "$issue"; case $? in 2) break ;; 1) continue ;; esac
     category=$(preflight "$issue") || continue
@@ -795,8 +776,6 @@ report() {
   pause_value=$(gh api "repos/{owner}/{repo}/actions/variables/$pause_name" --jq .value 2>/dev/null)
   printf 'merging: %s\n' "${pause_value:-paused (unreadable)}"
   printf 'spent today: $%s of $%s\n' "$(spent)" "$(setting .limits.usd_per_day 8)"
-  printf 'waiting to merge: %s of %s allowed before new work stops\n' \
-    "$(waiting_to_merge)" "$(setting .merge.checked_prs_waiting 3)"
   if [ -f "$(merge_log)" ]; then
     printf 'merged today: %s\n' "$(jq -s --arg day "$(date -u +%F)" \
       '[.[] | select(.event == "merged") | select(.at | startswith($day))] | length' "$(merge_log)")"
@@ -818,7 +797,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case ${1:-} in
     start) shift; start "$@" ;;
     stop) shift; stop "$@" ;;
-    run) shift; run "$@" ;;
+    run) shift; run "$@" 2> >(stamp >&2) ;;
     report) shift; report "$@" ;;
     status) switched_on && echo on || echo off ;;
     *) say "factory.sh: expected start, stop, run, report or status"; exit 2 ;;

@@ -168,8 +168,9 @@ change request or dismissed. Once the PR's CI is green, `merge_checked` asks the
 person in the `ANORAK_PR_REVIEWER` repository variable to review it, once
 (`handed-off`), and nothing waits for the answer: every later pass looks once,
 and an approved feature merges like any other PR, speed limit and revert
-included. Features waiting on a person do not count towards
-`checked_prs_waiting`, so they never hold the queue. The guard's findings on a
+included. Nothing caps how many checked PRs may wait, by the owner's decision:
+the speed limit paces the merges, and a cap on waiting PRs only held the queue
+shut behind them. The guard's findings on a
 feature are carried in `checked.json` as `notes` and go to the reviewer instead
 of holding the PR, since a feature legitimately needs migrations and
 dependencies. The variable defaults to the repo owner, or the logged-in account
@@ -181,11 +182,13 @@ feature is merged by hand. Setup creates the variable and the gate's
 `reviewer` row requires it.
 
 `anorak:merge-pr` is part of every merge: once `merge.sh ready` passes, one
-unattended round (feedback, the branch's own work, rebase, push, stop before
-the merge) runs before `merge.sh merge`, and a round that pushed waits for the
-new head's CI on a later pass. Nothing else looks at comments, because that
-skill does. `merge-pr-round` holds the PR it ran for, so it is once per PR,
-plus again whenever the base moves under it, which is the old rebase path.
+unattended round runs before `merge.sh merge`, and a round that pushed waits
+for the new head's CI on a later pass. The prompt names the skill and nothing
+else, because the feedback and the rebase are the skill's. Nothing else looks
+at comments either. `merge-pr-round` holds the PR it ran for, so it is once per
+PR, plus again whenever the base moves under it: a moved base still holds the
+merge in `ready`, and when it is the only thing holding it, the round is what
+rebases.
 
 Two switches, both repository variables. `ANORAK_FACTORY` governs whether
 anything runs; `ANORAK_FACTORY_MERGING` governs only the merge, so the factory
@@ -248,16 +251,16 @@ Undoing is two steps, and only the second undoes anything — `watch` opens a
 revert pull request, and a later pass merges it once its own checks pass. A run
 that was cancelled rather than failed is not a failure and never triggers a
 revert, which matters because `cancel-in-progress` cancels the factory's own
-merge commit whenever something else is pushed. What is waiting to merge is
-counted from GitHub, never from the factory's own log: a pull request a person
-merged by hand is finished, and counting the log alone held the queue shut for
-good.
+merge commit whenever something else is pushed. Whether a checked pull
+request is still open is read from GitHub, never from the factory's own log: a
+pull request a person merged by hand is finished.
 
-The speed limit is a count, not a ladder: the allowance is `per_day_at_start +
-streak / clean_merges_for_one_more`, capped at `per_day_most`, where the streak
+The speed limit is a count, not a ladder: the allowance is `per_hour_at_start +
+streak / clean_merges_for_one_more`, capped at `per_hour_most`, where the streak
 is the consecutive merges since the last revert that have outlived their
 category's settling period. A merge still inside that period counts neither
-way, which is why five fresh merges still allow only one a day. The evidence a
+way, which is why five fresh merges still allow only one an hour.
+The hour is rolling, counted back from now, not the clock hour. The evidence a
 merge relies on names the commit it was gathered on, and `git patch-id
 --verbatim` is what lets a rebase keep its review: same patch, same verdict.
 
@@ -274,14 +277,14 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 205 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 206 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
 route table, so nothing reaches the network and nothing calls a model. What
 they cover is refusals: the switch is off unless the repository variable reads
 exactly `on` (and off when it cannot be read at all), the preflight turns away
-an outsider's issue, a closed one, one with none or several categories, one
+an outsider's issue, a closed one, one with no category (and the strictest of several is the one taken), one
 blocked by an open issue and one another PR already covers — while letting the
 factory pick its own PR back up. The tamper guard holds a protected path, a
 removed or skipped test and an over-size diff, lets any change to the repo's
