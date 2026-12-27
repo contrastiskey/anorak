@@ -39,8 +39,9 @@ work instead of on noise.
   Guidelines, Effective Go), plus FastAPI, Django and git conventions. Change
   them here once and every project gets the update. A rule a linter can
   enforce isn't in the skill: it lives in a recommended `ruff` / clippy /
-  `golangci-lint` / ESLint / TFLint config that setup offers, and in a
-  `linted.md` the skill reads only when the repo has no linter.
+  `golangci-lint` / ESLint / TFLint config that setup offers (or whose
+  missing rules it offers to add to the repo's own config), and in a
+  `linted.md` the skill reads for whatever the repo's linter leaves out.
 - **One-command setup.** `/anorak:claude-code-setup` writes a
   `.claude/settings.json` of permission rules, `CLAUDE.md`, the overview and the procedures skill
   once you approve them, committed for the team or kept local and git-ignored,
@@ -99,8 +100,8 @@ makes a small budget go far.
 | script | `anorak-factory/scripts/merge.sh` | the only writer to the default branch, and the only thing that can take a merge back: the speed limit, one merge at a time, the revert when the branch turns red, and the pause only you can clear |
 | script | `anorak-factory/scripts/run-agent.sh` | the only call to a model, so another harness swaps this one file |
 | skill | `anorak:security-audit`, or `/anorak:security-audit <request>` | any repo: security questions, a diff/branch review, a threat model, or a full audit. Vendored unchanged from [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) @ `b76cf16` (MIT) |
-| skill | `/anorak:claude-code-setup` (user-invoked) | any repo: creates or re-standardizes `.claude/settings.json`, `CLAUDE.md` and the `codebase-overview` and `project-procedures` skills from the templates in `plugins/anorak/skills/claude-code-setup/templates/`, offers the detected stack's recommended lint config from `templates/lint/` (the one file it writes outside `.claude/`, and only with your yes for it), then runs the readiness audit below |
-| script | `plugins/anorak/skills/claude-code-setup/check-readiness.sh` | any repo: reports `pass`, `missing` or `unknown` for tests, coverage, lint, format, type checks, CI on pull requests and the codebase overview. No model calls; `--json` and an exit code (0 all pass, 1 something missing, 2 unknowns only) for scripts |
+| skill | `/anorak:claude-code-setup` (user-invoked) | any repo: creates or re-standardizes `.claude/settings.json`, `CLAUDE.md` and the `codebase-overview` and `project-procedures` skills from the templates in `plugins/anorak/skills/claude-code-setup/templates/`, offers the detected stack's recommended lint config from `templates/lint/`, or the rules from it that an existing config lacks (the one file it writes outside `.claude/`, and only with your yes for it), then runs the readiness audit below and offers what it finds missing, including CI steps for checks the repo has but CI doesn't run |
+| script | `plugins/anorak/skills/claude-code-setup/check-readiness.sh` | any repo: reports `pass`, `missing` or `unknown` for tests, coverage, lint, format, type checks, CI on pull requests (naming the configured checks the workflow doesn't run) and the codebase overview. No model calls; `--json` and an exit code (0 all pass, 1 something missing, 2 unknowns only) for scripts |
 | skill | `/anorak:socratic-tutor` (user-invoked) | Structured Socratic tutoring when the user explicitly asks to be taught, quizzed, or drilled to mastery on a topic: diagnostic placement, a skill map with levels 0-5, spaced review, and a final assessment. Trigger phrases: 'teach me', 'tutor me', 'quiz me', 'drill me', 'help me master'. Not for one-off 'explain X' or 'what is X' questions. Vendored unchanged from [janestreet/agent_skills](https://github.com/janestreet/agent_skills) @ `7c6715c` (MIT) |
 | hook | `plugins/anorak/hooks/filter-test-output.sh` | trims `pytest`, `python manage.py test` and `cargo test` / `cargo nextest run` output to failures and the summary, keeping the run's exit status |
 | hook | `plugins/anorak/hooks/guard-pipe-status.sh` | refuses a command that pipes into `tail` and then branches on the exit status (`check \| tail -1 && git commit`), which is `tail`'s, until it sets `pipefail` |
@@ -182,7 +183,8 @@ hide the home one.
 At the end it runs the readiness audit
 (`plugins/anorak/skills/claude-code-setup/check-readiness.sh`, also runnable on
 its own) and offers to add what's missing, one file at a time, with a separate
-yes for each. The audit reads config only — it never runs your suite, so a
+yes for each: a lint, format or type-check config, a coverage minimum, and the
+CI steps for checks the repo configures but its workflow doesn't run. The audit reads config only — it never runs your suite, so a
 passing tests or coverage line means the command and the minimum are
 configured, not that today's run meets them.
 

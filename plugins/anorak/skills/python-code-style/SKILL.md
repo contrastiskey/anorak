@@ -11,7 +11,7 @@ description: >
   or working in a non-Python language.
 user-invocable: false
 metadata:
-  version: "3.0.0"
+  version: "3.0.1"
 ---
 
 # Python Code Style
@@ -35,7 +35,8 @@ Project-specific commands live in the repo's CLAUDE.md.
 - The rules a stock ruff rule enforces are in [linted.md](linted.md), by
   code. Read it with no linter configured (no `[tool.ruff]`, `ruff.toml`,
   `.flake8`, `.pylintrc`), or for the groups a config leaves out;
-  `/anorak:claude-code-setup` offers one that selects all of them.
+  `/anorak:claude-code-setup` offers one that selects all of them, or adds
+  the missing ones to the repo's own.
 - A suppression is line-level, names the rule, and says why when the rule
   name doesn't:
   `x = lookup()  # type: ignore[no-untyped-call]  # vendored, no stubs`.

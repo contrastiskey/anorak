@@ -121,12 +121,37 @@ else
   report missing types "no type checker configured"
 fi
 
+# passed <item>: true when that item was reported pass above
+passed() { printf '%s\n' "${rows[@]}" | grep -q "^pass	$1	"; }
+
+# gaps <workflow>: the checks the repo configures that the workflow doesn't run,
+# reading the workflow plus the recipes of the Makefile targets it calls (one
+# level deep; npm scripts and other runners aren't followed)
+gaps() {
+  local text t out=()
+  text=$(cat "$1")
+  if [ -f Makefile ]; then
+    for t in $(grep -oE 'make +[A-Za-z0-9_-]+' "$1" | awk '{ print $2 }'); do
+      text+=$'\n'$(awk -v t="$t" '$0 ~ "^" t ":" { on = 1; next } on && /^\t/ { print; next } { on = 0 }' Makefile)
+    done
+  fi
+  run() { grep -qiE "$1" <<<"$text"; }
+  passed lint && ! run 'ruff check|flake8|pylint|clippy|golangci|go vet|eslint|biome|pre-commit' && out+=(lint)
+  passed format && ! run 'ruff format|black|cargo fmt|gofmt|gofumpt|prettier|biome|dprint|pre-commit' && out+=(format)
+  [ -z "$rs$go" ] && passed types && ! run 'mypy|pyright|ty check|tsc' && out+=(types)
+  passed coverage && ! run 'cov|tarpaulin|coverprofile' &&
+    ! probe 'addopts.*--cov' "${pycfg[@]}" >/dev/null && out+=(coverage)
+  [ ${#out[@]} -gt 0 ] || return 0
+  local IFS=,
+  printf '; no %s step in it' "${out[*]}" | sed 's/,/, /g'
+}
+
 # CI runs the checks on pull requests
 if f=$(probe '^ *(pull_request|pull_request_target) *:' "${workflows[@]}"); then
   if probe 'pytest|manage\.py test|cargo (test|nextest)|go test|npm (run )?test|make test|yarn test|pnpm test|test[-_a-z]*\.py|tests?/' "$f" >/dev/null; then
-    report pass ci "$f runs the tests on pull requests"
+    report pass ci "$f runs the tests on pull requests$(gaps "$f")"
   else
-    report unknown ci "$f runs on pull requests, no test command in it"
+    report unknown ci "$f runs on pull requests, no test command in it$(gaps "$f")"
   fi
 elif f=$(probe - .gitlab-ci.yml .circleci/config.yml azure-pipelines.yml Jenkinsfile); then
   report unknown ci "$f is CI this check doesn't read (GitHub Actions only)"

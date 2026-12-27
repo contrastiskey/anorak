@@ -363,8 +363,9 @@ once reached CI unformatted in eetc-utils), and
 what the setup's `check-index.sh` reports in a temp git repo and when the Stop
 hook that runs it blocks. They also cover `check-readiness.sh`, which is not a
 hook: what it reports in temp repos for a fully configured Python project, an
-empty repo and the Django, Go and Rust paths, and that its `--json` output
-matches its text report. The audit never calls `gh`, so no test touches the
+empty repo and the Django, Go and Rust paths, which configured checks it
+says a workflow doesn't run (following the Makefile targets the workflow calls),
+and that its `--json` output matches its text report. The audit never calls `gh`, so no test touches the
 network.
 
 CI runs them on Linux for a pull request and on both platforms for a push to

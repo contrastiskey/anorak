@@ -589,6 +589,34 @@ class CheckReadiness(unittest.TestCase):
         self.assertEqual(items["ci"][0], "unknown")
         self.assertIn("GitHub Actions only", items["ci"][1])
 
+    def test_ci_names_the_configured_checks_it_does_not_run_and_still_passes(self):
+        self.python_project()
+        self.assertEqual(self.audit()[1]["ci"],
+                         ("pass", ".github/workflows/ci.yml runs the tests on pull requests; "
+                                  "no lint, format, types step in it"))
+        self.write(".github/workflows/ci.yml", "on:\n  pull_request:\njobs:\n  t:\n    steps:\n"
+                                               "      - run: ruff check . && ruff format --check .\n"
+                                               "      - run: mypy .\n      - run: pytest\n")
+        self.assertEqual(self.audit()[1]["ci"], ("pass", ".github/workflows/ci.yml runs the tests on pull requests"))
+
+    def test_ci_follows_the_makefile_targets_it_calls(self):
+        self.python_project()
+        self.write("Makefile", "lint:\n\truff check .\n\truff format --check .\n\n"
+                               "type_check:\n\tmypy app\n\nother:\n\tmypy\n")
+        self.write(".github/workflows/ci.yml", "on:\n  pull_request:\njobs:\n  t:\n    steps:\n"
+                                               "      - run: make lint\n      - run: pytest\n")
+        self.assertIn("no types step", self.audit()[1]["ci"][1])
+        self.write(".github/workflows/ci.yml", "on:\n  pull_request:\njobs:\n  t:\n    steps:\n"
+                                               "      - run: make lint\n      - run: make type_check\n"
+                                               "      - run: pytest\n")
+        self.assertEqual(self.audit()[1]["ci"], ("pass", ".github/workflows/ci.yml runs the tests on pull requests"))
+
+    def test_ci_misses_a_coverage_minimum_pytest_does_not_carry(self):
+        self.write("pyproject.toml", "[tool.coverage.report]\nfail_under = 90\n")
+        self.write(".github/workflows/ci.yml", "on:\n  pull_request:\njobs:\n  t:\n    steps:\n"
+                                               "      - run: pytest\n")
+        self.assertIn("no coverage step", self.audit()[1]["ci"][1])
+
     def test_a_makefile_target_counts_as_the_test_command(self):
         self.write("Makefile", "test:\n\tpytest\n")
         self.assertEqual(self.audit()[1]["tests"], ("pass", "make test (Makefile)"))

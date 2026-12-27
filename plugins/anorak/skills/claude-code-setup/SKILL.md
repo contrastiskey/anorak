@@ -6,11 +6,12 @@ description: >
   standard anorak format, with the anorak plugin enabled. Committed (shared
   with the team) or local (only .gitignore changes). Detects the stack, fills
   contents from the actual codebase, offers the stack's recommended lint
-  config, and migrates legacy per-repo copies of anorak skills.
+  rules (a new config, or the rules an existing one lacks) and the CI steps
+  the repo's checks lack, and migrates legacy per-repo copies of anorak skills.
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "12.0.0"
+  version: "13.0.0"
 ---
 
 # Claude Code Setup
@@ -84,7 +85,8 @@ in every session.
   document them in Key Files as "secrets — DO NOT READ".
 - Environment variables are documented by name and purpose, never value.
 - Touch only the mode's files (Step 0), `.claude/`, the `.gitignore` lines in
-  Step 5, the one lint config the user approves in Step 4d and, when the user
+  Step 5, the one lint config the user approves in Step 4d (a new file, or the
+  missing rules added to an existing one) and, when the user
   asks for a backup, `.claude-setup-backup/` in the project. Outside the
   project, touch only `~/.claude/statusline.sh` and the `statusLine` key of
   `~/.claude/settings.json`, and only after the user's yes in Step 4c. In committed mode, never touch
@@ -255,11 +257,34 @@ explicit Install for this question counts. Without AskUserQuestion, skip.
 
 The plugin's style skills leave the rules a linter enforces to the linter
 (each skill's `linted.md`), so a repo with a lint config gets the same
-standard for fewer tokens. Where the stack already has one (`[tool.ruff]`,
-`ruff.toml`, `.flake8`, `.pylintrc`; `[lints.clippy]` in `Cargo.toml`;
-`.golangci.*`; `eslint.config.*`, `.eslintrc.*`; `.tflint.hcl`), say in one
-line what the recommended config adds and leave the file alone. Otherwise ask
-once per detected stack, with AskUserQuestion and no recommended option:
+standard for fewer tokens — but only for the rules that config turns on.
+
+**The stack already has a config for the template's tool** (`[tool.ruff]`,
+`ruff.toml`; `[lints.clippy]` in `Cargo.toml`; `.golangci.*`;
+`eslint.config.*`; `.tflint.hcl`): list each rule the template turns on that
+the config doesn't, by code with the template's comment (e.g. `S101 — no
+assert outside tests`). A rule counts as on when the config selects it or a
+prefix of it (`S` covers `S101`); with ruff installed, `ruff check
+--show-settings` lists what is on. A rule the config explicitly ignores or
+turns off is the project's decision: list it apart and don't offer it. When
+nothing is missing, say so in one line. Otherwise ask, with AskUserQuestion and
+no recommended option:
+
+- **Add the missing rules** — add exactly those to the config's own selection,
+  and change nothing else in it: ruff's `extend-select` (in `[tool.ruff.lint]`
+  for `pyproject.toml`), entries in `[lints.clippy]`, golangci's
+  `linters.enable`, the flat config's `rules` object, or a `rule` block for
+  TFLint. Bring along the template's per-path exclusions for those rules only
+  (ruff's `"tests/**" = ["S101"]`), merged into the config's existing entry for
+  that path.
+- **Skip** — change nothing.
+
+Say what it costs, as below. A config for another tool (`.flake8`,
+`.pylintrc`, a legacy `.eslintrc.*`, `biome.json`) isn't the template's to
+extend: say in one line which tool the template uses and leave it.
+
+**The stack has no lint config**: ask once per detected stack, with
+AskUserQuestion and no recommended option:
 
 | Stack | File it would create | Template |
 |-------|----------------------|----------|
@@ -276,9 +301,10 @@ Say what it costs: the linter reports more than before, so existing code will
 fail it until it's fixed or the rule is excluded per path; the tool has to be
 installed and run for the config to mean anything; and in a Python repo a
 ruff config also turns on the plugin's format-on-edit hook. Only an explicit
-**Add it** counts, per file; without AskUserQuestion, skip. Never edit an
-existing lint config, and never add the linter to the project's dependencies
-or CI.
+**Add it** or **Add the missing rules** counts, per file; without
+AskUserQuestion, skip. Never remove, loosen or reorder what an existing lint
+config already says, and never add the linter to the project's dependencies.
+CI is Step 7's.
 
 ## Step 5 — Write
 
@@ -358,11 +384,13 @@ and keep every other key. Validate with `jq . ~/.claude/settings.json`.
 
 ### Lint config
 
-Only after **Add it** in Step 4d, and only for that stack. Copy the template
-byte for byte (`cp`), except the values its header comment says to adjust
-(`ruff.toml`'s `target-version` and `line-length`). For Rust, append
-`templates/lint/cargo-lints.toml` to `Cargo.toml` and change nothing else in
-that file. In local mode this is the one tracked file setup writes, so say so.
+Only after **Add it** or **Add the missing rules** in Step 4d, and only for
+that stack. **Add it**: copy the template byte for byte (`cp`), except the
+values its header comment says to adjust (`ruff.toml`'s `target-version` and
+`line-length`). For Rust, append `templates/lint/cargo-lints.toml` to
+`Cargo.toml` and change nothing else in that file. **Add the missing rules**:
+edit only the lines Step 4d listed, and show the diff. In local mode this is
+the one tracked file setup writes, so say so.
 
 ### `.gitignore`
 
@@ -483,8 +511,9 @@ configured, not that today's run meets it. `--json` prints the same report for
 a caller to parse; the exit code is 0 when everything passes, 1 when something
 is missing, 2 when only unknowns are left.
 
-Show the report as it came out, then offer the missing items **one at a time**,
-in the order the script prints them, and stop at the first no:
+Show the report as it came out, then offer what's missing or incomplete **one
+item at a time**, in the order the script prints them, and stop at the first
+no:
 
 - Say which file would be created or changed and what would go in it, then ask
   with AskUserQuestion (add it / skip it). Only an explicit yes for that file
@@ -492,17 +521,33 @@ in the order the script prints them, and stop at the first no:
 - Write just that file, then re-run the script so the user sees the item pass.
 - `lint` and `format` were already asked in Step 4d: report what the script
   says about them, and don't ask again for a file skipped there.
-- An `unknown` is a question, not a fix: repeat what the script couldn't tell
-  (coverage measured with no minimum, CI it doesn't read, an overview with no
-  File Index) and leave it alone unless the user
-  asks for it.
+- **CI steps.** A `ci` line ending `no <checks> step in it` names checks the
+  repo configures that the workflow doesn't run, and `no test command in it`
+  means the tests aren't run either. The script reads the workflow and the
+  Makefile targets it calls, nothing deeper, so first confirm each one is
+  really absent (an npm script or a `tox` env may run it). Offer the confirmed
+  steps together, as one change to that workflow: one `run:` step per check,
+  using the repo's own command (the Makefile target, else the command in
+  CLAUDE.md's Project-Specific Commands), placed in the job that runs the
+  tests after its install step. Change no other step, trigger or job.
+- **Coverage measured with no minimum.** Offer to add one where the repo
+  already configures coverage (`fail_under` in `[tool.coverage.report]`,
+  `--cov-fail-under`, `coverageThreshold`). The number is the user's: ask
+  with AskUserQuestion, offering 80%, 85%, 90% and 95% (anything else goes
+  through Other). When a run is at hand, say today's figure, and that a
+  minimum above it fails the suite until coverage catches up. Don't run the
+  suite to get one. The same choices apply whenever this step sets a minimum,
+  including in a new coverage config.
+- What can't be fixed from here stays a question: CI the script doesn't read
+  (not GitHub Actions) — say which checks it should run and leave it; an
+  overview with no File Index is Step 5's, so report it rather than ask again.
 
 Without AskUserQuestion, print the report and change nothing.
 
 Finish with a short summary: the mode, files created / changed / deleted, existing
 files left as they were at the user's choice, whether the home status line was
-installed, which lint config was written (and that the linter still has to be
+installed, which lint config was written or extended (and that the linter still has to be
 installed and run), the backup location if one was made, and that a new
 session is needed for the settings and skills to load (the user is prompted to
 install the anorak plugin on first trust of the repo), and the readiness items
-still missing.
+still missing or incomplete.
