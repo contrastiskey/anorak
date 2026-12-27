@@ -1,0 +1,11 @@
+{
+  "name": "liv",
+  "displayName": "liv",
+  "version": "0.60.0",
+  "description": "Shared Claude Code conventions, skills and hooks for any project",
+  "author": {
+    "name": "contrastiskey"
+  },
+  "homepage": "https://github.com/contrastiskey/let-it-vibe",
+  "repository": "https://github.com/contrastiskey/let-it-vibe"
+}

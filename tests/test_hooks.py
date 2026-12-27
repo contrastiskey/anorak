@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-PLUGIN = Path(__file__).resolve().parent.parent / "plugins" / "anorak"
+PLUGIN = Path(__file__).resolve().parent.parent / "plugins" / "liv"
 HOOKS = PLUGIN / "hooks"
 
 
@@ -189,7 +189,7 @@ class TrimOutput(unittest.TestCase):
         for command in ["pip install -r requirements.txt", "uv sync", "npm ci", "cd app && poetry install"]:
             with self.subTest(command=command):
                 out = self.trimmed(bash_result(command, INSTALL_OUT))
-                self.assertIn("trimmed by the anorak hook", out)
+                self.assertIn("trimmed by the liv hook", out)
                 self.assertIn("Successfully installed pkg0 pkg1", out)
                 self.assertLess(len(out.splitlines()), len(INSTALL_OUT.splitlines()))
 
@@ -201,7 +201,7 @@ class TrimOutput(unittest.TestCase):
 
     def test_docker_build_is_trimmed(self):
         out = self.trimmed(bash_result("docker build -t app .", DOCKER_OUT))
-        self.assertIn("trimmed by the anorak hook", out)
+        self.assertIn("trimmed by the liv hook", out)
         self.assertIn("naming to docker.io/app done", out)
 
     def test_lockfile_diff_is_hidden_other_files_kept(self):
@@ -383,12 +383,12 @@ class OfferPonytail(unittest.TestCase):
                         env={"CLAUDE_CONFIG_DIR": str(self.config)})
 
     def test_silent_when_ponytail_is_installed_from_any_marketplace(self):
-        for installed in [["ponytail@ponytail"], ["ponytail@anorak", "anorak@anorak"]]:
+        for installed in [["ponytail@ponytail"], ["ponytail@let-it-vibe", "liv@let-it-vibe"]]:
             with self.subTest(installed=installed):
                 self.assertEqual(self.offer(installed), "")
 
     def test_offer_names_one_install_command_and_stays_out_of_context(self):
-        out = json.loads(self.offer(["anorak@anorak", "ponytailish@x", "my-ponytail@x"]))
+        out = json.loads(self.offer(["liv@let-it-vibe", "ponytailish@x", "my-ponytail@x"]))
         # systemMessage goes to the user; anything else here would become Claude's context
         self.assertEqual(list(out), ["systemMessage"])
         self.assertIn("claude plugin marketplace add DietrichGebert/ponytail"
@@ -396,7 +396,7 @@ class OfferPonytail(unittest.TestCase):
 
     def test_silent_when_the_plugin_list_cannot_be_read(self):
         self.assertEqual(self.offer(), "")  # no file at all
-        self.assertEqual(self.offer([]), "")  # an empty list can't be real: anorak itself is in it
+        self.assertEqual(self.offer([]), "")  # an empty list can't be real: liv itself is in it
         for text in ["", "not json", "{}", '{"plugins": null}', "[]"]:
             with self.subTest(text=text):
                 self.assertEqual(self.offer(text=text), "")

@@ -1,4 +1,4 @@
-# Benchmark: does anorak stretch your usage without cutting quality?
+# Benchmark: does liv stretch your usage without cutting quality?
 
 The plugin's main claim is that the same budget (a subscription's usage limits)
 gets more work done, and the code stays good. This benchmark tests that on a
@@ -41,7 +41,7 @@ build it.
    history, so `git log` can't reveal the answers.
 2. **The virtualenv:** `uv sync --locked --extra testing --python 3.13`, the same
    as Wagtail's CI. Both arms get the same one.
-3. **Setup, plugin arm only:** a session of its own runs `/anorak:claude-code-setup`,
+3. **Setup, plugin arm only:** a session of its own runs `/liv:claude-code-setup`,
    which explores the repo and proposes a `CLAUDE.md` and a `codebase-overview`
    skill made for Wagtail. When it asks its questions, the runner always gives
    the same answer: write the files, with the recommended choice for each
@@ -63,12 +63,12 @@ Each arm works in its own copy of the repo, so the two can run side by side.
 
 | | plugin | baseline |
 |---|---|---|
-| Plugins | anorak from this repo's working tree, plus ponytail from your plugin cache, frozen per run | none |
-| Project files | `CLAUDE.md` and `codebase-overview`, written for Wagtail by `/anorak:claude-code-setup` in that run | none (Wagtail's own `AGENTS.md`, in both arms) |
+| Plugins | liv from this repo's working tree, plus ponytail from your plugin cache, frozen per run | none |
+| Project files | `CLAUDE.md` and `codebase-overview`, written for Wagtail by `/liv:claude-code-setup` in that run | none (Wagtail's own `AGENTS.md`, in both arms) |
 | Everything else | identical: Claude Code version, model (Opus, for setup and work), effort, prompts, repo, venv, sandbox, permission mode, tools (questions, plan mode and web tools off), no MCP servers, no user settings, no auto memory | |
 
 Isolation is checked, not assumed. `score.py` reads every session's startup
-record: a baseline session must load neither anorak nor ponytail, and a plugin
+record: a baseline session must load neither liv nor ponytail, and a plugin
 session must load both. A run that breaks this is flagged at the top of the
 summary. Your own user-scope plugins never load, because the runner
 passes `--setting-sources project,local` and strips `CLAUDE_*` variables
@@ -116,7 +116,7 @@ says the result is anecdotal.
 ## Run it
 
 Needs `claude`, `git`, `uv` and `tar`, network access to GitHub and PyPI, and
-both `anorak` and `ponytail` installed once (the plugin arm's ponytail copy
+both `liv` and `ponytail` installed once (the plugin arm's ponytail copy
 comes from your plugin cache).
 
 ```bash

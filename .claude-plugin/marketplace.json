@@ -1,19 +1,19 @@
 {
-  "name": "anorak",
+  "name": "let-it-vibe",
   "description": "Shared Claude Code conventions, skills and hooks for any project",
   "owner": {
     "name": "contrastiskey"
   },
   "plugins": [
     {
-      "name": "anorak",
-      "source": "./plugins/anorak",
+      "name": "liv",
+      "source": "./plugins/liv",
       "description": "Shared Claude Code conventions, skills and hooks for any project"
     },
     {
-      "name": "anorak-factory",
-      "source": "./plugins/anorak-factory",
-      "description": "Takes agent-ready issues to merged pull requests on its own, using the anorak skills"
+      "name": "liv-factory",
+      "source": "./plugins/liv-factory",
+      "description": "Takes agent-ready issues to merged pull requests on its own, using the liv skills"
     }
   ]
 }

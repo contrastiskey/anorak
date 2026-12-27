@@ -1,0 +1,11 @@
+{
+  "name": "liv-factory",
+  "displayName": "liv-factory",
+  "version": "0.16.0",
+  "description": "Takes agent-ready issues to merged pull requests on its own, using the liv skills",
+  "author": {
+    "name": "contrastiskey"
+  },
+  "homepage": "https://github.com/contrastiskey/let-it-vibe",
+  "repository": "https://github.com/contrastiskey/let-it-vibe"
+}

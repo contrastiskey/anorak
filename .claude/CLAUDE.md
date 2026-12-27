@@ -1,6 +1,7 @@
-# anorak
+# let-it-vibe
 
-The `anorak` Claude Code plugin and its own marketplace. The repo root is the
+The `liv` and `liv-factory` Claude Code plugins and their marketplace,
+`let-it-vibe`. The repo root is the
 marketplace (`.claude-plugin/marketplace.json`) and each plugin lives in
 `plugins/<name>/`; `tests/` and `benchmark/` cover the repo as a whole.
 `README.md` is for users (what it does, install, setup); dev instructions go
@@ -9,15 +10,15 @@ here.
 ## Releasing a change
 
 1. Change skills/hooks, then bump `version` in the plugin's
-   `.claude-plugin/plugin.json` — `plugins/anorak/` for the skills and hooks,
-   `plugins/anorak-factory/` for the runner.
+   `.claude-plugin/plugin.json` — `plugins/liv/` for the skills and hooks,
+   `plugins/liv-factory/` for the runner.
 2. For each changed skill, bump `metadata.version` in its `SKILL.md`
    frontmatter (semver: major for changed behavior or triggers, minor for new
    rules, patch for wording fixes). A new skill starts at `1.0.0`.
-3. Run `claude plugin validate plugins/anorak` (and `claude plugin validate .`
+3. Run `claude plugin validate plugins/liv` (and `claude plugin validate .`
    for the marketplace) and the tests below that cover the change.
 4. Commit and push to `master`; users pick it up with
-   `/plugin marketplace update anorak`.
+   `/plugin marketplace update let-it-vibe`.
 5. Tag the release with `claude plugin tag plugins/<name> --push`, which checks
    that `plugin.json` and the marketplace entry agree and creates
    `<name>--v<version>`. That is the tag format — the plain `v0.14.0` to
@@ -28,14 +29,14 @@ here.
 
 A style skill's `linted.md` holds the rules a stock linter rule enforces, by
 rule code, and the matching config lives in
-`plugins/anorak/skills/claude-code-setup/templates/lint/`. Before moving a
+`plugins/liv/skills/claude-code-setup/templates/lint/`. Before moving a
 rule there, run the linter on a file that breaks the rule and see the code
 fire: several rules that look stock are preview-only (ruff's `E261`), are
 turned off by a convention (ruff's `D401` under `google`) or are suppressed
 on public API (clippy's `ref_option`). None of these linters is in CI, so the
 check is manual.
 
-`security-audit` is vendored: replace `plugins/anorak/skills/security-audit/`
+`security-audit` is vendored: replace `plugins/liv/skills/security-audit/`
 with upstream's `skills/security-audit/` (`cp -RL`, keep `LICENSE`), re-add and
 bump
 `metadata.version` in its `SKILL.md`, and update the upstream commit in the
@@ -47,12 +48,12 @@ README Contents table.
 
 ## The factory
 
-`anorak-factory` ([#6](https://github.com/contrastiskey/anorak/issues/6)) takes
+`liv-factory` ([#6](https://github.com/contrastiskey/let-it-vibe/issues/6)) takes
 an `agent-ready` issue to a checked pull request without a person in between.
 
-It depends on `anorak` from this same marketplace and uses those skills rather
+It depends on `liv` from this same marketplace and uses those skills rather
 than copies of them; the unattended mode they carry is declared by the agent
-definitions in `plugins/anorak-factory/templates/agents/`, which is the only
+definitions in `plugins/liv-factory/templates/agents/`, which is the only
 place that may declare it.
 
 Four scripts, and the split between them is the point. `run-agent.sh` is the
@@ -70,7 +71,7 @@ preflight, the budget, the log and the report. Every one of them fails closed,
 so a check it cannot read counts as failed and a switch it cannot read counts
 as off.
 
-`/anorak-factory:setup` writes the config, the two definitions and the agent
+`/liv-factory:setup` writes the config, the two definitions and the agent
 sandbox profile into the repo and creates the switch as `off`; `check-setup.sh`
 is the gate it reports from, in the same shape as `check-readiness.sh` (pass /
 missing / unknown, `--json`, exit 0, 1 or 2). An unknown is not a pass there,
@@ -101,7 +102,7 @@ the agent's branch, and the two switches.
 
 **None of those is a wall in the default setup, and no document here may say
 otherwise.** The agent runs with the owner's own `gh`, and `agent.bash` allows
-`gh *` because `anorak:create-pr` needs it, so a steered run could merge its
+`gh *` because `liv:create-pr` needs it, so a steered run could merge its
 own pull request, write either switch, post its own commit status, or push
 to the default branch if the owner's account may. The
 review, the speed limit, the tamper guard and the pause are rules the factory
@@ -124,7 +125,7 @@ work and the agent co-authors it: `run-agent.sh` passes the configured
 `user.name` and `user.email` through as author and committer — a token run
 suppresses the global config, which is why it reads them rather than leaving
 git to find them — and the implementer's definition ends each commit message
-with a `Co-Authored-By: anorak-factory` trailer. The person stays answerable
+with a `Co-Authored-By: liv-factory` trailer. The person stays answerable
 for what lands; the trailer is what makes an unattended run greppable
 afterwards.
 
@@ -136,7 +137,7 @@ run sends what it reads wherever it likes. Withholding `curl` keeps a careless
 run from reaching for it and nothing more; do not write that it makes
 exfiltration hard. `--setting-sources project` keeps the person's own settings
 from widening the agent's rules, and the repo's own settings still can. The
-gate's `bash` row counts those rules and passes anyway: `anorak:claude-code-setup`
+gate's `bash` row counts those rules and passes anyway: `liv:claude-code-setup`
 commits about 35 of them itself, and they add nothing `python3 *` and `make *`
 do not already allow. It refuses only an empty `agent.bash`.
 
@@ -168,7 +169,7 @@ dependency is therefore held like a routine PR that touches them. Nothing caps
 how many checked PRs may wait, by the owner's decision: the speed limit paces
 the merges, and a cap on waiting PRs only held the queue shut behind them.
 
-`anorak:merge-pr` is part of every merge: once `merge.sh ready` passes, one
+`liv:merge-pr` is part of every merge: once `merge.sh ready` passes, one
 unattended round runs before `merge.sh merge`, and a round that pushed waits
 for the new head's CI on a later pass. The prompt names the skill and nothing
 else, because the feedback and the rebase are the skill's. Nothing else looks
@@ -200,13 +201,13 @@ lists, so the lint, type and coverage settings and the `scripts` beside them
 stay held. It fails closed: a new or deleted manifest, one that will not
 parse, or a `python3` without `tomllib` counts as more than dependencies.
 
-Two switches, both repository variables. `ANORAK_FACTORY` governs whether
-anything runs; `ANORAK_FACTORY_MERGING` governs only the merge, so the factory
+Two switches, both repository variables. `LIV_FACTORY` governs whether
+anything runs; `LIV_FACTORY_MERGING` governs only the merge, so the factory
 can keep working through its queue while merging is paused — which is how setup
 leaves it. A revert pauses merging and only the owner clears it, and `merge.sh
 watch` deliberately reads neither switch, because undoing a bad merge is not
 work a switch governs. `factory.sh run` calls it before it reads either one,
-then stops if `ANORAK_FACTORY` is off, and only then retries the pull requests
+then stops if `LIV_FACTORY` is off, and only then retries the pull requests
 earlier runs left checked but unmerged — nothing else would, because their
 issues have already lost the label. That order matters because the schedule
 keeps ticking while the switch is off, and a retry merges. The pause
@@ -217,7 +218,7 @@ than a noisy one.
 The owner's part ends at `factory.sh start`, by the owner's decision: the point
 of the factory is that nobody sits in the loop, so the setup skill offers it
 once the gate passes and adds no trial run, first-PR review or boundary test on
-top. `start` refuses below a full gate, switches `ANORAK_FACTORY` on, turns
+top. `start` refuses below a full gate, switches `LIV_FACTORY` on, turns
 merging on unless a revert's local marker says otherwise, and installs a
 schedule — launchd on macOS, cron elsewhere — that runs `factory.sh run` every
 10 minutes; `stop` undoes both. The tick globs for the newest installed
@@ -228,7 +229,7 @@ that run's trusted copy of the config rather than the owner's checkout.
 
 Every agent run gets its own git worktree of its issue's branch, made fresh
 from `origin/<base>` for the implementer and from the PR's head for a repair or
-a rebase, under `~/.cache/anorak-factory/` — not the state directory, whose
+a rebase, under `~/.cache/liv-factory/` — not the state directory, whose
 files the agent profile denies. The owner's checkout is never switched or
 written, which is what let one issue's leftovers reach the next before. The
 worktree runs `checks.setup` first, like the checks' own, and `run-agent.sh`
@@ -283,7 +284,7 @@ The factory cannot run on this repo. `check-readiness.sh` reports five of
 seven items missing here (no coverage, lint, format or type checks, no
 overview), and setup refuses to turn the factory on below a full
 pass, so the trial runs on `eetc_data_hub`. That also means nothing in
-`plugins/anorak-factory/` is exercised end to end by this repo's own CI — the
+`plugins/liv-factory/` is exercised end to end by this repo's own CI — the
 tests drive the scripts' decisions, not a real run.
 
 ```bash
@@ -328,10 +329,10 @@ judge, Bash with no config and WebFetch.
 
 Not submitted yet; the repo is ready for it. Submissions go through
 <https://claude.ai/directory/manage> (**Submit new** → **Plugin bundle**, a paid
-claude.ai plan): repository `contrastiskey/anorak`, plugin path
-`plugins/anorak`, branch empty so it follows `master`.
+claude.ai plan): repository `contrastiskey/let-it-vibe`, plugin path
+`plugins/liv`, branch empty so it follows `master`.
 
-Pre-check with `claude plugin validate plugins/anorak --profile directory
+Pre-check with `claude plugin validate plugins/liv --profile directory
 --strict`, which needs Claude Code 2.1.305+. The portal's own **Validate** is
 authoritative and additionally checks the README, the licence and name
 availability.
@@ -339,9 +340,9 @@ availability.
 ## Local testing
 
 ```bash
-claude plugin validate . && claude plugin validate plugins/anorak
+claude plugin validate . && claude plugin validate plugins/liv
 cd ~/PycharmProjects/eetc_data_hub
-claude --plugin-dir ~/IdeaProjects/anorak/plugins/anorak   # anorak:* skills join the project's own
+claude --plugin-dir path/to/let-it-vibe/plugins/liv   # liv:* skills join the project's own
 ```
 
 Hook tests (Python 3 stdlib, plus `bash`, `jq` and `git` like the hooks themselves).
@@ -373,23 +374,23 @@ master: GitHub drops a macOS job that waits 15 minutes for a runner, which this
 repo hits whenever a few PRs are open. So run them here before merging a hook
 change — this is a macOS machine, which is the half CI doesn't gate on.
 
-Skill trigger evals (`plugins/anorak/evals/`, run with `claude plugin eval`,
+Skill trigger evals (`plugins/liv/evals/`, run with `claude plugin eval`,
 which only looks for cases below the plugin):
 
 ```bash
-plugins/anorak/evals/run.sh                                   # all 27 cases × 3 runs
-plugins/anorak/evals/run.sh --case rust-code-style --runs 1   # one case, one run
-plugins/anorak/evals/run.sh --case 'unattended-*' --runs 1    # one glob, not a list
+plugins/liv/evals/run.sh                                   # all 27 cases × 3 runs
+plugins/liv/evals/run.sh --case rust-code-style --runs 1   # one case, one run
+plugins/liv/evals/run.sh --case 'unattended-*' --runs 1    # one glob, not a list
 ```
 
 Each language skill has a case that must load it and must not load the other
 languages' skills (e.g. a Rust task never loads `python-code-style`). Another
-case, an unrelated question, must load no anorak skill. The two issue skills
+case, an unrelated question, must load no liv skill. The two issue skills
 each have a case that loads one and not the other, as do the two framework
 skills: the same request ("let users cancel a pending order") in a Django
 project and in a FastAPI one, each loading its own skill and not the other's.
 `create-pr` and `git-conventions` are the same pair: opening a PR loads
-`create-pr` and no other anorak skill, and a commit-message request loads
+`create-pr` and no other liv skill, and a commit-message request loads
 `git-conventions` and not `create-pr`. The other two PR skills are checked the
 same way: merging a PR loads `merge-pr` and not `create-pr`, and a request to
 work through review comments loads `address-pr-feedback` and neither of the
@@ -436,4 +437,4 @@ fail would break `run.sh`'s threshold. Re-check it the same way if the prompt
 or the rule changes. Every run is a real
 Claude session on the user's account: one case-run costs about $0.05 to
 $0.20, so a full run is roughly $4 to $16 — ask before running the full set.
-Reports go to `plugins/anorak/evals/results/` (git-ignored).
+Reports go to `plugins/liv/evals/results/` (git-ignored).
