@@ -15,6 +15,7 @@ Configurable and **runs on any Claude plan**, from $20 to $200.
 | **Corrections become checks** | Correct Claude once and it offers a lint rule, test or hook that catches the mistake next time (moving to determinism). |
 | **Fewer tokens on noise** | Test, build and install output is cut to what matters, and errors still come through in full. Skills load only when a task needs them. |
 | **A map of the codebase** | A file index and architecture overview, so Claude opens the right file instead of searching for it. It's kept in sync with the repo. |
+| **Curated skills** | Useful skills gathered from around the industry, ready for your workflow, such as [pstack](https://github.com/cursor/plugins/tree/main/pstack) and Jane Street's [Socratic tutor](https://github.com/janestreet/agent_skills). |
 | **One-command setup** | `/liv:claude-code-setup` writes `CLAUDE.md`, permission rules and the overview, for the team or just for you. |
 | **Deterministic checks and rules** | If a script can check it, a script does: linters enforce the style rules, every edit goes through the project's own formatter, and hooks catch misleading exit codes. |
 
