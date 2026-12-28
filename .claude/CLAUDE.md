@@ -52,8 +52,12 @@ README Contents table.
 `LICENSE` is upstream's `pstack/LICENSE`. `how` comes from there too but is
 adapted, not copied: upstream spawns Cursor's `generalPurpose` Task with
 `readonly: true`, which Claude Code has no equivalent for, so it spawns a
-`general-purpose` subagent told not to edit, and its description drops the
-pointer to pstack's `why`, which liv doesn't ship. Re-apply both on an update.
+`general-purpose` subagent told not to edit and to find files through the
+project's `codebase-overview` when there is one, and it drops
+`disable-model-invocation` for a TRIGGER / DO NOT TRIGGER description, so the
+setup's CLAUDE.md rule can load it on any question about how the codebase
+works — upstream's description also points at pstack's `why`, which liv
+doesn't ship. Re-apply all three on an update.
 `no-prose` is adapted the same way: it inlines what it used from pstack's
 `principle-encode-lessons-in-structure` skill and `poteto-mode`'s eval
 playbook (the blinding rules), lists Claude Code's files instead of
@@ -380,7 +384,7 @@ Skill trigger evals (`plugins/liv/evals/`, run with `claude plugin eval`,
 which only looks for cases below the plugin):
 
 ```bash
-plugins/liv/evals/run.sh                                   # all 27 cases × 3 runs
+plugins/liv/evals/run.sh                                   # all 29 cases × 3 runs
 plugins/liv/evals/run.sh --case rust-code-style --runs 1   # one case, one run
 plugins/liv/evals/run.sh --case 'unattended-*' --runs 1    # one glob, not a list
 ```
@@ -398,6 +402,17 @@ same way: merging a PR loads `merge-pr` and not `create-pr`, and a request to
 work through review comments loads `address-pr-feedback` and neither of the
 other two — `merge-pr` chains into `address-pr-feedback` at merge time, so only
 the reverse direction is asserted.
+`how` scaffolds a shop where a "hold" is a domain term and asks what it
+means, with no CLAUDE.md rule, so the description alone has to load it; the
+unrelated question and the `correct` case, a change request, are its
+negatives. `how-uses-overview` asks how a request flows through the
+`codebase-overview-navigation` project (its scaffold is a copy, because a
+case may not reach outside its own directory) and checks that the subagent
+reads the overview and never sweeps the tree. Graders count the subagent's
+tool calls too, so that check sees inside it. A glob inside a directory the
+index lists whole, and a grep for call sites, stay allowed; the brief had to
+say "trust it, even to check nothing was missed" before the closing `**/*`
+sweep stopped.
 `codebase-overview-navigation` scaffolds a small project with an overview in
 the setup template's format and checks that Claude finds a file through its
 File Index, without Glob or Grep. `correct` scaffolds a package with `ruff`

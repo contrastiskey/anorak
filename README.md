@@ -187,7 +187,7 @@ The factory's commits carry a `Co-Authored-By: liv-factory` trailer, so
 | skill | `/liv:bro` | restates the last message in plain words. Vendored from [pstack](https://github.com/cursor/plugins/tree/main/pstack) @ `99559f2` (MIT) |
 | skill | `/liv:in-your-own-words` | restates what Claude thinks your goal and problem are, so you can catch a misunderstanding early. Vendored from [pstack](https://github.com/cursor/plugins/tree/main/pstack) @ `dbf4981` (MIT) |
 | skill | `/liv:sharpen` | makes a task deeper, not bigger: what a top professional would do, from what raw material, and what would prove it right, then rewrites your prompt. Vendored from [pstack](https://github.com/cursor/plugins/tree/main/pstack) @ `bf0c7cd` (MIT) |
-| skill | `/liv:how` | explains how a part of the codebase works, from a subagent that reads it without editing. Adapted from [pstack](https://github.com/cursor/plugins/tree/main/pstack) @ `bf0c7cd` (MIT) |
+| skill | `liv:how` | answers how a part of the codebase works, or what something in it is or means, from a subagent that reads it without editing. Loads on its own for those questions. Adapted from [pstack](https://github.com/cursor/plugins/tree/main/pstack) @ `bf0c7cd` (MIT) |
 | skill | `/liv:no-prose` | audits `CLAUDE.md` and the skills: deletes what restates the code, turns what's enforceable into checks, and keeps the rest only if a blinded eval shows it helps. Asks before it runs any eval session. Adapted from [pstack](https://github.com/cursor/plugins/tree/main/pstack) @ `aa9d1df` (MIT) |
 | hooks | `plugins/liv/hooks/` | test-output filter, output trimming, format on edit, pipe-status guard, overview-index check, Sonnet review agents, ponytail offer |
 | skill | `/liv-factory:setup` | factory setup and gate |

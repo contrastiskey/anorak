@@ -1,0 +1,8 @@
+schema_version: "1.0"
+name: how
+description: >
+  A small shop whose "hold" is a domain term the code defines. Asked what a
+  hold means here, Claude has to load the how skill from its description
+  alone — the session carries no CLAUDE.md rule pointing at it.
+context:
+  scaffold_script: scaffold.sh

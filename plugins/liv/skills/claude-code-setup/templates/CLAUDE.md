@@ -67,7 +67,13 @@ Skill: `liv:fastapi-patterns`
 modifying models, serializers, views, or services**
 Skill: `liv:django-patterns`
 
-<!-- ALWAYS: the last four rules, renumbered to follow the ones above. -->
+<!-- ALWAYS: the last five rules, renumbered to follow the ones above. -->
+
+**N. YOU MUST load the how skill to answer a question about how this codebase works**
+Skill: `liv:how`
+"How does X work", "explain X", "what is X", "what does X do or mean", and
+where something should live or which layer owns it. Not for general
+programming questions, or for a change, fix or review you were asked to make.
 
 **N. YOU MUST run /simplify once per task when it changes 100+ lines of production code**
 Count only production code: source files, templates and front-end code, new

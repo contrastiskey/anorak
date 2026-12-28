@@ -1,0 +1,12 @@
+schema_version: "1.0"
+name: how-uses-overview
+description: >
+  The codebase-overview-navigation project, asked how a metrics request flows
+  through it. Claude has to load the how skill for an architecture question,
+  and the skill's subagent has to find the files through the overview's File
+  Index instead of sweeping the tree — with no CLAUDE.md rule standing in,
+  so the skill's own brief is what's tested. A glob inside `tests/`, which
+  the index lists as a whole, and a grep for call sites stay allowed: the
+  index names neither.
+context:
+  scaffold_script: scaffold.sh

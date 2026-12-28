@@ -11,7 +11,7 @@ description: >
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "14.0.0"
+  version: "14.1.0"
 ---
 
 # Claude Code Setup
@@ -492,7 +492,7 @@ CLAUDE.md instead: a single command, a rule, a review check.
   (`python-code-style`, `python-tests`, `rust-code-style`, `rust-tests`,
   `go-code-style`, `go-tests`,
   `typescript-code-style`, `fastapi-patterns`, `django-patterns`,
-  `git-conventions`, `create-pr`).
+  `git-conventions`, `create-pr`, `correct`, `how`).
 - A lint config written in Step 5 parses with its own tool, when that tool is
   already installed (`ruff check --statistics`, `golangci-lint config verify`,
   `npx eslint --print-config .`, `tflint --init && tflint`). Don't install it
