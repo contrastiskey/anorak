@@ -13,7 +13,7 @@ description: >
   DO NOT TRIGGER when: working in another language, or only reading code
   without making changes.
 metadata:
-  version: "2.0.1"
+  version: "2.1.0"
 ---
 
 # TypeScript Code Style
@@ -29,6 +29,9 @@ Sources. The first is the base and wins any disagreement:
    `strict-type-checked` and `stylistic-type-checked`.
 4. The TypeScript team's recommended compiler options
    ([`tsc --init`, TS 5.9](https://devblogs.microsoft.com/typescript/announcing-typescript-5-9/)).
+5. pstack's
+   [TypeScript best practices](https://github.com/cursor/plugins/blob/main/pstack/skills/typescript-best-practices/SKILL.md),
+   for the type-modeling rules the others don't cover.
 
 It applies to `.js` / `.jsx` too, except the rules marked *(TS)* and the Type
 system section.
@@ -249,12 +252,23 @@ prototypes and decorators.
 - In tests, never `try { f(); fail(); } catch {}`, because the `catch`
   swallows `fail` too. Use the framework's throws assertion.
 
+### Logging
+
+- Shipped code logs through the project's logger, with structured fields and
+  enough context (an id) to debug from. No leftover `console.log`. A CLI that
+  writes its output to stdout is exempt.
+
 ### Type and non-null assertions *(TS)*
 
 - `x as Foo` and `y!` only silence the compiler; nothing checks them at
   runtime. Prefer a real check (`if (x instanceof Foo)`, `if (y)`). When an
   assertion is safe for a reason that isn't obvious, give it in a comment.
 - A double cast goes through `unknown`, not `any`: `x as unknown as Foo`.
+- To check a value against a type and keep its own narrower type, use
+  `satisfies`, not `as`. After
+  `const ROUTES = {home: '/', cart: '/cart'} satisfies Record<string, string>;`,
+  `ROUTES.crat` is still a compile error; with `: Record<string, string>` it
+  isn't.
 
 ### Never
 
@@ -374,6 +388,15 @@ sinks and the safe alternatives.
   the type from one `as const` array so the two can't drift apart:
   `const SIZES = ['s', 'm', 'l'] as const; type Size = (typeof SIZES)[number];`.
 
+### Narrowing
+
+- Narrow with the strongest tool that works, in this order: a `switch` on a
+  discriminant, `in`, `typeof` / `instanceof`, a user-defined type guard, and
+  `as` last.
+- A type guard (`function isUser(v: unknown): v is User`, named `isX` or
+  `hasX`) checks everything its return type claims. A guard that lies is
+  worse than `as`, because its name says the value is safe.
+
 ### Arrays and dictionaries
 
 - Prefer `Map` and `Set` to index signatures. When you do use an index
@@ -386,6 +409,19 @@ sinks and the safe alternatives.
   `postMessage`, URL parameters, form input) is `unknown` until a type guard
   or schema validator narrows it. Validate once, at the boundary, and pass
   typed values inward.
+- Where the repo has a runtime schema library (zod, valibot), validate with
+  it and infer the type from the schema, `type User = z.infer<typeof User>;`,
+  rather than hand-writing a guard property by property.
+- Brand a primitive that must never mix with another (IDs, units) so the
+  compiler tells them apart:
+
+  ```ts
+  declare const userIdBrand: unique symbol;
+  type UserId = string & {readonly [userIdBrand]: true};
+  ```
+
+  A brand comes only from a guard or parser that checks the value, never
+  from `as`.
 - Never let `JSON.parse`'s `any` spread. For data the program wrote itself,
   assert the type on the spot (`JSON.parse(text) as Settings`); for anything
   else, validate.
@@ -395,6 +431,10 @@ sinks and the safe alternatives.
 - Use the simplest construct that works. Some repetition beats a clever
   mapped or conditional type: `interface User extends FoodPreferences` over
   `Pick<User, 'a'|'b'>`, which IDE rename and find-references can't follow.
+- Make an illegal value impossible to build where the shape allows it:
+  `[T, ...T[]]` for a non-empty list, `start` plus `duration` rather than a
+  `start` and `end` that can disagree. Do it only where the looser type forces
+  a `!`, a cast or a "can't happen" throw; otherwise keep `T[]`.
 - Instead of `any`: a precise type, an interface, a generic, or `unknown`
   narrowed with a type guard. When `any` is legitimate (a partial test mock),
   suppress the lint warning on that line with a comment saying why.
