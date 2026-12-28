@@ -90,7 +90,7 @@ so a check it cannot read counts as failed and a switch it cannot read counts
 as off.
 
 `/liv-factory:setup` writes the config, the two definitions and the agent
-sandbox profile into the repo and creates the switch as `off`; `check-setup.sh`
+sandbox profile into the repo, with `LIV_FACTORY_ENABLED` set to `false`; `check-setup.sh`
 is the gate it reports from, in the same shape as `check-readiness.sh` (pass /
 missing / unknown, `--json`, exit 0, 1 or 2). An unknown is not a pass there,
 so the factory stays off until the readiness audit passes in full. Neither
@@ -212,6 +212,12 @@ then runs again from the top on whatever it pushed. A second failure, or a
 round that pushed nothing, ends as before. The guard's holds are not sent
 back, because those are a person's call.
 
+`limits.changed_files` and `changed_lines` decide only whether a PR merges
+unattended, by the owner's decision: the work is already done, so an
+over-size PR is checked, proved, guarded and reviewed like any other, gets a
+green status saying it is too big, and is left for a person to merge
+(`too_big`, recorded as `held`, no `checked.json`).
+
 The guard lets dependencies through by the owner's decision: migrations and
 lockfiles are off the template's protected list, and `deps_only` passes a
 `pyproject.toml` or `package.json` change that differs only in its dependency
@@ -219,13 +225,19 @@ lists, so the lint, type and coverage settings and the `scripts` beside them
 stay held. It fails closed: a new or deleted manifest, one that will not
 parse, or a `python3` without `tomllib` counts as more than dependencies.
 
-Two switches, both repository variables. `LIV_FACTORY` governs whether
-anything runs; `LIV_FACTORY_MERGING` governs only the merge, so the factory
-can keep working through its queue while merging is paused — which is how setup
+Two switches. `LIV_FACTORY_ENABLED` in `.claude/liv-factory.json` governs whether
+anything runs, read from the default branch like the rest of the config, so
+every setting is in one committed, visible file — by the owner's decision,
+which replaced the old `LIV_FACTORY` repository variable. Turning it on or off
+is therefore a merged commit; `factory.sh stop` is the fast local stop.
+`LIV_FACTORY_MERGING_ENABLED`, a repository variable, governs only the merge; it stays
+a variable because the runner writes it itself after a revert and cannot wait
+on a merge to do so. The factory can keep working through its queue while
+merging is paused — which is how setup
 leaves it. A revert pauses merging and only the owner clears it, and `merge.sh
 watch` deliberately reads neither switch, because undoing a bad merge is not
 work a switch governs. `factory.sh run` calls it before it reads either one,
-then stops if `LIV_FACTORY` is off, and only then retries the pull requests
+then stops unless `LIV_FACTORY_ENABLED` is `true`, and only then retries the pull requests
 earlier runs left checked but unmerged — nothing else would, because their
 issues have already lost the label. That order matters because the schedule
 keeps ticking while the switch is off, and a retry merges. The pause
@@ -236,10 +248,10 @@ than a noisy one.
 The owner's part ends at `factory.sh start`, by the owner's decision: the point
 of the factory is that nobody sits in the loop, so the setup skill offers it
 once the gate passes and adds no trial run, first-PR review or boundary test on
-top. `start` refuses below a full gate, switches `LIV_FACTORY` on, turns
+top. `start` refuses below a full gate or unless `LIV_FACTORY_ENABLED` is `true`, turns
 merging on unless a revert's local marker says otherwise, and installs a
 schedule — launchd on macOS, cron elsewhere — that runs `factory.sh run` every
-10 minutes; `stop` undoes both. The tick globs for the newest installed
+10 minutes; `stop` removes the schedule. The tick globs for the newest installed
 `factory.sh`, because a plugin update deletes the version directory the
 schedule was installed from. One run works at a time, through a `mkdir` lock
 holding the pid: a tick that finds a live run only runs `watch`, pointed at
@@ -306,17 +318,18 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 204 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 209 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
 route table, so nothing reaches the network and nothing calls a model. What
-they cover is refusals: the switch is off unless the repository variable reads
-exactly `on` (and off when it cannot be read at all), the preflight turns away
+they cover is refusals: the switch is off unless the config's `LIV_FACTORY_ENABLED`
+is exactly `true` (and off when the config cannot be read at all), the preflight turns away
 an outsider's issue, a closed one, one with no category (and the strictest of several is the one taken), one
 blocked by an open issue and one another PR already covers — while letting the
 factory pick its own PR back up. The tamper guard holds a protected path, a
-removed or skipped test and an over-size diff, lets any change to the repo's
+removed or skipped test, and not an over-size diff, which `too_big` reports
+instead; it lets any change to the repo's
 own skills under `.claude/skills/` through, and still holds the rest of
 `.claude/`, and lets a dependency-only manifest change, a migration and a
 lockfile through. The proofs are run for real

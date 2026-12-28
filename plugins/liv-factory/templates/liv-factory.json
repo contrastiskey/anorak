@@ -6,7 +6,7 @@
     "security",
     "feature"
   ],
-  "switch_variable": "LIV_FACTORY",
+  "LIV_FACTORY_ENABLED": false,
   "checks": {
     "setup": null,
     "tests": null,
@@ -25,7 +25,6 @@
   },
   "merge": {
     "method": "squash",
-    "pause_variable": "LIV_FACTORY_MERGING",
     "per_hour_at_start": 1,
     "clean_merges_for_one_more": 5,
     "per_hour_most": 5,

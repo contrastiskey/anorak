@@ -31,23 +31,23 @@ merging_allowed() {
   # carry on because an API call failed.
   [ -f "$(state_dir)/merging-paused" ] && {
     say "merging: paused locally — $(cat "$(state_dir)/merging-paused")"; return 1; }
-  name=$(setting .merge.pause_variable LIV_FACTORY_MERGING)
+  name=LIV_FACTORY_MERGING_ENABLED
   value=$(gh api "repos/{owner}/{repo}/actions/variables/$name" --jq .value \
     2>/dev/null) || {
     say "merging: cannot read $name — merging stays paused"; return 1; }
-  [ "$value" = on ] || { say "merging: $name is '$value' — paused"; return 1; }
+  [ "$value" = true ] || { say "merging: $name is '$value' — paused"; return 1; }
   return 0
 }
 
 pause() {  # pause <reason>
   local name reason=${1:-unspecified} wrote=true
-  name=$(setting .merge.pause_variable LIV_FACTORY_MERGING)
+  name=LIV_FACTORY_MERGING_ENABLED
   mkdir -p "$(state_dir)"
   printf '%s\n' "$reason" >"$(state_dir)/merging-paused"
   gh api -X PATCH "repos/{owner}/{repo}/actions/variables/$name" \
-    -f value=paused >/dev/null 2>&1 ||
+    -f value=false >/dev/null 2>&1 ||
     gh api "repos/{owner}/{repo}/actions/variables" \
-      -f name="$name" -f value=paused >/dev/null 2>&1 || wrote=false
+      -f name="$name" -f value=false >/dev/null 2>&1 || wrote=false
   jq -cn --arg at "$(date -u +%FT%TZ)" --arg reason "$reason" --argjson wrote "$wrote" \
     '{at: $at, event: "paused", reason: $reason, variable_written: $wrote}' >>"$(merge_log)"
   say "merging: paused — $reason"
@@ -56,12 +56,12 @@ pause() {  # pause <reason>
 
 resume() {
   local name
-  name=$(setting .merge.pause_variable LIV_FACTORY_MERGING)
+  name=LIV_FACTORY_MERGING_ENABLED
   rm -f "$(state_dir)/merging-paused"
   gh api -X PATCH "repos/{owner}/{repo}/actions/variables/$name" \
-    -f value=on --jq .value ||
+    -f value=true --jq .value ||
     gh api "repos/{owner}/{repo}/actions/variables" \
-      -f name="$name" -f value=on --jq .value
+      -f name="$name" -f value=true --jq .value
   jq -cn --arg at "$(date -u +%FT%TZ)" '{at: $at, event: "resumed"}' \
     >>"$(merge_log)"
 }

@@ -3,7 +3,7 @@ name: setup
 description: >
   Sets a repo up for the factory and reports whether it may be switched on:
   runs liv's own setup in committed mode, writes the config, the two agent
-  definitions and the agent's deny rules, adds the labels and both switches,
+  definitions and the agent's deny rules, adds the labels and the merge switch,
   then refuses to turn the factory on until the readiness audit passes in
   full, and once it does, offers to start it on a schedule.
   TRIGGER when: the user asks to set up, install, configure or switch on
@@ -12,15 +12,15 @@ description: >
   liv:claude-code-setup), or running the factory's queue, which is
   `factory.sh run`.
 metadata:
-  version: "7.0.0"
+  version: "8.0.0"
 ---
 
 # Factory setup
 
 Installing the factory is not switching it on. This skill leaves a repo
-configured and a switch set to `off`, and once `check-setup.sh` reports a full
-pass it offers the owner one command that switches it on, turns merging on and
-runs it every 10 minutes from then on. After that the owner's only job is
+configured with `"LIV_FACTORY_ENABLED": false`, and once `check-setup.sh` reports a full
+pass and the owner has merged `"LIV_FACTORY_ENABLED": true`, it offers the owner one
+command that turns merging on and runs it every 10 minutes from then on. After that the owner's only job is
 labelling issues `agent-ready`.
 
 Everything here is written to the repo and committed, because the factory reads
@@ -49,7 +49,7 @@ could change.
 
    | From | To | What it is |
    |------|----|------------|
-   | `liv-factory.json` | `.claude/liv-factory.json` | the numbers: categories, caps, size limits, check commands, protected paths |
+   | `liv-factory.json` | `.claude/liv-factory.json` | every setting: the `LIV_FACTORY_ENABLED` switch, categories, caps, the size above which a person merges, check commands, protected paths |
    | `agents/factory-implementer.md` | `.claude/agents/factory-implementer.md` | the implementer, and the only thing that may declare a run unattended |
    | `agents/factory-reviewer.md` | `.claude/agents/factory-reviewer.md` | the reviewer |
    | `agent-settings.json` | `.claude/liv-factory-agent.json` | the deny rules an agent run is started with |
@@ -76,21 +76,21 @@ could change.
    done
    ```
 
-5. **Create the two switches, both off.** Repository variables, because they
-   can be read and changed from anywhere without touching the repo. The runner
-   writes `LIV_FACTORY_MERGING` itself, because pausing after a revert is
-   the one thing it must be able to do without a person. Note what that means
-   with the agent on the owner's own credentials: an agent run can write them
-   too. Only a separate token without the Variables permission takes that
-   away, and step 7 says when that is worth it:
+5. **Leave both switches off.** `LIV_FACTORY_ENABLED` in `.claude/liv-factory.json`
+   governs whether anything runs at all; the template has it `false`, and a
+   run reads it from the default branch, so turning the factory on or off is
+   a merged commit. The merge switch is a repository variable instead, because
+   the runner writes it itself: pausing after a revert is the one thing it
+   must be able to do without a person, and without waiting on a merge. Note
+   what that means with the agent on the owner's own credentials: an agent
+   run can write it too. Only a separate token without the Variables
+   permission takes that away, and step 7 says when that is worth it:
 
    ```bash
-   gh api repos/{owner}/{repo}/actions/variables -f name=LIV_FACTORY -f value=off
-   gh api repos/{owner}/{repo}/actions/variables -f name=LIV_FACTORY_MERGING -f value=paused
+   gh api repos/{owner}/{repo}/actions/variables -f name=LIV_FACTORY_MERGING_ENABLED -f value=false
    ```
 
-   `LIV_FACTORY` governs whether anything runs at all. `LIV_FACTORY_MERGING`
-   governs only the last step, so the factory can work through its queue and
+   `LIV_FACTORY_MERGING_ENABLED` governs only the last step, so the factory can work through its queue and
    leave checked pull requests for a person while merging stays paused. Setup
    leaves it paused and step 8 turns it on with the factory; the speed limit,
    one merge an hour at first, is the ramp. A revert pauses it again, and only
@@ -124,7 +124,9 @@ could change.
      logged in, which means nothing can reach GitHub at all. A token of its own
      is optional: see step 7.
    - **profile**, **config**, **agents** — step 3 did not finish.
-   - **switch** — step 5 did not finish.
+   - **switch** — the config has no boolean `LIV_FACTORY_ENABLED`; step 3 did not
+     finish. `false` passes: the gate asks whether the switch exists, not
+     whether it is on.
 
    What stands in place of a sandbox, and it is worth knowing exactly what each
    one covers:
@@ -158,7 +160,8 @@ could change.
    owner's own credentials it can call GitHub as the owner, and `agent.bash`
    allows `gh *` because `liv:create-pr` needs it. So a steered or badly
    confused run could merge its own pull request (a `pull_request` rule with no
-   required approval permits the author to merge), set either switch to `on`,
+   required approval permits the author to merge), turn merging on, push
+   `"LIV_FACTORY_ENABLED": true`,
    post its own commit status, or push to the default branch directly if the
    owner's account may. **In owner mode the review,
    the speed limit, the tamper guard and the pause are rules the factory
@@ -221,8 +224,9 @@ could change.
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" start
    ```
 
-   `start` runs the gate again and refuses below a full pass. Then it sets
-   `LIV_FACTORY` to `on`, turns merging on unless a revert paused it, and
+   `start` runs the gate again and refuses below a full pass, and refuses
+   unless the config says `"LIV_FACTORY_ENABLED": true` — the owner sets that and merges
+   it first. Then it turns merging on unless a revert paused it, and
    installs a schedule (launchd on macOS, cron elsewhere) that runs
    `factory.sh run` in this repo every 10 minutes, logging to the state
    directory's `factory.log`. Say plainly what that means: from now on an
@@ -236,8 +240,8 @@ could change.
 ## Running it
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" start     # switch on, merge, run every 10 minutes
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" stop      # switch off, remove the schedule
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" start     # merge, and run every 10 minutes
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" stop      # remove the schedule
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/factory.sh" report    # one list of where it all is
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" limit       # the hourly merge allowance, and why
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/merge.sh" resume      # after a revert, the owner's one command
@@ -260,17 +264,13 @@ mergeability — stops there and says so; that one needs a person.
 
 ## Switching on and off
 
-`factory.sh start` and `stop` are the normal way. To stop it in a hurry from
-anywhere, without this machine:
-
-```bash
-gh api -X PATCH repos/{owner}/{repo}/actions/variables/LIV_FACTORY -f value=off
-```
-
-The switch is read before every issue. Anything but `on` — including a value
-that cannot be read at all — stops the factory, so the way to stop it in a
-hurry is to change that one variable, from any machine or the web UI. The
-schedule keeps ticking while it is off, so a revert still happens.
+`LIV_FACTORY_ENABLED` in `.claude/liv-factory.json` is the switch, read from the
+default branch at the start of every run. Anything but `true` — including a
+config that cannot be read — stops the factory, so setting it to `false` and
+pushing that to the default branch stops it from anywhere, the web UI
+included. The schedule keeps ticking while it is off, so a revert still
+happens. `factory.sh stop` removes this machine's schedule at once, without a
+commit.
 
 Switching it on is also the approval that the `liv` skills' gates ask for.
 From then on, `create-pr`, `merge-pr`, `address-pr-feedback`, `correct`,

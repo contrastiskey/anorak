@@ -307,17 +307,23 @@ sys.exit(bare(sys.argv[1]) != bare(sys.argv[2]))' "$before" "$after" 2>/dev/null
   esac
 }
 
+# too_big <base> <head>: whether the change is over the size limits, which
+# decide only whether it merges unattended. It is still checked and reviewed,
+# and a person merges it. Prints why and returns 0 when it is too big.
+too_big() {
+  local base=$1 head=$2 files lines max_files max_lines big=1
+  files=$(git diff --no-renames --name-only "$base" "$head" | grep -c .)
+  lines=$(git diff --numstat "$base" "$head" | awk '{a += $1; d += $2} END {print a + d + 0}')
+  max_files=$(setting .limits.changed_files 20); max_lines=$(setting .limits.changed_lines 2000)
+  [ "$files" -le "$max_files" ] || { echo "$files files changed, limit is $max_files"; big=0; }
+  [ "$lines" -le "$max_lines" ] || { echo "$lines lines changed, limit is $max_lines"; big=0; }
+  return $big
+}
+
 guard() {
-  local base=$1 head=$2 held=0 files lines path pattern
+  local base=$1 head=$2 held=0 files path pattern
   files=$(git diff --no-renames --name-only "$base" "$head")
   [ -n "$files" ] || { echo "guard: the PR changes nothing"; return 1; }
-
-  local count; count=$(wc -l <<<"$files" | tr -d ' ')
-  local max_files max_lines
-  max_files=$(setting .limits.changed_files 20); max_lines=$(setting .limits.changed_lines 2000)
-  [ "$count" -le "$max_files" ] || { echo "guard: $count files changed, limit is $max_files"; held=1; }
-  lines=$(git diff --numstat "$base" "$head" | awk '{a += $1; d += $2} END {print a + d + 0}')
-  [ "$lines" -le "$max_lines" ] || { echo "guard: $lines lines changed, limit is $max_lines"; held=1; }
 
   while IFS= read -r path; do
     [ -n "$path" ] || continue

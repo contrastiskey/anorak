@@ -165,31 +165,31 @@ class FactoryCase(unittest.TestCase):
 
 
 class Switch(FactoryCase):
-    """The one switch, which has to fail closed."""
+    """The one switch, LIV_FACTORY_ENABLED in the config, which has to fail closed."""
 
-    def variable(self, value):
-        self.set_routes({"repos/{owner}/{repo}/actions/variables/LIV_FACTORY": {"value": value}})
-
-    def test_on_is_the_only_value_that_runs(self):
-        self.variable("on")
+    def test_true_is_the_only_value_that_runs(self):
+        self.write_config(LIV_FACTORY_ENABLED=True)
         self.assertEqual(self.factory("switched_on")[0], 0)
 
     def test_any_other_value_is_off(self):
-        for value in ["off", "ON", "true", "1", "", "on "]:
+        for value in [False, "true", "on", 1, None]:
             with self.subTest(value=value):
-                self.variable(value)
+                self.write_config(LIV_FACTORY_ENABLED=value)
                 self.assertEqual(self.factory("switched_on")[0], 1)
 
-    def test_an_unreadable_switch_is_off(self):
-        self.set_routes({})  # the variable route is missing, as on a 404 or no network
+    def test_the_template_ships_it_off(self):
         code, _, err = self.factory("switched_on")
         self.assertEqual(code, 1)
-        self.assertIn("cannot read", err)
+        self.assertIn("the factory is off", err)
 
-    def test_the_variable_name_comes_from_the_config(self):
-        self.write_config(switch_variable="FACTORY_SWITCH")
-        self.set_routes({"repos/{owner}/{repo}/actions/variables/FACTORY_SWITCH": {"value": "on"}})
-        self.assertEqual(self.factory("switched_on")[0], 0)
+    def test_an_unreadable_config_is_off(self):
+        self.config.write_text("{not json")
+        self.assertEqual(self.factory("switched_on")[0], 1)
+
+    def test_github_is_not_asked(self):
+        self.write_config(LIV_FACTORY_ENABLED=True)
+        self.factory("switched_on")
+        self.assertNotIn("variables", self.gh_log.read_text())
 
 
 class Preflight(FactoryCase):
@@ -457,15 +457,28 @@ class Guard(FactoryCase):
         self.assertEqual(code, 1)
         self.assertIn("removes or skips tests", out)
 
-    def test_too_many_files_is_held(self):
-        self.write_config(limits={"changed_files": 2, "changed_lines": 10000})
-        head = self.commit({f"app/m{n}.py": "x = 1\n" for n in range(4)})
-        self.assertIn("files changed, limit is 2", self.guard(head)[1])
+    def test_too_many_files_is_too_big_but_not_held(self):
+        # the size decides only whether it merges unattended, so the guard
+        # lets it through to the checks and the review
+        head = self.commit({f"app/m{n}.py": "x = 1\n" for n in range(25)})
+        code, out, _ = self.guard(head)
+        self.assertEqual(code, 0, out)
+        code, out, _ = self.checks(f"too_big {self.base} {head}")
+        self.assertEqual(code, 0)
+        self.assertIn("25 files changed, limit is 20", out)
 
-    def test_too_many_lines_is_held(self):
+    def test_too_many_lines_is_too_big(self):
         self.write_config(limits={"changed_files": 100, "changed_lines": 5})
         head = self.commit({"app/orders.py": "".join(f"x{n} = {n}\n" for n in range(20))})
-        self.assertIn("lines changed, limit is 5", self.guard(head)[1])
+        code, out, _ = self.checks(f"too_big {self.base} {head}")
+        self.assertEqual(code, 0)
+        self.assertIn("lines changed, limit is 5", out)
+
+    def test_a_change_within_the_limits_is_not_too_big(self):
+        head = self.commit({"app/orders.py": "def cancel():\n    return 1\n"})
+        code, out, _ = self.checks(f"too_big {self.base} {head}")
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
 
     def test_the_repos_own_skills_are_the_agents_to_edit(self):
         # by the owner's decision: the overview's prose, a new skill, a skill
@@ -1085,7 +1098,7 @@ class TrustedRules(FactoryCase):
     def setUp(self):
         super().setUp()
         self.config.write_text(json.dumps({
-            "categories": ["bug"], "switch_variable": "LIV_FACTORY",
+            "categories": ["bug"], "LIV_FACTORY_ENABLED": True,
             "checks": {"tests": "true", "lint": "true", "format": "true", "types": "true"},
             "limits": {"changed_files": 20, "changed_lines": 400},
             "guard": {"protected_paths": ["CLAUDE.md"]},
@@ -1207,10 +1220,10 @@ class QueueLoop(FactoryCase):
             target.write_text(f"---\nname: {role}\nmodel: m\neffort: low\ntools: Read\n---\n\nB.\n")
         (self.repo / ".claude" / "liv-factory-agent.json").write_text(
             (FACTORY / "templates" / "agent-settings.json").read_text())
+        self.write_config(LIV_FACTORY_ENABLED=True)
         self.commit({}, "set the factory up")
         self.origin()
         self.set_routes({
-            "repos/{owner}/{repo}/actions/variables/LIV_FACTORY": {"value": "on"},
             "repos/{owner}/{repo}/issues/101": {
                 "state": "open", "author_association": "OWNER", "body": "",
                 "labels": [{"name": "bug"}, {"name": "agent-ready"}]},
@@ -1406,7 +1419,6 @@ class Setup(FactoryCase):
 
     def ready_routes(self, **overrides):
         routes = {
-            "repos/{owner}/{repo}/actions/variables/LIV_FACTORY": {"value": "off"},
             "user": {"login": "factory-bot"},
             **overrides,
         }
@@ -1501,10 +1513,17 @@ class Setup(FactoryCase):
         self.assertEqual(items["readiness"][0], "missing")
         self.assertIn("item(s) missing", items["readiness"][1])
 
-    def test_a_missing_switch_is_missing_not_unknown(self):
-        self.ready_routes(**{"repos/{owner}/{repo}/actions/variables/LIV_FACTORY": None})
-        status = self.status()[1]["switch"]
-        self.assertEqual(status, "missing")
+    def test_a_switch_that_is_off_still_passes(self):
+        # the gate asks whether the switch exists; turning it on is the owner's
+        kind, detail = self.check()[1]["switch"]
+        self.assertEqual(kind, "pass")
+        self.assertIn("false", detail)
+
+    def test_a_config_without_the_switch_is_missing(self):
+        config = json.loads(self.config.read_text())
+        del config["LIV_FACTORY_ENABLED"]
+        self.config.write_text(json.dumps(config))
+        self.assertEqual(self.status()[1]["switch"], "missing")
 
     def test_a_token_that_can_read_settings_is_refused(self):
         self.ready_routes(**{"repos/{owner}/{repo}/actions/permissions": {"enabled": True}})
@@ -1633,9 +1652,7 @@ class Scheduling(FactoryCase):
         (self.fake / "factory.sh").write_text("")
         for tool in ("launchctl", "crontab"):
             (self.bin / tool).chmod(0o755)
-        self.set_routes({
-            "PATCH repos/{owner}/{repo}/actions/variables/LIV_FACTORY": {},
-        })
+        self.write_config(LIV_FACTORY_ENABLED=True)
 
     def schedule(self):
         """The installed schedule's text, whichever scheduler this OS uses."""
@@ -1675,6 +1692,7 @@ class Scheduling(FactoryCase):
     def test_a_switched_off_run_watches_but_retries_nothing(self):
         # the schedule keeps ticking while the switch is off, and a retry
         # merges, so the switch has to stop it like any other work
+        self.write_config(LIV_FACTORY_ENABLED=False)
         self.commit({".claude/liv-factory.json": self.config.read_text()}, "config")
         for role in ("factory-implementer", "factory-reviewer"):
             self.commit({f".claude/agents/{role}.md": "---\nname: x\n---\n"}, role)
@@ -1684,7 +1702,6 @@ class Scheduling(FactoryCase):
         checked = self.state / "liv-factory" / "owner-repo" / "issues" / "7" / "checked.json"
         checked.parent.mkdir(parents=True)
         checked.write_text(json.dumps({"issue": 7, "pr": 42, "category": "bug"}))
-        self.set_routes({"repos/{owner}/{repo}/actions/variables/LIV_FACTORY": {"value": "off"}})
         code, _, err = self.factory(f'here="{self.fake}"\nrun')
         self.assertEqual(code, 0, err)
         self.assertIn("watch", (self.bin / "merge.log").read_text())
@@ -1698,11 +1715,17 @@ class Scheduling(FactoryCase):
         self.assertNotIn("PATCH", self.gh_log.read_text())
         self.assertEqual(self.schedule(), "")
 
-    def test_start_switches_on_turns_merging_on_and_schedules_runs(self):
+    def test_start_refuses_while_the_config_is_not_enabled(self):
+        self.write_config(LIV_FACTORY_ENABLED=False)
+        code, _, err = self.start()
+        self.assertEqual(code, 1)
+        self.assertIn('"LIV_FACTORY_ENABLED": true', err)
+        self.assertFalse((self.bin / "merge.log").exists())
+        self.assertEqual(self.schedule(), "")
+
+    def test_start_turns_merging_on_and_schedules_runs(self):
         code, _, err = self.start()
         self.assertEqual(code, 0, err)
-        self.assertIn("-X PATCH repos/{owner}/{repo}/actions/variables/LIV_FACTORY -f value=on",
-                      self.gh_log.read_text())
         self.assertEqual((self.bin / "merge.log").read_text(), "resume\n")
         schedule = self.schedule()
         self.assertIn("com.liv-factory.owner-repo", schedule)
@@ -1721,19 +1744,18 @@ class Scheduling(FactoryCase):
     def test_resume_works_on_a_machine_that_never_ran_the_factory(self):
         # 0.7.0's start died here: resume appended to merges.jsonl in a state
         # directory nothing had created yet
-        self.set_routes({"PATCH repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING":
-                         {"value": "on"}})
+        self.set_routes({"PATCH repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING_ENABLED":
+                         {"value": "true"}})
         self.assertFalse((self.state / "liv-factory").exists())
         code, _, err = self.call("merge.sh", "resume")
         self.assertEqual(code, 0, err)
         log = self.state / "liv-factory" / "owner-repo" / "merges.jsonl"
         self.assertEqual(json.loads(log.read_text())["event"], "resumed")
 
-    def test_stop_switches_off_and_removes_the_schedule(self):
+    def test_stop_removes_the_schedule(self):
         self.start()
         code, _, err = self.factory("stop")
         self.assertEqual(code, 0, err)
-        self.assertIn("-f value=off", self.gh_log.read_text())
         self.assertNotIn("com.liv-factory.owner-repo", self.schedule())
 
 
@@ -1804,6 +1826,19 @@ class SendBack(FactoryCase):
 
     def test_a_usage_limit_stops_the_queue(self):
         self.assertEqual(self.send_back(agent_exit=4), 2)
+
+    def test_the_prompt_names_the_exact_check_commands(self):
+        # the agent iterates on the same commands the factory reruns, so a
+        # check it saw pass is one the factory sees pass
+        self.write_config(checks={"tests": "uv run pytest --cov", "lint": "uv run ruff check .",
+                                  "benchmark": "make bench"})
+        self.factory(f'prompt_for 101 bug "{self.issue_dir}/p"')
+        prompt = (self.issue_dir / "p").read_text()
+        self.assertIn("- tests: `uv run pytest --cov`", prompt)
+        self.assertIn("- lint: `uv run ruff check .`", prompt)
+        self.assertIn("fix until every one passes", prompt)
+        # the benchmark is the performance proof, not a check run_checks reruns
+        self.assertNotIn("make bench", prompt)
 
     def test_the_repair_prompt_still_names_the_checks(self):
         self.factory(f'prompt_for 101 bug "{self.issue_dir}/p" "FAILED test_x"')
@@ -1912,7 +1947,7 @@ class Merging(FactoryCase):
     def merge_routes(self, **overrides):
         routes = {
             "repos/{owner}/{repo}": {**REPO_ROUTE, "private": False},
-            "repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING": {"value": "on"},
+            "repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING_ENABLED": {"value": "true"},
             "repos/{owner}/{repo}/pulls/42": {
                 "state": "open", "draft": False, "body": "Closes #101",
                 "head": {"ref": "fix/issue-101", "sha": self.head,
@@ -1981,12 +2016,12 @@ class Merging(FactoryCase):
 
     def test_merging_paused_stops_the_merge(self):
         self.merge_routes(**{
-            "repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING": {"value": "paused"}})
+            "repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING_ENABLED": {"value": "false"}})
         self.refuses("merging is paused")
 
     def test_an_unreadable_pause_switch_stops_the_merge(self):
         self.merge_routes(**{
-            "repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING": None})
+            "repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING_ENABLED": None})
         self.refuses("merging is paused")
 
     def test_a_pr_whose_ci_failed_is_not_merged(self):
@@ -2145,8 +2180,8 @@ class RevertOnRed(FactoryCase):
         routes = {
             "repos/{owner}/{repo}": REPO_ROUTE,
             f"repos/{{owner}}/{{repo}}/commits/{self.bad}/check-runs": state,
-            "repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING": {"value": "on"},
-            "PATCH repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING": {"value": "paused"},
+            "repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING_ENABLED": {"value": "true"},
+            "PATCH repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING_ENABLED": {"value": "false"},
             "POST repos/{owner}/{repo}/pulls": {"html_url": "https://github.com/owner/repo/pull/99"},
             # the listing the revert reads back to learn its own PR number
             "repos/{owner}/{repo}/pulls": [
@@ -2252,7 +2287,7 @@ class RevertOnRed(FactoryCase):
 
     def test_a_pause_that_cannot_be_written_still_holds(self):
         self.watch_routes(self.RED, **{
-            "PATCH repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING": None})
+            "PATCH repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING_ENABLED": None})
         _, _, err = self.watch()
         self.assertIn("COULD NOT WRITE", err)
         self.assertTrue((self.state / "liv-factory" / "owner-repo" / "merging-paused").exists())
@@ -2265,9 +2300,8 @@ class RevertOnRed(FactoryCase):
         # undoing a bad merge is not work the factory's switch governs
         self.set_routes({
             "repos/{owner}/{repo}": REPO_ROUTE,
-            "repos/{owner}/{repo}/actions/variables/LIV_FACTORY": {"value": "off"},
             f"repos/{{owner}}/{{repo}}/commits/{self.bad}/check-runs": self.RED,
-            "PATCH repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING": {"value": "paused"},
+            "PATCH repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING_ENABLED": {"value": "false"},
             "POST repos/{owner}/{repo}/pulls": {"html_url": "https://github.com/owner/repo/pull/99"},
         })
         code, _, err = self.watch()
@@ -2277,11 +2311,11 @@ class RevertOnRed(FactoryCase):
     def test_the_owner_resumes_with_one_command(self):
         self.set_routes({
             "repos/{owner}/{repo}": REPO_ROUTE,
-            "PATCH repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING": {"value": "on"},
+            "PATCH repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING_ENABLED": {"value": "true"},
         })
         code, out, err = self.call("merge.sh", "resume")
         self.assertEqual(code, 0, err)
-        self.assertIn("on", out)
+        self.assertIn("true", out)
         self.assertEqual(self.events()[-1], "resumed")
 
 

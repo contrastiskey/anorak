@@ -118,18 +118,20 @@ account.
 
 3. **Run its setup** in the repo with `/liv-factory:setup`. It writes the
    config (`.claude/liv-factory.json`), two agent definitions and the agent's
-   deny rules, and creates the labels and both switches, turned off. Merge
-   those files to the default branch: the factory reads its rules from there,
-   never from a pull request.
+   deny rules, and creates the labels and the merge switch, turned off. Every
+   setting lives in that config, so tweak it there and commit it. Merge those
+   files to the default branch: the factory reads its rules from there, never
+   from a pull request.
 
 4. **Pass the gate, then start.** Setup ends with a table where every row
-   must read `pass`. Once all of them do, it offers to start. To do it
+   must read `pass`. Once all of them do, set `"LIV_FACTORY_ENABLED": true` in the config,
+   merge it, and setup offers to start. To do it
    yourself, from the repo's folder:
 
    ```bash
    F=$(ls -d ~/.claude/plugins/cache/let-it-vibe/liv-factory/*/scripts | sort -V | tail -1)
    bash "$F/check-setup.sh"     # the gate
-   bash "$F/factory.sh" start   # switch on, and run every 10 minutes (launchd or cron)
+   bash "$F/factory.sh" start   # run every 10 minutes (launchd or cron)
    ```
 
 5. **Label issues** `agent-ready` plus one of `bug`, `maintenance`,
@@ -155,8 +157,8 @@ the config.
 ```bash
 bash "$F/factory.sh" report            # switch, merging, spend, each issue's outcome
 bash "$F/merge.sh" resume              # turn merging back on after a revert
-bash "$F/factory.sh" stop              # switch off and remove the schedule
-gh variable set LIV_FACTORY --body off # stop it from anywhere
+bash "$F/factory.sh" stop              # remove this machine's schedule
+                                       # "LIV_FACTORY_ENABLED": false on the default branch stops it everywhere
 pkill -f liv-factory                   # cut off a run mid-issue
 ```
 

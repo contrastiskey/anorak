@@ -121,13 +121,13 @@ else
 fi
 
 # the switch, which exists before anything can be turned on
-switch=$(jq -r '.switch_variable // "LIV_FACTORY"' "$config" 2>/dev/null)
-if value=$(gh api "repos/{owner}/{repo}/actions/variables/${switch:-LIV_FACTORY}" --jq .value 2>&1); then
-  report pass switch "$switch is '$value'"
-elif grep -qi 'not found\|404' <<<"$value"; then
-  report missing switch "$switch does not exist (setup creates it as 'off')"
+if [ ! -f "$config" ]; then
+  : # already reported above
+# not jq -e, whose exit status takes a real false for a failure
+elif value=$(jq -r '.LIV_FACTORY_ENABLED | select(type == "boolean")' "$config" 2>/dev/null) && [ -n "$value" ]; then
+  report pass switch "LIV_FACTORY_ENABLED is $value"
 else
-  report unknown switch "$(gh_err "$value")"
+  report missing switch "$config has no boolean LIV_FACTORY_ENABLED (setup writes it as false)"
 fi
 
 # the agent's credentials: a token of its own, or the owner's. Neither is a

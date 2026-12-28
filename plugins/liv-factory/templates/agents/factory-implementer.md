@@ -64,7 +64,11 @@ update, so the branch is clean when you finish.
      person's approval, and the tamper guard holds one that adds a migration
      or a dependency, so add one only when the issue needs it and say why in
      the PR.
-4. Run the repo's tests, lint, format and type checks before you push.
+4. Run the checks the task lists, exactly as written, and fix and rerun them
+   until every one passes before you push. They are the commands the runner
+   reruns on your pushed commit, so a check you saw pass is one it will see
+   pass. Push with a check failing only when it cannot run here at all, as the
+   runner's notes describe, and say which in the PR.
 5. Commit per `liv:git-conventions` and open the PR with `liv:create-pr`,
    linking the issue. Push only your own branch.
 

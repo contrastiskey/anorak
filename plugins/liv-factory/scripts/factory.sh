@@ -1,8 +1,8 @@
 #!/bin/bash
 # Works through the agent-ready issues of the repo it is run in, one at a time,
 # and takes each one to a checked pull request, merged when merging is on.
-#   factory.sh start                           # switch on, merge, run every 10 minutes
-#   factory.sh stop                            # switch off and drop the schedule
+#   factory.sh start                           # merge, and run every 10 minutes
+#   factory.sh stop                            # drop the schedule
 #   factory.sh run [--issue <n>] [--dry-run]   # the queue, or one issue
 #   factory.sh report                          # one list of where everything is
 #   factory.sh status                          # whether the factory is on
@@ -63,16 +63,13 @@ trust_config() {
 
 # ------------------------------------------------------------- the switch
 
-# switched_on: the repository variable is the one switch, and it is checked
-# before every issue. Unreadable, unset or anything but "on" means off, so
-# losing the network stops the factory instead of freeing it.
+# switched_on: LIV_FACTORY_ENABLED in the config is the one switch, and it is checked
+# before every issue. A run reads the default branch's copy, so it takes a
+# merged commit to turn on. Unreadable, unset or anything but true means off.
 switched_on() {
-  local name value
-  name=$(setting .switch_variable LIV_FACTORY)
-  value=$(gh api "repos/{owner}/{repo}/actions/variables/$name" --jq .value 2>/dev/null) || {
-    say "switch: cannot read $name — the factory stays off"; return 1; }
-  [ "$value" = on ] || { say "switch: $name is '$value' — the factory is off"; return 1; }
-  return 0
+  # compared, not read with //, which would take a real false for absent
+  jq -e '.LIV_FACTORY_ENABLED == true' "$FACTORY_CONFIG" >/dev/null 2>&1 || {
+    say "switch: LIV_FACTORY_ENABLED is not true in $FACTORY_CONFIG — the factory is off"; return 1; }
 }
 
 # ------------------------------------------------------------- the budget
@@ -337,6 +334,14 @@ prompt_for() {  # prompt_for <issue> <category> <file> [failing output] [what fa
   {
     printf 'Implement issue #%s, which is labelled %s.\n\n' "$issue" "$category"
     printf 'You are on branch %s, cut from the default branch.\n\n' "$(branch_for "$issue")"
+    # the exact commands run_checks reruns on the pushed commit, so the agent's
+    # own loop and the factory's evidence are the same checks
+    printf 'The factory reruns these checks on your pushed commit, exactly as written.\n'
+    printf 'Run them in your worktree and fix until every one passes before you push:\n\n'
+    jq -r '.checks | to_entries[]
+           | select((.key | IN("tests", "lint", "format", "types", "smoke")) and .value != null)
+           | "- " + .key + ": `" + .value + "`"' "$FACTORY_CONFIG" 2>/dev/null
+    printf '\n'
     if [ -n "$failures" ]; then
       printf 'A previous run of this issue %s. This is the one\n' "$what"
       printf 'repair attempt: read the output below, fix the cause, and push to\n'
@@ -533,6 +538,16 @@ check_and_review() (
     record "$issue" blocked "$category" "$(jq -r '[.findings[] | select(.severity == "blocking") | .claim] | join("; ")' <<<"$json")" "$pr"
     return 1
   fi
+  # Over the size limits: the work is checked and reviewed, but a person merges
+  # it. No checked.json, so nothing here or in retry_checked merges it.
+  local big
+  if big=$(too_big "$merge_base" "$head"); then
+    big=$(paste -sd ';' - <<<"$big")
+    rm -f "$dir/checked.json"
+    set_status "$head" success "checked, too big to merge unattended ($big)"
+    record "$issue" held "$category" "checked and reviewed, too big to merge unattended: $big" "$pr"
+    return 1
+  fi
   set_status "$head" success "checked: $proof"
   record "$issue" checked "$category" "$proof" "$pr"
   # What a merge may rely on, and the commits it was true for. merge.sh checks
@@ -672,23 +687,18 @@ remove_schedule() {
   say "schedule: removed"
 }
 
-# set_variable <name> <value>: a repository variable, created if it is missing
-set_variable() {
-  gh api -X PATCH "repos/{owner}/{repo}/actions/variables/$1" -f value="$2" >/dev/null 2>&1 ||
-    gh api "repos/{owner}/{repo}/actions/variables" -f name="$1" -f value="$2" >/dev/null 2>&1
-}
-
 # ----------------------------------------------------------------- commands
 
 # start: the owner's one command. The gate has to pass first, because a
-# schedule makes every later run unattended. Merging comes on with it, unless
-# a revert paused it: that pause is the owner's to clear with merge.sh resume.
+# schedule makes every later run unattended, and the config has to be enabled.
+# Merging comes on with it, unless a revert paused it: that pause is the
+# owner's to clear with merge.sh resume.
 start() {
   local gate
   gate=$(bash "$here/check-setup.sh" 2>&1) || {
     printf '%s\n' "$gate" >&2; say "start: the setup gate does not pass — nothing switched on"; return 1; }
-  set_variable "$(setting .switch_variable LIV_FACTORY)" on || {
-    say "start: cannot write the switch"; return 1; }
+  switched_on || {
+    say "start: set \"LIV_FACTORY_ENABLED\": true in $FACTORY_CONFIG and merge it to the default branch — nothing scheduled"; return 1; }
   if [ -f "$(state_dir)/merging-paused" ]; then
     say "start: merging stays paused after a revert ($(cat "$(state_dir)/merging-paused")) — run merge.sh resume once you have looked"
   else
@@ -698,9 +708,9 @@ start() {
   install_schedule
 }
 
+# stop: this machine's schedule. LIV_FACTORY_ENABLED: false on the default branch is
+# what keeps every machine off.
 stop() {
-  set_variable "$(setting .switch_variable LIV_FACTORY)" off ||
-    say "stop: cannot write the switch — set it off in the repo's settings"
   remove_schedule
 }
 
@@ -761,9 +771,8 @@ report() {
   local dir; dir="$(state_dir)/issues"
   printf 'liv-factory — %s\n' "$(gh api repos/{owner}/{repo} --jq .full_name 2>/dev/null)"
   if switched_on 2>/dev/null; then printf 'switch: on\n'; else printf 'switch: off\n'; fi
-  local pause_name pause_value
-  pause_name=$(setting .merge.pause_variable LIV_FACTORY_MERGING)
-  pause_value=$(gh api "repos/{owner}/{repo}/actions/variables/$pause_name" --jq .value 2>/dev/null)
+  local pause_value
+  pause_value=$(gh api "repos/{owner}/{repo}/actions/variables/LIV_FACTORY_MERGING_ENABLED" --jq .value 2>/dev/null)
   printf 'merging: %s\n' "${pause_value:-paused (unreadable)}"
   printf 'spent today: $%s of $%s\n' "$(spent)" "$(setting .limits.usd_per_day 20)"
   if [ -f "$(merge_log)" ]; then
