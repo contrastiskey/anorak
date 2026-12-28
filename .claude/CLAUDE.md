@@ -395,8 +395,9 @@ hook cuts or leaves alone, that the format hook is a no-op without a
 formatter config and, after a Bash command, formats the files the working tree
 changed and leaves committed ones alone (an edit made through a shell script
 once reached CI unformatted in eetc-utils), and
-what the setup's `check-index.sh` reports in a temp git repo and when the Stop
-hook that runs it blocks. They also cover `check-readiness.sh`, which is not a
+what the setup's `check-index.sh` reports in a temp git repo (including a
+Feature Map path that is gone, which must not count towards the File Index)
+and when the Stop hook that runs it blocks. They also cover `check-readiness.sh`, which is not a
 hook: what it reports in temp repos for a fully configured Python project, an
 empty repo and the Django, Go and Rust paths, which configured checks it
 says a workflow doesn't run (following the Makefile targets the workflow calls),
@@ -412,7 +413,7 @@ Skill trigger evals (`plugins/liv/evals/`, run with `claude plugin eval`,
 which only looks for cases below the plugin):
 
 ```bash
-plugins/liv/evals/run.sh                                   # all 29 cases × 3 runs
+plugins/liv/evals/run.sh                                   # all 30 cases × 3 runs
 plugins/liv/evals/run.sh --case rust-code-style --runs 1   # one case, one run
 plugins/liv/evals/run.sh --case 'unattended-*' --runs 1    # one glob, not a list
 ```
@@ -443,7 +444,9 @@ say "trust it, even to check nothing was missed" before the closing `**/*`
 sweep stopped.
 `codebase-overview-navigation` scaffolds a small project with an overview in
 the setup template's format and checks that Claude finds a file through its
-File Index, without Glob or Grep. `correct` scaffolds a package with `ruff`
+File Index, without Glob or Grep. `feature-map-navigation` does the same for an
+app's `features.md`: the issue says "the left sidebar", the code says
+`NavRail`, and only the map joins them. `correct` scaffolds a package with `ruff`
 configured but `E722` off and two bare `except:` clauses, one of them in the
 file the prompt corrects: it carries no CLAUDE.md rule, so it checks that the
 skill's own description fires on a correction.

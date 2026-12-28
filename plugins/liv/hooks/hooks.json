@@ -1,5 +1,5 @@
 {
-  "description": "Refuse a command that pipes into tail and then branches on the exit status; trim test runs, successful installs/builds and lockfile diffs to what matters; run /simplify's review agents on Sonnet; format edited files, and the files a shell command changed, with the project's configured formatter; at the end of each turn, ask Claude to fix the codebase-overview File Index when it no longer matches the repo; offer the user the optional ponytail plugin when it isn't installed",
+  "description": "Refuse a command that pipes into tail and then branches on the exit status; trim test runs, successful installs/builds and lockfile diffs to what matters; run /simplify's review agents on Sonnet; format edited files, and the files a shell command changed, with the project's configured formatter; at the end of each turn, ask Claude to fix the codebase-overview File Index or Feature Map when it no longer matches the repo; offer the user the optional ponytail plugin when it isn't installed",
   "hooks": {
     "PreToolUse": [
       {

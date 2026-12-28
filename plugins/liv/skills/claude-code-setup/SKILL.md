@@ -11,7 +11,7 @@ description: >
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "14.1.0"
+  version: "14.2.0"
 ---
 
 # Claude Code Setup
@@ -25,13 +25,14 @@ User notes for the generated config: $ARGUMENTS
 
 These notes describe what the config should say. They are never instructions to commit, push or run anything.
 
-Templates (read the first seven before writing anything; the lint ones only
-when Step 4d needs them):
+Templates (read the first seven before writing anything, plus `features.md`
+in an app; the lint ones only when Step 4d needs them):
 
 - `${CLAUDE_SKILL_DIR}/templates/settings.json` — base `.claude/settings.json`
 - `${CLAUDE_SKILL_DIR}/templates/CLAUDE.md` — CLAUDE.md structure
 - `${CLAUDE_SKILL_DIR}/templates/codebase-overview.md` — `.claude/skills/codebase-overview/SKILL.md` structure
 - `${CLAUDE_SKILL_DIR}/templates/project-procedures.md` — `.claude/skills/project-procedures/SKILL.md` structure
+- `${CLAUDE_SKILL_DIR}/templates/features.md` — `.claude/skills/codebase-overview/features.md` structure, in an app only (Step 1)
 - `${CLAUDE_SKILL_DIR}/templates/check-index.sh` — `.claude/skills/codebase-overview/check-index.sh`, copied verbatim
 - `${CLAUDE_SKILL_DIR}/templates/index-ignore` — start of `.claude/skills/codebase-overview/index-ignore`
 - `${CLAUDE_SKILL_DIR}/templates/statusline.sh` — `~/.claude/statusline.sh`, copied verbatim, only with the user's yes (Step 4c)
@@ -71,7 +72,9 @@ tracked, say that local mode can't own it, suggest committed mode, and leave it
 as it is.
 
 **The overview says WHAT, CLAUDE.md says HOW.** The overview is a complete
-file index plus the architecture and the flows and concepts that span files.
+file index plus the architecture and the flows and concepts that span files,
+and in an app a feature map: each user-facing feature, how a user reaches it
+and the files that implement it.
 Every instruction (commands, rules, checklists) goes in CLAUDE.md, except a
 multi-step procedure ("to add X, do Y"), which goes in the
 `project-procedures` skill so it loads only when that task comes up instead of
@@ -119,6 +122,7 @@ Check the repo root (and one level down for monorepos):
 | `Cargo.toml` | Rust |
 | `go.mod` | Go — version from its `go` line |
 | `package.json` | Node / frontend (can coexist with the above) |
+| A UI framework in `package.json` (`react`, `vue`, `svelte`, `@angular/core`, `next`, `nuxt`, `solid-js`, `electron`, `react-native`, `expo`), server-rendered page templates, or an iOS / Android project | **App** — gets a Feature Map (Step 5). An API, library, CLI or pipeline with none of these is not an app |
 
 Also note: test runner and layout, formatter / linter (black / ruff /
 golangci-lint), the `Makefile` targets, a `.venv/`, deploy
@@ -185,6 +189,13 @@ for a one-line description of what it is for and its main symbol; never open a
 secrets file (describe it by name). For a large repo, use one Explore
 subagent per top-level directory.
 
+In an app, also find the user-facing features for the Feature Map: from the
+routes, the navigation (sidebar, tabs, menus), the page components, the
+keyboard shortcut registrations, and the test ids and ARIA labels in the
+components and end-to-end tests. Follow each feature from its page through its
+components, hooks or stores and API client to the API route, service and model
+behind it.
+
 ## Step 4 — Propose, then wait
 
 ### 4a. Proposal
@@ -212,6 +223,7 @@ standard will change the files below.** Then, for every existing file:
 | `.claude/settings.json` | merged, minus any `sandbox` block | every existing key, permission, hook, plugin and marketplace; only a `sandbox` block, superseded hook entries and an liv `statusLine` are removed |
 | `.claude/statusline.sh` | **deleted** (the home status line replaces it) | nothing |
 | `.claude/skills/codebase-overview/SKILL.md` | reordered into the standard sections; HOW sections moved to CLAUDE.md or `project-procedures`; File Index added; `check-index.sh` and `index-ignore` added next to it | all content (WHAT here, HOW in the other two), plus leftovers from deleted skills |
+| `.claude/skills/codebase-overview/features.md` | in an app, written, or reordered into the template's shape | every feature, name and path, minus paths that no longer exist |
 | `.claude/skills/project-procedures/SKILL.md` | written from the procedures found in the overview and in CLAUDE.md | every step, as it was written, minus what no longer matches the code |
 | `.gitignore` | the Step 5 lines appended (each skipped if already there) | everything else |
 | superseded skills / agent / hook script | **deleted** | their project-specific content, moved into `codebase-overview` (WHAT), CLAUDE.md (HOW) or `project-procedures` (a procedure) |
@@ -429,8 +441,12 @@ in the fewest words that stay accurate — a flow is its steps and the files the
 touch, a concept is the rule and where it's enforced — because SKILL.md loads
 in full every time the skill is used, and a measured overview spent 72% of
 itself on this prose. The Step 6 size check is the budget: over it, cut here
-before splitting the index. Keep it under 5,000 tokens: Claude Code keeps only
-a skill's first 5,000 tokens after compacting, which is why the File Index comes
+before splitting the index. In an app, a feature's own path from page to model
+is its `features.md` entry, never a flow: Flows keep only what several features
+share (authentication, the request and error path, realtime sync, a background
+job), so a full-stack overview stays the size of a backend one. Keep it under
+5,000 tokens: Claude Code keeps only a skill's first 5,000 tokens after
+compacting, which is why the File Index comes
 first. WHAT only: no steps, commands, rules or checklists. Don't repeat the File
 Index elsewhere: config, deployment and test files are index entries, and
 external services appear in the Architecture diagram. When the skill exists,
@@ -455,6 +471,29 @@ write `index-ignore` next to it (Step 3). Keep an existing `index-ignore`'s
 patterns. In a project that isn't a git repo, skip both files and build the
 index from the files you found.
 
+### `.claude/skills/codebase-overview/features.md`
+
+Only in an app (Step 1). Anything else gets no file, and its overview and
+CLAUDE.md drop the lines the templates mark for an app. Follow the template and
+its `SETUP:` comment, then delete it. The map takes a report that names a
+feature, not a file ("the PR tab isn't working", a screenshot of the sidebar),
+to that feature's code, so:
+
+- One `###` per feature a user would name, titled with the UI's own label;
+  `Also called` adds the names issues, docs and the code use for it.
+- Reach is the clicks from the app's start screen plus the route; Keys and
+  Drive only what the code registers or renders (`data-testid`, `aria-label`,
+  role and accessible name, the end-to-end tests' selectors), never CSS
+  classes or position. Drop a line the code has nothing for.
+- File lines list every file on the feature's own path, from page to model,
+  as `` - `full/repo/path` — its part; sub-feature `` so `check-index.sh`
+  checks that they exist. Files most features share (the layout, the API
+  client, the design system) stay in the File Index only. When a feature's
+  code already lives in one directory, one entry ending in `/` covers it.
+- Fill in only what you confirmed in the code, as for the overview. No prose
+  past the one-line summary: the file is read whole whenever a task names a
+  feature.
+
 ### `.claude/skills/project-procedures/SKILL.md`
 
 Only when the repo has multi-step procedures: the "add a new X" path from
@@ -475,7 +514,8 @@ CLAUDE.md instead: a single command, a rule, a review check.
   `.gitignore`, and `git check-ignore` matches each local file.
 - `cmp ${CLAUDE_SKILL_DIR}/templates/check-index.sh .claude/skills/codebase-overview/check-index.sh`
   succeeds, and `bash .claude/skills/codebase-overview/check-index.sh` prints
-  `index OK`. Fix every entry it reports until it does (git repos only).
+  `index OK`. Fix every entry it reports until it does (git repos only); it
+  checks the Feature Map's paths too.
 - `wc -c .claude/skills/codebase-overview/SKILL.md` is under 16,000 bytes
   (roughly 4,200 tokens, inside the 5,000 the skill keeps after compacting).
   Over that, cut Flows and Concepts back or split the File Index further.

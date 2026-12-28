@@ -18,6 +18,10 @@ jump straight to implementation.
 Whatever the task's size, load `codebase-overview` before you Glob or Grep for
 where something lives: its File Index names every file in the repo. Search only
 for what the index doesn't name, such as a call site or a symbol inside a file.
+<!-- APP ONLY: keep the next sentence when the overview has a features.md. -->
+When a task names a feature rather than a file — an issue, feedback or a
+screenshot ("the sidebar is laggy") — read the overview's `features.md` first,
+find the feature by the name the task uses, and open the files it lists.
 
 **2. Assess a suggested approach before you implement it**
 When an issue, a ticket or a detailed prompt says *how* to solve something,
@@ -94,6 +98,11 @@ check that would have caught it — a type or API, a lint rule, a test or a hook
 Its File Index lists every file: when you add, remove, or rename one, update
 its entry. `bash .claude/skills/codebase-overview/check-index.sh` reports what
 is missing or stale (the liv plugin also runs it when you finish a turn).
+<!-- APP ONLY: keep the next sentence when the overview has a features.md. -->
+Its Feature Map (`features.md`) lists each feature's files and how a user
+reaches it: update the feature's entry when you add, move or remove one of its
+files, or change its navigation, shortcuts or test ids (the check reports only
+paths that no longer exist).
 When a change reshapes a layer, module, data flow, external dependency,
 environment variable, or test setup, update the overview's other sections too.
 The overview says only what exists and where; commands, testing rules and

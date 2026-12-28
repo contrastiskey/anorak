@@ -466,6 +466,19 @@ class CheckOverviewIndex(unittest.TestCase):
         self.index("tests/", file="index-tests.md", heading="## File Index: tests/\n\n")
         self.assertEqual(self.check(), (0, "index OK (4 files)\n"))
 
+    def test_feature_map_paths_must_exist_but_do_not_cover_files(self):
+        self.index("app/main.py", "tests/")
+        self.index("app/main.py", "app/", "app/gone.py", "web/", file="features.md", heading="## Feature Map\n\n")
+        code, out = self.check()
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "feature map path not in repo: app/gone.py\nfeature map path not in repo: web/\n"
+                              "missing from index: app/models.py\n")
+
+    def test_hook_reports_a_stale_feature_map_path(self):
+        self.index("app/", "tests/")
+        self.index("app/gone.py", file="features.md", heading="## Feature Map\n\n")
+        self.assertIn("feature map path not in repo: app/gone.py", json.loads(self.stop())["reason"])
+
     def stop(self, session="s1", active=False):
         payload = {"session_id": session, "hook_event_name": "Stop", "stop_hook_active": active}
         return run_hook("check-overview-index.sh", payload, env={"TMPDIR": self.tmp, "CLAUDE_PROJECT_DIR": str(self.repo)})
