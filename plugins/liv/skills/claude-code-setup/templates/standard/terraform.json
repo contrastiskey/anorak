@@ -1,0 +1,10 @@
+{
+  "lint": {"tool": "tflint", "template": "lint/tflint.hcl"},
+  "require": [
+    {"item": "format", "want": "terraform fmt -check -recursive", "pattern": "terraform fmt"},
+    {"item": "types", "want": "terraform validate", "pattern": "terraform validate"},
+    {"item": "tests", "want": "terraform test", "pattern": "terraform test"},
+    {"item": "security", "want": "trivy config (or checkov)", "pattern": "trivy|tfsec|checkov"}
+  ],
+  "ci": ["terraform fmt -check -recursive", "terraform init -backend=false && terraform validate", "tflint --init && tflint --recursive", "terraform test", "trivy config ."]
+}

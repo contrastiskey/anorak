@@ -1,0 +1,10 @@
+{
+  "coverage": 80,
+  "lint": {"tool": "clippy", "template": "lint/cargo-lints.toml"},
+  "require": [
+    {"item": "lint", "want": "cargo clippy --all-targets -- -D warnings", "pattern": "clippy.*-D *warnings|RUSTFLAGS.*-D *warnings"},
+    {"item": "format", "want": "cargo fmt --check", "pattern": "cargo fmt"},
+    {"item": "coverage", "want": "cargo llvm-cov", "pattern": "llvm-cov"}
+  ],
+  "ci": ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings", "cargo llvm-cov --fail-under-lines 80"]
+}

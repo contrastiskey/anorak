@@ -1,0 +1,7 @@
+{
+  "lint": {"tool": "yamllint", "template": "lint/yamllint.yml"},
+  "require": [
+    {"item": "ci", "want": "yamllint in CI", "pattern": "yamllint"}
+  ],
+  "ci": ["yamllint ."]
+}

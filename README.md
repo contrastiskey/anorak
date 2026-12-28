@@ -67,7 +67,11 @@ claude plugin install ponytail@ponytail
 
 2. **Accept what the readiness audit offers**, or skip it. Setup ends by
    checking for tests, coverage, lint, format, type checks, CI and the
-   overview. It offers each missing piece as its own yes or no.
+   overview, and compares each with its stack's standard (Python, Rust, Go,
+   TypeScript and Terraform each have one: coverage minimum, lint rules, formatter, type
+   checker strictness, a security scanner such as bandit or gosec, CI steps; any repo with YAML or SQL files also gets
+   yamllint's or SQLFluff's). It offers each missing piece and each
+   difference as its own yes or no.
 
 3. **Optional: share the plugin with your team.** Commit this to the project's
    `.claude/settings.json`, and everyone who trusts the repo is prompted to

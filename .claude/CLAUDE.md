@@ -401,7 +401,23 @@ and when the Stop hook that runs it blocks. They also cover `check-readiness.sh`
 hook: what it reports in temp repos for a fully configured Python project, an
 empty repo and the Django, Go and Rust paths, which configured checks it
 says a workflow doesn't run (following the Makefile targets the workflow calls),
-and that its `--json` output matches its text report. The audit never calls `gh`, so no test touches the
+that its `--json` output matches its text report, and how it compares a repo
+with its stack's standard (`templates/standard/<stack>.json`): a Python repo
+at the standard reports no differences, one below it reports each one, and
+each stack's lint template copied as the config reports nothing until it is
+loosened. `yaml` and `sql` are standards too, applied to any repo that holds
+such a file, so nearly every repo with a workflow gets yamllint's. A `.tf` file
+makes a repo Terraform too, and the audit then takes `terraform test` (a
+`.tftest.hcl`) and `terraform validate` as its tests and type check, the way
+it takes `cargo check` for Rust. Each language standard but Rust's also names a
+security scanner (`require`'s `security` entry), checked in every repo of the stack
+because no readiness item carries it, and the tests check each one is met by
+its scanner. Rust has none by the owner's decision: clippy, which the standard
+already runs with `-D warnings`, is its code scanner, and dependency audits
+(cargo audit, npm audit, pip-audit) are a separate concern this audit leaves
+out for every stack. Each standard names its lint template rather than listing
+the rules, so the template stays the one list; a new stack with an existing
+linter is a new file, a new linter also needs a reader in `missing_rules`. The audit never calls `gh`, so no test touches the
 network.
 
 CI runs them on Linux only, by the owner's decision: a macOS job waited so

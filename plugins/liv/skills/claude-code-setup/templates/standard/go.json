@@ -1,0 +1,9 @@
+{
+  "coverage": 80,
+  "lint": {"tool": "golangci-lint", "template": "lint/golangci.yml"},
+  "require": [
+    {"item": "tests", "want": "go test -race", "pattern": "go test.*-race"},
+    {"item": "security", "want": "gosec (golangci-lint's gosec linter)", "pattern": "gosec|^  default: *all"}
+  ],
+  "ci": ["golangci-lint run", "go test -race -coverprofile=cover.out ./...", "go-test-coverage --config=.testcoverage.yml"]
+}

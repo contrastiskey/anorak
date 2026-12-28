@@ -1,0 +1,15 @@
+# Recommended yamllint config for any repo with YAML files. Save as
+# .yamllint.yml in the project root.
+# yamllint's default preset, with the changes GitHub Actions, Compose and
+# Kubernetes files need; every other rule stays as the preset sets it.
+#
+# Run: yamllint .
+extends: default
+
+rules:
+  document-start: disable  # workflow and compose files don't start with ---
+  truthy:
+    check-keys: false      # GitHub Actions' `on:` key
+  line-length:
+    max: 120
+    allow-non-breakable-inline-mappings: true  # long URLs and run: lines

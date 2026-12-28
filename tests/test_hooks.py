@@ -11,6 +11,7 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent / "plugins" / "liv"
 HOOKS = PLUGIN / "hooks"
+TEMPLATES = PLUGIN / "skills/claude-code-setup/templates"
 
 
 def run_hook(name, payload, env=None):
@@ -533,8 +534,18 @@ class CheckReadiness(unittest.TestCase):
             items = {}
             for line in result.stdout.splitlines():
                 status, item, detail = line.split(None, 2)
-                items[item] = (status, detail)
+                if status != "differs":
+                    items[item] = (status, detail)
         return result.returncode, items
+
+    def differences(self, *args):
+        """Returns [(item, detail)] for each difference from the stack's standard."""
+        result = subprocess.run(["bash", str(self.SCRIPT), *args], cwd=self.repo,
+                                capture_output=True, text=True)
+        if args == ("--json",):
+            return [(d["item"], d["detail"]) for d in json.loads(result.stdout)["differences"]]
+        return [tuple(line.split(None, 2)[1:]) for line in result.stdout.splitlines()
+                if line.startswith("differs ")]
 
     def status(self, *args):
         code, items = self.audit(*args)
@@ -567,6 +578,128 @@ class CheckReadiness(unittest.TestCase):
     def test_json_matches_the_text_report(self):
         self.python_project()
         self.assertEqual(self.audit("--json"), self.audit())
+        self.assertNotEqual(self.differences(), [])
+        self.assertEqual(self.differences("--json"), self.differences())
+
+    def test_python_project_at_the_standard_reports_no_differences(self):
+        self.python_project()
+        self.write("ruff.toml", (TEMPLATES / "lint/ruff.toml").read_text())
+        self.write(".yamllint.yml", (TEMPLATES / "lint/yamllint.yml").read_text())
+        self.write("pyproject.toml", "[tool.mypy]\nstrict = true\n"
+                                     "[tool.pytest.ini_options]\naddopts = '--cov=app --cov-fail-under=80'\n")
+        self.write(".github/workflows/ci.yml", "on:\n  pull_request:\njobs:\n  t:\n    steps:\n"
+                                               "      - run: ruff check . && ruff format --check .\n"
+                                               "      - run: mypy .\n      - run: pytest\n"
+                                               "      - run: yamllint .\n      - run: bandit -r app\n")
+        code, status = self.status()
+        self.assertEqual(set(status.values()), {"pass"})
+        self.assertEqual(self.differences(), [])
+        self.assertEqual(code, 0)
+
+    def test_python_project_below_the_standard_reports_each_difference(self):
+        self.python_project()
+        self.write("pyproject.toml", "[tool.ruff.lint]\nselect = ['E', 'F', 'B', 'W', 'I', 'N', 'UP', 'BLE', 'C4',\n"
+                                     "  'G', 'RET', 'SIM', 'T20', 'TID', 'TRY', 'S101', 'S113', 'TD']\n"
+                                     "ignore = ['D']\n[tool.mypy]\n[tool.black]\n"
+                                     "[tool.coverage.report]\nfail_under = 60\n")
+        self.assertEqual(self.differences(), [
+            ("coverage", "minimum 60 in pyproject.toml, standard 80"),
+            # D is ignored, so neither it nor D401 and D204 are offered
+            ("lint", "ruff is missing RUF (templates/lint/ruff.toml)"),
+            ("format", "ruff format not found (python standard)"),
+            ("types", "mypy or pyright in strict mode not found (python standard)"),
+            # S101 and S113 are two of bandit's rules, not all of them
+            ("security", "bandit (or ruff's S rules, which are bandit's) not found (python standard)"),
+            # the workflow makes it a YAML repo too
+            ("lint", "no yamllint config, standard yamllint (templates/lint/yamllint.yml)"),
+            ("ci", "yamllint in CI not found (yaml standard)"),
+        ])
+        self.assertEqual(self.audit()[0], 0)  # differences don't fail the audit
+
+    def test_lint_comparison_reads_each_stacks_config(self):
+        stacks = {  # stack: (project files, config, template, tool, loosened (old, new), what it reports)
+            "python": ({"pyproject.toml": "[project]\n"}, "ruff.toml", "ruff.toml", "ruff",
+                       ('"BLE",', ""), "BLE"),
+            "rust": ({}, "Cargo.toml", "cargo-lints.toml", "clippy", ('unwrap_used = "warn"', ""), "unwrap_used"),
+            "go": ({"go.mod": "module x\n"}, ".golangci.yml", "golangci.yml", "golangci-lint",
+                   ("- musttag", ""), "musttag"),
+            "typescript": ({"package.json": "{}", "tsconfig.json": "{}"}, "eslint.config.mjs",
+                           "eslint.config.mjs", "eslint", ("'default-case': 'error',", ""), "default-case"),
+            "yaml": ({"compose.yaml": "services: {}\n"}, ".yamllint.yml", "yamllint.yml", "yamllint",
+                     ("extends: default", "extends: relaxed"), "extends: default"),
+            "sql": ({"q.sql": "select 1\n"}, ".sqlfluff", "sqlfluff.cfg", "sqlfluff",
+                    ("rules = all", "rules = LT01"), "rules = all"),
+            "terraform": ({"main.tf": ""}, ".tflint.hcl", "tflint.hcl", "tflint",
+                          ('preset  = "all"', 'preset  = "recommended"'), "preset = all"),
+        }
+        for stack, (files, config, template, tool, (old, new), missing) in stacks.items():
+            with self.subTest(stack):
+                self.setUp()
+                for path, text in files.items():
+                    self.write(path, text)
+                text = (TEMPLATES / "lint" / template).read_text()
+                prefix = "[package]\nname = 'x'\n\n" if stack == "rust" else ""
+                self.write(config, prefix + text)
+                # a YAML config also brings the yaml standard's own line, which isn't this tool's
+                def ours():
+                    return [d for item, d in self.differences() if item == "lint" and d.startswith(tool)]
+
+                self.assertEqual(ours(), [])
+                self.assertIn(old, text)
+                self.write(config, prefix + text.replace(old, new))
+                self.assertEqual(ours(), [f"{tool} is missing {missing} (templates/lint/{template})"])
+
+    def test_terraform_project_at_the_standard_reports_no_differences(self):
+        self.write("main.tf", "")
+        self.write("tests/main.tftest.hcl", "")
+        self.write(".tflint.hcl", (TEMPLATES / "lint/tflint.hcl").read_text())
+        self.write(".yamllint.yml", (TEMPLATES / "lint/yamllint.yml").read_text())
+        self.write(".github/workflows/ci.yml", "on:\n  pull_request:\njobs:\n  t:\n    steps:\n"
+                                               "      - run: terraform fmt -check -recursive\n"
+                                               "      - run: terraform validate\n      - run: tflint --recursive\n"
+                                               "      - run: terraform test\n      - run: yamllint .\n"
+                                               "      - run: trivy config .\n")
+        items = self.audit()[1]
+        self.assertEqual((items["tests"], items["types"]), (("pass", "terraform test"), ("pass", "terraform validate")))
+        self.assertEqual(items["ci"], ("pass", ".github/workflows/ci.yml runs the tests on pull requests"))
+        self.assertEqual(self.differences(), [])
+        self.write(".github/workflows/ci.yml", "on:\n  pull_request:\njobs:\n  t:\n    steps:\n"
+                                               "      - run: terraform fmt -check -recursive\n"
+                                               "      - run: tflint --recursive\n"
+                                               "      - run: terraform test\n      - run: yamllint .\n"
+                                               "      - run: trivy config .\n")
+        self.assertEqual(self.differences(), [("types", "terraform validate not found (terraform standard)")])
+
+    def test_security_is_asked_of_every_language_and_met_by_its_scanner(self):
+        stacks = {  # stack: (project files, what meets it, what it reports without)
+            "python": ({"pyproject.toml": "[tool.ruff.lint]\nselect = ['E']\n"},
+                       {"pyproject.toml": "[tool.ruff.lint]\nselect = ['E', 'S']\n"}, "bandit"),
+            "go": ({"go.mod": "module x\n"}, {".golangci.yml": "linters:\n  enable:\n    - gosec\n"}, "gosec"),
+            "typescript": ({"package.json": "{}", "tsconfig.json": "{}"},
+                           {"package.json": '{"devDependencies": {"eslint-plugin-security": "3"}}'},
+                           "eslint-plugin-security"),
+            "terraform": ({"main.tf": ""}, {"Makefile": "check:\n\tcheckov -d .\n"}, "trivy"),
+        }
+        for stack, (files, fix, want) in stacks.items():
+            with self.subTest(stack):
+                self.setUp()
+                for path, text in files.items():
+                    self.write(path, text)
+                found = [d for item, d in self.differences() if item == "security"]
+                self.assertEqual(len(found), 1)
+                self.assertTrue(found[0].startswith(want) and found[0].endswith(f"({stack} standard)"), found)
+                for path, text in fix.items():
+                    self.write(path, text)
+                self.assertNotIn("security", dict(self.differences()))
+
+    def test_rust_asks_for_no_security_scanner_beyond_clippy(self):
+        self.write("Cargo.toml", "[package]\nname = 'x'\n")
+        self.assertNotIn("security", dict(self.differences()))
+
+    def test_sql_with_sqlfluffs_default_rules_meets_the_standard(self):
+        self.write("q.sql", "select 1\n")
+        self.write(".sqlfluff", "[sqlfluff]\ndialect = postgres\n")
+        self.assertEqual(self.differences(), [])
 
     def test_coverage_without_a_minimum_is_unknown(self):
         self.write("pyproject.toml", "[tool.pytest.ini_options]\naddopts = '--cov=app'\n")

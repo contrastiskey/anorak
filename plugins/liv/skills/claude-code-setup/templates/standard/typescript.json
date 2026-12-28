@@ -1,0 +1,13 @@
+{
+  "coverage": 80,
+  "lint": {"tool": "eslint", "template": "lint/eslint.config.mjs"},
+  "require": [
+    {"item": "tests", "want": "vitest", "pattern": "vitest"},
+    {"item": "format", "want": "prettier", "pattern": "prettier"},
+    {"item": "types", "want": "\"strict\": true in tsconfig.json", "pattern": "\"strict\" *: *true"},
+    {"item": "types", "want": "\"noUncheckedIndexedAccess\": true in tsconfig.json", "pattern": "\"noUncheckedIndexedAccess\" *: *true"},
+    {"item": "types", "want": "\"exactOptionalPropertyTypes\": true in tsconfig.json", "pattern": "\"exactOptionalPropertyTypes\" *: *true"},
+    {"item": "security", "want": "eslint-plugin-security", "pattern": "eslint-plugin-security"}
+  ],
+  "ci": ["npx eslint .", "npx prettier --check .", "npx tsc --noEmit", "npx vitest run --coverage"]
+}

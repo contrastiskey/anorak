@@ -11,7 +11,7 @@ description: >
 disable-model-invocation: true
 argument-hint: "[notes for the config, e.g. 'branching: commit on master']"
 metadata:
-  version: "14.2.0"
+  version: "14.3.0"
 ---
 
 # Claude Code Setup
@@ -38,6 +38,11 @@ in an app; the lint ones only when Step 4d needs them):
 - `${CLAUDE_SKILL_DIR}/templates/statusline.sh` — `~/.claude/statusline.sh`, copied verbatim, only with the user's yes (Step 4c)
 - `${CLAUDE_SKILL_DIR}/templates/lint/` — one recommended lint config per
   stack, copied verbatim, only with the user's yes for that file (Step 4d)
+- `${CLAUDE_SKILL_DIR}/templates/standard/` — one verification standard per
+  stack (`python`, `rust`, `go`, `typescript`, `terraform`.json), plus `yaml` and `sql`
+  for any repo holding `.yml` / `.yaml` or `.sql` files, whatever its language: the coverage minimum, the
+  lint template, the test runner, formatter, type-checker strictness and
+  security scanner it wants (`require`), and the CI commands (`ci`). Read by the audit, never copied
 
 Plus one script that stays in the plugin and is never copied into the project:
 `${CLAUDE_SKILL_DIR}/check-readiness.sh`, the readiness audit of Step 7.
@@ -273,7 +278,7 @@ standard for fewer tokens — but only for the rules that config turns on.
 
 **The stack already has a config for the template's tool** (`[tool.ruff]`,
 `ruff.toml`; `[lints.clippy]` in `Cargo.toml`; `.golangci.*`;
-`eslint.config.*`; `.tflint.hcl`): list each rule the template turns on that
+`eslint.config.*`; `.tflint.hcl`; `.yamllint*`; `.sqlfluff`): list each rule the template turns on that
 the config doesn't, by code with the template's comment (e.g. `S101 — no
 assert outside tests`). A rule counts as on when the config selects it or a
 prefix of it (`S` covers `S101`); with ruff installed, `ruff check
@@ -285,8 +290,8 @@ no recommended option:
 - **Add the missing rules** — add exactly those to the config's own selection,
   and change nothing else in it: ruff's `extend-select` (in `[tool.ruff.lint]`
   for `pyproject.toml`), entries in `[lints.clippy]`, golangci's
-  `linters.enable`, the flat config's `rules` object, or a `rule` block for
-  TFLint. Bring along the template's per-path exclusions for those rules only
+  `linters.enable`, the flat config's `rules` object, a `rule` block for
+  TFLint, yamllint's `extends: default`, or SQLFluff's `rules = all`. Bring along the template's per-path exclusions for those rules only
   (ruff's `"tests/**" = ["S101"]`), merged into the config's existing entry for
   that path.
 - **Skip** — change nothing.
@@ -305,6 +310,8 @@ AskUserQuestion and no recommended option:
 | Go | `.golangci.yml` | `templates/lint/golangci.yml` |
 | TypeScript / JavaScript | `eslint.config.mjs` | `templates/lint/eslint.config.mjs` |
 | Terraform | `.tflint.hcl` | `templates/lint/tflint.hcl` |
+| YAML (any `.yml` / `.yaml` file) | `.yamllint.yml` | `templates/lint/yamllint.yml` |
+| SQL (any `.sql` file) | `.sqlfluff`, with the dialect set to the database's | `templates/lint/sqlfluff.cfg` |
 
 - **Add it** — write that one file.
 - **Skip** — change nothing.
@@ -551,6 +558,19 @@ configured, not that today's run meets it. `--json` prints the same report for
 a caller to parse; the exit code is 0 when everything passes, 1 when something
 is missing, 2 when only unknowns are left.
 
+Each item that passes is then compared with its stack's standard in
+`templates/standard/`, and every difference is a `differs` line (`differences`
+in `--json`): a coverage minimum below the standard's, the template's lint
+rules the config neither turns on nor turns off, or a `require` entry not found
+(e.g. mypy not in strict mode, black instead of `ruff format`, `go test`
+without `-race`). The `security` entry — bandit or ruff's `S` rules, gosec,
+eslint-plugin-security, trivy or checkov — has no item of its own, so it is
+checked in every repo of that stack. Rust has none: the clippy lints the
+standard already asks for (`unwrap_used`, `undocumented_unsafe_blocks`,
+`-D warnings`) are its code checks, and a dependency audit (cargo audit,
+cargo deny) is a different check, out of this audit's scope for every stack. A difference
+never changes the exit code.
+
 Show the report as it came out, then offer what's missing or incomplete **one
 item at a time**, in the order the script prints them, and stop at the first
 no:
@@ -581,6 +601,30 @@ no:
 - What can't be fixed from here stays a question: CI the script doesn't read
   (not GitHub Actions) — say which checks it should run and leave it; an
   overview with no File Index is Step 5's, so report it rather than ask again.
+
+Then offer the `differs` lines the same way, **one at a time**, each its own
+yes or no, and stop at the first no:
+
+- **Coverage below the standard**: raise that one number to the standard's,
+  where the line says it is set, and say that the suite fails until coverage
+  reaches it.
+- **Lint rules missing**: the same list Step 4d offered. Report it, and don't
+  ask again for a config the user skipped there.
+- **A `require` entry not found**: say the change that meets it, using the
+  standard's `ci` command where one applies — `strict = true` in
+  `[tool.mypy]`, the missing `compilerOptions` in `tsconfig.json`, `-race` on
+  the CI's `go test`, `-D warnings` on its `cargo clippy`, a `yamllint .`,
+  `sqlfluff lint .` or `terraform validate` step in the job that runs the tests,
+  `preset = "all"` in `.tflint.hcl`, the standard's
+  formatter or test runner in place of the repo's. Switching a formatter or
+  test runner touches every file or every test: say so, and write only the
+  config and CI change, never a reformat or a rewrite of the tests.
+- **No security scanner**: where the repo's linter already carries one, turn
+  it on there — `"S"` in ruff's selection, `gosec` in golangci's
+  `linters.enable`, eslint-plugin-security in the flat config (which needs the
+  package installed: say so) — and otherwise add the standard's `ci` command as
+  one step. Say that existing code may fail it until findings are fixed or
+  suppressed with a reason.
 
 Without AskUserQuestion, print the report and change nothing.
 

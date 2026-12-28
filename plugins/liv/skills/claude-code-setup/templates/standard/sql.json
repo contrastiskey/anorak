@@ -1,0 +1,7 @@
+{
+  "lint": {"tool": "sqlfluff", "template": "lint/sqlfluff.cfg"},
+  "require": [
+    {"item": "ci", "want": "sqlfluff in CI", "pattern": "sqlfluff"}
+  ],
+  "ci": ["sqlfluff lint ."]
+}

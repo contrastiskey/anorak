@@ -1,0 +1,11 @@
+{
+  "coverage": 80,
+  "lint": {"tool": "ruff", "template": "lint/ruff.toml"},
+  "require": [
+    {"item": "tests", "want": "pytest (pytest-django in a Django project)", "pattern": "pytest"},
+    {"item": "format", "want": "ruff format", "pattern": "ruff format"},
+    {"item": "types", "want": "mypy or pyright in strict mode", "pattern": "^strict *= *(true|True)|--strict|typeCheckingMode\"? *[:=] *\"strict\""},
+    {"item": "security", "want": "bandit (or ruff's S rules, which are bandit's)", "pattern": "bandit|[\"']S[\"']"}
+  ],
+  "ci": ["ruff check .", "ruff format --check .", "mypy .", "pytest --cov --cov-fail-under=80", "bandit -r . -c pyproject.toml"]
+}
