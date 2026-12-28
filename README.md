@@ -1,23 +1,22 @@
 ![liv: Let it vibe. Vibe coding with adult supervision built in.](assets/banner.jpg)
 
-Skills, hooks and scripts for Claude Code that make it write code engineers
-would merge. Python, Rust, Go, TypeScript and Terraform; FastAPI, Django or
-plain repos.
+**Claude Code writes fast. liv makes it write code you'd merge.**
 
-**If a script can check it, a script checks it. Models only do what needs
-judgment.** Script checks cost no tokens, which is how all of this runs on a
-~20 EUR Claude Pro plan.
+Industry-standard style, checks instead of reminders, and fewer tokens wasted
+on noise. If a script can check it, a script does, and the model only handles
+what needs judgment. That's also why all of it runs on a ~20 EUR Claude Pro
+plan.
 
 ## What it does
 
 | | |
 |---|---|
-| **Code to an industry standard** | Per-language style skills built on [Uber's Go guide](https://github.com/uber-go/guide/blob/master/style.md), Google's [Python](https://google.github.io/styleguide/pyguide.html) and [TypeScript](https://google.github.io/styleguide/tsguide.html) guides, the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/), [HashiCorp's Terraform style](https://developer.hashicorp.com/terraform/language/style) and a [Dispatch](https://github.com/Netflix/dispatch)-style FastAPI layout. A rule a linter can enforce goes into a recommended `ruff` / clippy / `golangci-lint` / ESLint / TFLint config rather than into prose. |
-| **Corrections become checks** | Correct Claude once and `liv:correct` offers the strongest check that would have caught it (a type, a lint rule, a test or a hook), shows it failing on the mistake, and lists every other place the pattern appears. |
-| **Fewer tokens on noise** | Hooks cut test runs to failures plus the summary, and installs, builds and lockfile diffs to the lines that matter. A failed command is never trimmed. Skills load only when a task needs them, and `/simplify`'s review agents run on Sonnet. |
-| **A map of the codebase** | Setup writes a `codebase-overview` skill: one line per file plus the architecture, so Claude opens the right file instead of exploring. A hook makes Claude fix the index when it drifts from the repo. |
-| **Auto-formatting** | Every file Claude edits goes through the project's own `ruff format`, `rustfmt` or `gofmt`, and only when the project already uses it. |
-| **One-command setup** | `/liv:claude-code-setup` writes `CLAUDE.md`, permission rules, the overview and a readiness audit, committed for the team or kept local. |
+| **Industry-standard code** | Style skills built on the guides engineers already trust, such as [Uber's for Go](https://github.com/uber-go/guide/blob/master/style.md) and [Google's for Python](https://google.github.io/styleguide/pyguide.html). Anything a linter can enforce goes into the linter. |
+| **Corrections become checks** | Correct Claude once and it offers a lint rule, test or hook that catches the mistake next time. |
+| **Fewer tokens on noise** | Test, build and install output is cut to what matters, and errors still come through in full. Skills load only when a task needs them. |
+| **A map of the codebase** | A file index and architecture overview, so Claude opens the right file instead of searching for it. It's kept in sync with the repo. |
+| **Auto-formatting** | Every edit goes through the project's own formatter. |
+| **One-command setup** | `/liv:claude-code-setup` writes `CLAUDE.md`, permission rules and the overview, for the team or just for you. |
 
 ## Two modes
 
