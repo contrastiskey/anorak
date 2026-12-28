@@ -369,10 +369,10 @@ says a workflow doesn't run (following the Makefile targets the workflow calls),
 and that its `--json` output matches its text report. The audit never calls `gh`, so no test touches the
 network.
 
-CI runs them on Linux for a pull request and on both platforms for a push to
-master: GitHub drops a macOS job that waits 15 minutes for a runner, which this
-repo hits whenever a few PRs are open. So run them here before merging a hook
-change — this is a macOS machine, which is the half CI doesn't gate on.
+CI runs them on Linux only, by the owner's decision: a macOS job waited so
+long for a runner that GitHub kept dropping it. So run them here before merging
+a hook change — this is a macOS machine, the half CI doesn't check, and macOS
+differs from Linux in `sed`, `grep` and `jq`.
 
 Skill trigger evals (`plugins/liv/evals/`, run with `claude plugin eval`,
 which only looks for cases below the plugin):

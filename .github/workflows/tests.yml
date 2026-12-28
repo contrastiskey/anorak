@@ -6,27 +6,20 @@ on:
     branches: [master]
   workflow_dispatch:
 
-# A new run supersedes the ref's previous one. Keeping master runs instead
-# backfires: one waiting for a macOS runner holds the group, and GitHub then
-# cancels the pending runs behind it, so the newest commit is checked last.
+# A new run supersedes the ref's previous one, so the newest commit is the one
+# checked.
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   hooks:
-    # The hooks run on both, and macOS and Linux differ in sed, grep and jq.
-    # GitHub drops a macOS job that waits 15 minutes for a runner, which this
-    # repo hits whenever a few PRs are open, so a PR gates on Linux and macOS
-    # checks the merge (or a manual run).
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest", "macos-latest"]') }}
-    runs-on: ${{ matrix.os }}
+    # Linux only: run the tests locally before merging a hook change, because
+    # macOS differs in sed, grep and jq.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # Python 3, bash, git and jq are preinstalled on both runners, and the
-      # tests are stdlib only.
+      # Python 3, bash, git and jq are preinstalled, and the tests are stdlib
+      # only.
       - run: python3 tests/test_hooks.py
       - run: python3 tests/test_factory.py
