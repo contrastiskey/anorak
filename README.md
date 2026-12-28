@@ -2,7 +2,7 @@
 
 Skills, hooks and scripts for Claude Code that make it write code engineers
 would merge. Python, Rust, Go, TypeScript and Terraform; FastAPI, Django or
-plain repos. Your repo doesn't need tests, CI or any particular layout.
+plain repos.
 
 **If a script can check it, a script checks it. Models only do what needs
 judgment.** Script checks cost no tokens, which is how all of this runs on a
@@ -30,16 +30,32 @@ judgment.** Script checks cost no tokens, which is how all of this runs on a
 
 ## Install
 
-1. **Add the marketplace and install `liv`** from a terminal:
+From a terminal:
 
-   ```bash
-   claude plugin marketplace add contrastiskey/let-it-vibe
-   claude plugin install liv@let-it-vibe
-   ```
+```bash
+claude plugin marketplace add contrastiskey/let-it-vibe
+claude plugin install liv@let-it-vibe
+```
 
-   (Inside Claude Code, the same commands start with `/plugin`.)
+Or inside Claude Code:
 
-2. **Set up the project.** In a Claude Code session in the repo, run:
+```
+/plugin marketplace add contrastiskey/let-it-vibe
+/plugin install liv@let-it-vibe
+```
+
+Optional: [`ponytail`](https://github.com/DietrichGebert/ponytail) keeps
+Claude on the simplest change that works. liv offers it at session start
+until it's installed, and works fine without it:
+
+```bash
+claude plugin marketplace add DietrichGebert/ponytail
+claude plugin install ponytail@ponytail
+```
+
+## Project setup
+
+1. **Run setup.** In a Claude Code session in the repo, run:
 
    ```
    /liv:claude-code-setup
@@ -50,11 +66,11 @@ judgment.** Script checks cost no tokens, which is how all of this runs on a
    Choose **committed** to share `CLAUDE.md` and `.claude/` with your team, or
    **local** to keep your copies git-ignored.
 
-3. **Accept what the readiness audit offers**, or skip it. Setup ends by
+2. **Accept what the readiness audit offers**, or skip it. Setup ends by
    checking for tests, coverage, lint, format, type checks, CI and the
    overview. It offers each missing piece as its own yes or no.
 
-4. **Optional: share the plugin with your team.** Commit this to the project's
+3. **Optional: share the plugin with your team.** Commit this to the project's
    `.claude/settings.json`, and everyone who trusts the repo is prompted to
    install it:
 
@@ -67,16 +83,8 @@ judgment.** Script checks cost no tokens, which is how all of this runs on a
    }
    ```
 
-5. **Optional: [`ponytail`](https://github.com/DietrichGebert/ponytail)**
-   keeps Claude on the simplest change that works. liv offers it at session
-   start until it's installed, and works fine without it:
-
-   ```bash
-   claude plugin marketplace add DietrichGebert/ponytail
-   claude plugin install ponytail@ponytail
-   ```
-
-**Update:** `/plugin marketplace update let-it-vibe`, then restart.
+**Update:** `/plugin marketplace update let-it-vibe`, restart, then re-run
+`/liv:claude-code-setup` to pick up template changes.
 
 ### What the permission rules do and don't do
 
