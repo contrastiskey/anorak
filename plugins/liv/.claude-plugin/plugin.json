@@ -1,7 +1,7 @@
 {
   "name": "liv",
   "displayName": "liv",
-  "version": "0.60.0",
+  "version": "0.60.1",
   "description": "Vibe coding with adult supervision built in: opinionated skills and hooks for code quality, checks and token efficiency",
   "author": {
     "name": "contrastiskey"
