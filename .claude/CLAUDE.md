@@ -325,18 +325,6 @@ and for a listed command with variables in front, no for settings, agent
 definitions, a `..` escape, a symlink out of `skills/`, a command it cannot
 judge, Bash with no config and WebFetch.
 
-## Submitting to the plugin directory
-
-Not submitted yet; the repo is ready for it. Submissions go through
-<https://claude.ai/directory/manage> (**Submit new** → **Plugin bundle**, a paid
-claude.ai plan): repository `contrastiskey/let-it-vibe`, plugin path
-`plugins/liv`, branch empty so it follows `master`.
-
-Pre-check with `claude plugin validate plugins/liv --profile directory
---strict`, which needs Claude Code 2.1.305+. The portal's own **Validate** is
-authoritative and additionally checks the README, the licence and name
-availability.
-
 ## Local testing
 
 ```bash

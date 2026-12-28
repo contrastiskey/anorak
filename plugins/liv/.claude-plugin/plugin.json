@@ -1,32 +1,10 @@
 {
   "name": "liv",
-  "displayName": "liv",
   "version": "0.60.1",
   "description": "Vibe coding with adult supervision built in: opinionated skills and hooks for code quality, checks and token efficiency",
   "author": {
     "name": "contrastiskey"
   },
   "homepage": "https://github.com/contrastiskey/let-it-vibe",
-  "repository": "https://github.com/contrastiskey/let-it-vibe",
-  "icon": ".claude-plugin/icon.jpg",
-  "network": {
-    "hosts": [
-      "github.com",
-      "api.github.com",
-      "api.osv.dev",
-      "registry.npmjs.org",
-      "pypi.org",
-      "crates.io",
-      "static.crates.io",
-      "proxy.golang.org",
-      "go.dev",
-      "rubygems.org",
-      "repo.packagist.org",
-      "repo1.maven.org",
-      "api.nuget.org",
-      "hex.pm",
-      "repo.hex.pm",
-      "pub.dev"
-    ]
-  }
+  "repository": "https://github.com/contrastiskey/let-it-vibe"
 }
