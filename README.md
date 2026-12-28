@@ -7,11 +7,6 @@ instead of reminders, and fewer tokens wasted on noise. **If a script can check
 it, a script does, the model only handles what needs judgment.**
 Configurable and **runs on any Claude plan**, from $20 to $200.
 
-The "move to determinism" philosophy comes from
-[Lauren Tan (@poteto)](https://github.com/poteto)'s work (check out:
-[All Code Is Slop (Except Mine)](https://youtu.be/O_zcc6Xl12g)), the rest from the author's own AI setup and from engineers across the
-tech industry.
-
 ## What it does
 
 | | |
@@ -215,6 +210,13 @@ python3 tests/test_hooks.py
 python3 tests/test_factory.py                         # if you touched liv-factory
 plugins/liv/evals/run.sh --case '<lang>-*' --runs 1   # real sessions, about $0.05–0.20 each
 ```
+
+## Credits
+
+The "move to determinism" philosophy comes from
+[Lauren Tan (@poteto)](https://github.com/poteto)'s work (check out:
+[All Code Is Slop (Except Mine)](https://youtu.be/O_zcc6Xl12g)), the rest
+from the author's own AI setup and from engineers across the tech industry.
 
 ## Licence
 
