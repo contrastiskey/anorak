@@ -2,21 +2,26 @@
 
 **Claude Code writes fast. liv makes it write code you'd merge.**
 
-Industry-standard style, checks instead of reminders, and fewer tokens wasted
-on noise. If a script can check it, a script does, and the model only handles
-what needs judgment. That's also why all of it runs on a ~20 EUR Claude Pro
-plan.
+liv moves Claude Code toward determinism: industry-standard style, checks
+instead of reminders, and fewer tokens wasted on noise. **If a script can check
+it, a script does, the model only handles what needs judgment.**
+Configurable and **runs on any Claude plan**, from $20 to $200.
+
+The "move to determinism" philosophy comes from
+[Lauren Tan (@poteto)](https://github.com/poteto)'s work (check out:
+[All Code Is Slop (Except Mine)](https://youtu.be/O_zcc6Xl12g)), the rest from the author's own AI setup and from engineers across the
+tech industry.
 
 ## What it does
 
 | | |
 |---|---|
-| **Industry-standard code** | Style skills built on the guides engineers already trust, such as [Uber's for Go](https://github.com/uber-go/guide/blob/master/style.md) and [Google's for Python](https://google.github.io/styleguide/pyguide.html). Anything a linter can enforce goes into the linter. |
-| **Corrections become checks** | Correct Claude once and it offers a lint rule, test or hook that catches the mistake next time. |
+| **Industry-standard code** | Coding skills built on the guides engineers already trust, such as [Uber's for Go](https://github.com/uber-go/guide/blob/master/style.md) and [Google's for Python](https://google.github.io/styleguide/pyguide.html). |
+| **Corrections become checks** | Correct Claude once and it offers a lint rule, test or hook that catches the mistake next time (moving to determinism). |
 | **Fewer tokens on noise** | Test, build and install output is cut to what matters, and errors still come through in full. Skills load only when a task needs them. |
 | **A map of the codebase** | A file index and architecture overview, so Claude opens the right file instead of searching for it. It's kept in sync with the repo. |
-| **Auto-formatting** | Every edit goes through the project's own formatter. |
 | **One-command setup** | `/liv:claude-code-setup` writes `CLAUDE.md`, permission rules and the overview, for the team or just for you. |
+| **Deterministic checks and rules** | If a script can check it, a script does: linters enforce the style rules, every edit goes through the project's own formatter, and hooks catch misleading exit codes. |
 
 ## Two modes
 
@@ -189,36 +194,20 @@ The factory's commits carry a `Co-Authored-By: liv-factory` trailer, so
 
 ## Contributing
 
-Dev notes, test commands and the release steps live in
-[`.claude/CLAUDE.md`](.claude/CLAUDE.md). Open an issue first for anything
-bigger than a fix.
+Issues and pull requests are welcome: support for a new language or
+framework, a rule a skill is missing, or any other improvement you think
+should be made.
 
-**Adding a language** touches these places. Copy an existing one (Go is the
-most complete) and follow it:
+- **Issues** follow the format of the
+  [`create-github-issue`](plugins/liv/skills/create-github-issue/SKILL.md)
+  skill. With liv installed, `/liv:create-github-issue` writes one for you.
+- **Pull requests** follow the standard of the
+  [`create-pr`](plugins/liv/skills/create-pr/SKILL.md) skill.
+  `/liv:create-pr` opens one for you.
 
-1. `plugins/liv/skills/<lang>-code-style/SKILL.md` (and `<lang>-tests/` if
-   tests need their own conventions). Name the sources it follows, and keep the
-   `TRIGGER when` / `DO NOT TRIGGER when` lines tight so it never loads for
-   another language. Start at `metadata.version: "1.0.0"`.
-2. `linted.md` in the same folder, plus a recommended config in
-   `plugins/liv/skills/claude-code-setup/templates/lint/`. Before you move a
-   rule from prose into the linter, run the linter on a file that breaks the
-   rule and confirm the rule code fires.
-3. Stack detection in `claude-code-setup/SKILL.md` (Step 1), plus the test,
-   lint, format and type patterns in `claude-code-setup/check-readiness.sh`.
-4. The formatter in `plugins/liv/hooks/format-on-edit.sh`, run only when the
-   project already configures it.
-5. An eval case in `plugins/liv/evals/<lang>-code-style/` that must load the
-   new skill and skip the others. Add a `skips-<lang>-code-style` grader to
-   every other language's case too.
-6. Cases in `tests/test_hooks.py` for the hook and audit changes.
+### Development
 
-**Adding a framework** works the same way, with fewer steps: a
-`<framework>-patterns` skill, its detection signal in Step 1, and an eval case
-that loads it and not its neighbours (see `fastapi-patterns` and
-`django-patterns`).
-
-**Before you open a PR:**
+Before opening a PR, run what covers your change:
 
 ```bash
 claude plugin validate . && claude plugin validate plugins/liv
@@ -226,10 +215,6 @@ python3 tests/test_hooks.py
 python3 tests/test_factory.py                         # if you touched liv-factory
 plugins/liv/evals/run.sh --case '<lang>-*' --runs 1   # real sessions, about $0.05–0.20 each
 ```
-
-Bump `version` in the plugin's `plugin.json` and `metadata.version` in each
-changed `SKILL.md`: major for changed behaviour or triggers, minor for new
-rules, patch for wording.
 
 ## Licence
 
