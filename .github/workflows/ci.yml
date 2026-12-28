@@ -1,4 +1,4 @@
-name: tests
+name: ci
 
 on:
   pull_request:
@@ -9,11 +9,11 @@ on:
 # A new run supersedes the ref's previous one, so the newest commit is the one
 # checked.
 concurrency:
-  group: tests-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  hooks:
+  test-hooks:
     # Linux only: run the tests locally before merging a hook change, because
     # macOS differs in sed, grep and jq.
     runs-on: ubuntu-latest
@@ -23,3 +23,13 @@ jobs:
       # only.
       - run: python3 tests/test_hooks.py
       - run: python3 tests/test_factory.py
+
+  test-go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...

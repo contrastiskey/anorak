@@ -3,3 +3,9 @@
 **/evals/results/
 benchmark/.venv-tools/
 __pycache__/
+# Go: `go build ./cmd/liv-factory` output, test binaries, coverage, release builds
+/liv-factory
+/bin/
+*.test
+*.out
+/dist/
