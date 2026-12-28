@@ -7,5 +7,12 @@
     "name": "contrastiskey"
   },
   "homepage": "https://github.com/contrastiskey/let-it-vibe",
-  "repository": "https://github.com/contrastiskey/let-it-vibe"
+  "repository": "https://github.com/contrastiskey/let-it-vibe",
+  "icon": ".claude-plugin/icon.jpg",
+  "network": {
+    "hosts": [
+      "github.com",
+      "api.github.com"
+    ]
+  }
 }

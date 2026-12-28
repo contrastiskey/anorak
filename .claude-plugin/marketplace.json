@@ -1,6 +1,6 @@
 {
   "name": "let-it-vibe",
-  "description": "Shared Claude Code conventions, skills and hooks for any project",
+  "description": "Vibe coding with adult supervision built in. Skills, hooks and a software factory for Claude Code.",
   "owner": {
     "name": "contrastiskey"
   },
@@ -8,7 +8,7 @@
     {
       "name": "liv",
       "source": "./plugins/liv",
-      "description": "Shared Claude Code conventions, skills and hooks for any project"
+      "description": "Vibe coding with adult supervision built in: opinionated skills and hooks for code quality, checks and token efficiency"
     },
     {
       "name": "liv-factory",
