@@ -97,7 +97,8 @@ workaround.
 
 ## What you report
 
-Your last message is one JSON object and nothing else:
+Your last message is one JSON object and nothing else. A task that only specs
+the issue names its own object; every other task reports this one:
 
 ```json
 {

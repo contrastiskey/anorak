@@ -187,6 +187,17 @@ dependency is therefore held like a routine PR that touches them. Nothing caps
 how many checked PRs may wait, by the owner's decision: the speed limit paces
 the merges, and a cap on waiting PRs only held the queue shut behind them.
 
+An issue whose body lacks the issue format's `## Problem` and `## Acceptance
+criteria` headings is specced before the implementer runs (`spec_issue`):
+`liv:spec-github-issue` in its unattended mode, under the implementer's
+definition so no install needs a new trusted file, reporting `ready`,
+`needs_decision` or `blocked`. A `ready` issue is implemented in the same run
+once the factory has re-read it and found the headings, because the verdict
+alone is the agent's word. Anything else leaves the queue with one comment the
+factory posts (the skill posts none in that mode) and its questions in
+`run.json` and the report. The headings are the test by design: the script
+decides nothing with a model, and a formatted issue is never touched.
+
 `liv:merge-pr` is part of every merge: once `merge.sh ready` passes, one
 unattended round runs before `merge.sh merge`, and a round that pushed waits
 for the new head's CI on a later pass. The prompt names the skill and nothing
@@ -318,7 +329,7 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 209 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 217 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
@@ -335,7 +346,11 @@ own skills under `.claude/skills/` through, and still holds the rest of
 lockfile through. The proofs are run for real
 against a small package — a bug fix whose test fails on the base and passes on
 the head, a test that already passed, a test that only fails to import, and
-maintenance with a test quietly dropped. The schema cases check that an agent's
+maintenance with a test quietly dropped. The spec cases check that an issue in the issue format runs no agent, that a
+vague one is specced and then implemented in the same run only once the
+re-read issue has the headings, and that one still waiting on a decision
+gets one comment naming the author, its questions in the report and no
+implementer run. The schema cases check that an agent's
 word is read only through its schema, including that a reviewer's verdict has
 to match its own findings. The setup cases drive `check-setup.sh` over the
 same fake `gh`: a bare repo, one set up but short of the readiness audit, a

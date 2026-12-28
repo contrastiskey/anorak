@@ -1799,6 +1799,111 @@ class ReviewComment(FactoryCase):
         self.assertNotIn('failure "the review blocks the merge"', source)
 
 
+class Spec(FactoryCase):
+    """A vague issue is specced before any implementer run; a specific one is not."""
+
+    VAGUE = "Download the employment data."
+    SPECIFIC = "## Problem\r\nIt is slow.\r\n\r\n## Acceptance criteria\r\n- [ ] fast\r\n"
+
+    def setUp(self):
+        super().setUp()
+        self.commit({}, "base")
+        self.origin()
+        self.issue_dir = self.state / "liv-factory" / "owner-repo" / "issues" / "101"
+        self.issue_dir.mkdir(parents=True, exist_ok=True)
+        self.after = self.bin / "routes-after.json"
+        self.with_body(self.VAGUE)
+
+    def issue_routes(self, body):
+        return {**self.routes,
+                "repos/{owner}/{repo}/issues/101": {
+                    "title": "Employment data", "body": body, "user": {"login": "alice"}},
+                "repos/{owner}/{repo}/pulls": [],
+                "POST repos/{owner}/{repo}/issues/101/comments": {"html_url": "u"}}
+
+    def with_body(self, body, after=None):
+        """The issue as it reads now, and as the spec run leaves it."""
+        self.set_routes(self.issue_routes(body))
+        self.after.write_text(json.dumps(self.issue_routes(after or body)))
+
+    def run_with(self, spec, snippet, agent_exit=0):
+        """Runs `snippet` with the agents stubbed; returns (code, stages, stderr)."""
+        code, _, err = self.factory(
+            'agent_tree() { echo /tree; }\n'
+            'run_agent() {\n'
+            f'  echo "$2" >> "{self.bin}/agents"\n'
+            f'  [ "$2" = spec ] && cp "{self.after}" "$FAKE_GH_ROUTES" && echo {shlex.quote(json.dumps(spec))}\n'
+            f'  return {agent_exit}\n'
+            '}\n' + snippet)
+        agents = self.bin / "agents"
+        return code, agents.read_text().split() if agents.exists() else [], err
+
+    def spec_issue(self, spec, agent_exit=0):
+        return self.run_with(spec, "spec_issue 101 bug main", agent_exit)
+
+    def run_json(self):
+        return json.loads((self.issue_dir / "run.json").read_text())
+
+    def test_only_an_issue_in_the_issue_format_counts_as_specified(self):
+        for body, code in ((self.SPECIFIC, 0), (self.VAGUE, 1), ("## Problem\nonly that", 1)):
+            arg = shlex.quote(json.dumps({"body": body}))
+            self.assertEqual(self.factory(f"specified {arg}")[0], code, body)
+
+    def test_a_specific_issue_is_not_touched(self):
+        self.with_body(self.SPECIFIC)
+        code, stages, _ = self.spec_issue({})
+        self.assertEqual((code, stages), (0, []))
+
+    def test_an_issue_specific_after_speccing_goes_on_to_be_implemented(self):
+        self.with_body(self.VAGUE, after=self.SPECIFIC)
+        code, stages, _ = self.run_with(
+            {"verdict": "ready", "issue": 101, "summary": "specced"}, "work_on 101 bug")
+        self.assertEqual(stages, ["spec", "implementer"])
+        self.assertEqual((self.issue_dir / "original-body.md").read_text().strip(), self.VAGUE)
+        self.assertIn("unattended mode", (self.issue_dir / "spec.prompt").read_text())
+
+    def test_a_ready_verdict_is_not_taken_on_its_word(self):
+        code, stages, _ = self.spec_issue({"verdict": "ready", "issue": 101, "summary": "specced"})
+        self.assertEqual(code, 1)
+        self.assertIn("still not in the issue format", self.run_json()["detail"])
+
+    def test_an_issue_still_missing_a_decision_gets_one_comment_and_no_implementer(self):
+        questions = ["Which series?", "Where does it go?"]
+        code, stages, _ = self.run_with(
+            {"verdict": "needs_decision", "issue": 101, "summary": "unclear what to download",
+             "questions": questions}, "work_on 101 bug")
+        self.assertEqual((code, stages), (1, ["spec"]))
+        comment = (self.issue_dir / "comment.md").read_text()
+        self.assertTrue(comment.startswith("@alice "))
+        for q in questions:
+            self.assertIn(f"- {q}", comment)
+        self.assertEqual(self.gh_log.read_text().count("issues/101/comments"), 1)
+        self.assertEqual(self.run_json()["questions"], questions)
+        report = self.factory("report")[1]
+        self.assertIn("#101 waits on its author:\n- Which series?\n- Where does it go?", report)
+
+    def test_a_usage_limit_stops_the_queue(self):
+        self.assertEqual(self.spec_issue({}, agent_exit=4)[0], 2)
+
+    def test_the_verdict_has_to_match_its_questions(self):
+        def ok(obj):
+            return self.factory(f"spec_ok {shlex.quote(json.dumps(obj))}")[0]
+        base = {"issue": 101, "summary": "s"}
+        self.assertEqual(ok({**base, "verdict": "ready"}), 0)
+        self.assertEqual(ok({**base, "verdict": "ready", "questions": ["q"]}), 1)
+        self.assertEqual(ok({**base, "verdict": "needs_decision", "questions": ["q"]}), 0)
+        self.assertEqual(ok({**base, "verdict": "needs_decision", "questions": []}), 1)
+        self.assertEqual(ok({**base, "verdict": "blocked"}), 1)
+        self.assertEqual(ok({**base, "verdict": "blocked", "reason": "a design decision"}), 0)
+        self.assertEqual(ok({**base, "verdict": "done"}), 1)
+
+    def test_an_invalid_verdict_leaves_the_issue_blocked(self):
+        code, _, _ = self.spec_issue({"verdict": "ready", "issue": 101, "summary": "s",
+                                      "questions": ["q"]})
+        self.assertEqual(code, 1)
+        self.assertEqual(self.run_json()["detail"], "the spec returned no valid verdict")
+
+
 class SendBack(FactoryCase):
     """One round for the implementer to fix what the proof or the review found."""
 

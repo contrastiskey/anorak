@@ -12,7 +12,7 @@ description: >
   DO NOT TRIGGER when: creating a new issue (use create-github-issue), or
   implementing, triaging or only reading an issue.
 metadata:
-  version: "3.1.1"
+  version: "4.0.0"
 ---
 
 # Spec GitHub Issue
@@ -79,8 +79,9 @@ In that mode step 8 shows the proposal and the list of what moved or was
 reinterpreted, and step 9 then applies it. Step 1's scratchpad copy of the
 original body is what makes that recoverable, so it is not skipped. Step 5 is
 where nothing waits: what only the author can decide goes under Notes as an
-open question and into one comment that mentions them — never guessed into
-Acceptance criteria — and the same questions go into the run's report. An issue
+open question and into the run's report — never guessed into Acceptance
+criteria. The runner posts the report's questions as one comment that mentions
+the author, so post none of your own. An issue
 that turns out to be a feature or a design decision is not specced into one:
 report it as blocked, with the reason, and leave it to a person.
 
