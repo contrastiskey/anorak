@@ -1,0 +1,182 @@
+name: cd
+
+# Every push to master releases each plugin whose paths it touched, with the
+# next patch version: liv for plugins/liv, liv-factory for plugins/liv-factory
+# and any Go. A version bumped by hand that has no tag yet is released as it is.
+on:
+  push:
+    branches: [master]
+    paths:
+      - plugins/**
+      - "**.go"
+      - go.mod
+      - go.sum
+
+# Two pushes close together release one after the other, not at once.
+concurrency:
+  group: cd
+
+permissions:
+  contents: write
+
+env:
+  TAP_REPO: contrastiskey/homebrew-tap
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.bump.outputs.sha }}
+      liv: ${{ steps.bump.outputs.liv }}
+      liv-factory: ${{ steps.bump.outputs.liv-factory }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the diff against the push's previous commit needs history
+      - id: bump
+        env:
+          BEFORE: ${{ github.event.before }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          # Writes <plugin>=<version> to the outputs when the push touched it.
+          bump() {
+            local name="$1" file="plugins/$1/.claude-plugin/plugin.json" version changed
+            shift
+            changed="$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- "$@")" # fails the step on a bad diff
+            [ -n "$changed" ] || return 0
+            version="$(jq -r .version "$file")"
+            if git ls-remote --exit-code --tags origin "refs/tags/$name--v$version" >/dev/null; then
+              IFS=. read -r major minor patch <<< "$version"
+              version="$major.$minor.$((patch + 1))"
+              jq --arg v "$version" '.version = $v' "$file" > "$file.tmp"
+              mv "$file.tmp" "$file"
+            fi
+            echo "$name=$version" >> "$GITHUB_OUTPUT"
+          }
+          bump liv plugins/liv
+          bump liv-factory plugins/liv-factory '*.go' go.mod go.sum
+
+          # Check the tap before anything is pushed: once the tag is there, a
+          # rerun can't release again and a failed formula push stays failed.
+          if grep -q '^liv-factory=' "$GITHUB_OUTPUT"; then
+            git ls-remote "https://x-access-token:${TAP_TOKEN}@github.com/${TAP_REPO}.git" >/dev/null
+          fi
+
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "chore: release $(grep -h = "$GITHUB_OUTPUT" | tr '\n' ' ')"
+            git pull --rebase origin master
+            git push origin HEAD:master
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  release-liv:
+    needs: version
+    if: needs.version.outputs.liv != ''
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.liv }}
+      SHA: ${{ needs.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - run: |
+          # Without a start tag, the notes would begin at liv-factory's last release.
+          previous="$(git ls-remote --tags --refs --sort=-v:refname origin 'refs/tags/liv--v*' | head -1 | sed 's|.*refs/tags/||')"
+          gh release create "liv--v$VERSION" --target "$SHA" --title "$VERSION — liv" \
+            --generate-notes ${previous:+--notes-start-tag "$previous"}
+
+  release-liv-factory:
+    needs: version
+    if: needs.version.outputs.liv-factory != ''
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.liv-factory }}
+      SHA: ${{ needs.version.outputs.sha }}
+      TAG: liv-factory--v${{ needs.version.outputs.liv-factory }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - run: go test ./...
+
+      - name: Build the four binaries
+        run: |
+          mkdir dist
+          for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
+              -ldflags "-s -w -X main._version=$VERSION" \
+              -o liv-factory ./cmd/liv-factory
+            tar -czf "dist/liv-factory_${VERSION}_${os}_${arch}.tar.gz" liv-factory
+          done
+          (cd dist && sha256sum ./*.tar.gz > checksums.txt)
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Without a start tag, the notes would begin at liv's last release.
+          previous="$(git ls-remote --tags --refs --sort=-v:refname origin 'refs/tags/liv-factory--v*' | head -1 | sed 's|.*refs/tags/||')"
+          gh release create "$TAG" dist/* --target "$SHA" --title "$VERSION — liv-factory" \
+            --generate-notes ${previous:+--notes-start-tag "$previous"}
+
+      - name: Update the Homebrew formula
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          sum() { grep -F "liv-factory_${VERSION}_$1.tar.gz" dist/checksums.txt | cut -d' ' -f1; }
+
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/${TAP_REPO}.git" tap
+          mkdir -p tap/Formula
+          cat > tap/Formula/liv-factory.rb <<EOF
+          class LivFactory < Formula
+            desc "Takes agent-ready issues to merged pull requests on its own"
+            homepage "https://github.com/${GITHUB_REPOSITORY}"
+            version "${VERSION}"
+
+            on_macos do
+              if Hardware::CPU.arm?
+                url "${base}/liv-factory_${VERSION}_darwin_arm64.tar.gz"
+                sha256 "$(sum darwin_arm64)"
+              else
+                url "${base}/liv-factory_${VERSION}_darwin_amd64.tar.gz"
+                sha256 "$(sum darwin_amd64)"
+              end
+            end
+
+            on_linux do
+              if Hardware::CPU.arm?
+                url "${base}/liv-factory_${VERSION}_linux_arm64.tar.gz"
+                sha256 "$(sum linux_arm64)"
+              else
+                url "${base}/liv-factory_${VERSION}_linux_amd64.tar.gz"
+                sha256 "$(sum linux_amd64)"
+              end
+            end
+
+            def install
+              bin.install "liv-factory"
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/liv-factory --version")
+            end
+          end
+          EOF
+
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/liv-factory.rb
+          git commit -m "liv-factory ${VERSION}"
+          git push

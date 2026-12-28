@@ -9,21 +9,21 @@ here.
 
 ## Releasing a change
 
-1. Change skills/hooks, then bump `version` in the plugin's
-   `.claude-plugin/plugin.json` — `plugins/liv/` for the skills and hooks,
-   `plugins/liv-factory/` for the runner.
-2. For each changed skill, bump `metadata.version` in its `SKILL.md`
+1. For each changed skill, bump `metadata.version` in its `SKILL.md`
    frontmatter (semver: major for changed behavior or triggers, minor for new
    rules, patch for wording fixes). A new skill starts at `1.0.0`.
-3. Run `claude plugin validate plugins/liv` (and `claude plugin validate .`
+2. Run `claude plugin validate plugins/liv` (and `claude plugin validate .`
    for the marketplace) and the tests below that cover the change.
-4. Commit and push to `master`; users pick it up with
+3. Commit and push to `master`; users pick it up with
    `/plugin marketplace update let-it-vibe`.
-5. Tag the release with `claude plugin tag plugins/<name> --push`, which checks
-   that `plugin.json` and the marketplace entry agree and creates
-   `<name>--v<version>`. That is the tag format — the plain `v0.14.0` to
-   `v0.20.0` tags predate it and stay as they are, because GitHub Releases
-   point at them.
+
+Don't bump a plugin's version or tag it by hand: `.github/workflows/cd.yml`
+gives every plugin a push touched (`plugins/liv/`, or `plugins/liv-factory/`
+and any Go) the next patch version and releases it as
+`<name>--v<version>`. A minor or major is a hand bump in `plugin.json`, which
+it releases as is. `liv-factory` also publishes its binaries and the formula
+in `contrastiskey/homebrew-tap`, which needs the `HOMEBREW_TAP_TOKEN` secret
+with push access to the tap.
 
 ## Lint instead of prose
 
@@ -377,6 +377,10 @@ judge, Bash with no config and WebFetch.
 claude plugin validate . && claude plugin validate plugins/liv
 cd ~/PycharmProjects/eetc_data_hub
 claude --plugin-dir path/to/let-it-vibe/plugins/liv   # liv:* skills join the project's own
+```
+
+```bash
+go vet ./... && go test ./...   # the Go rewrite of the factory (#31)
 ```
 
 Hook tests (Python 3 stdlib, plus `bash`, `jq` and `git` like the hooks themselves).
