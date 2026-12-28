@@ -18,14 +18,13 @@ Configurable and **runs on any Claude plan**, from $20 to $200.
 | **One-command setup** | `/liv:claude-code-setup` writes `CLAUDE.md`, permission rules and the overview, for the team or just for you. |
 | **Deterministic checks and rules** | If a script can check it, a script does: linters enforce the style rules, every edit goes through the project's own formatter, and hooks catch misleading exit codes. |
 
-## Two modes
+## Two separate plugins, two separate modes
 
 - **`liv`, you drive.** You work in your own session, with strict skills and
-  checks, and approve every command and plan. Works in any repo. **Shipped.**
+  checks, and approve every command and plan. Works in any repo.
 - **`liv-factory`, it drives.** Label an issue `agent-ready` and it comes back
   implemented, checked, reviewed and merged. It needs a repo where an agent can
-  prove things: real tests, lint, format and type checks. **Being built**
-  ([#6](https://github.com/contrastiskey/let-it-vibe/issues/6)).
+  prove things: real tests, lint, format and type checks.
 
 ## Install
 
@@ -99,13 +98,14 @@ no sandbox.
 
 ## The factory
 
-Set this up once per repo. After that, your only job is labelling issues. It
-runs on your own machine (macOS or Linux, with `git`, `jq`, `claude` and `gh`
+The factory builds on liv, so [install liv](#install) and run its
+[project setup](#project-setup) first, then set up the factory once per repo.
+After that, your only job is labelling issues. It runs on your own machine (macOS or Linux, with `git`, `jq`, `claude` and `gh`
 logged in as the owner or an admin), and every run is billed to your Claude
 account.
 
-1. **Make the repo ready.** Run `/liv:claude-code-setup` in **committed**
-   mode and accept everything the readiness audit offers. The repo must allow
+1. **Make the repo ready.** The project setup must run in **committed** mode,
+   with everything the readiness audit offers accepted. The repo must allow
    squash or merge commits. Rebase merges are refused, because the factory
    can't revert one.
 
