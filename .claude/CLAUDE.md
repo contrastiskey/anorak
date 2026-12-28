@@ -46,6 +46,20 @@ README Contents table.
 [janestreet/agent_skills](https://github.com/janestreet/agent_skills); its
 `LICENSE` is upstream's `LICENSE.md`.
 
+`bro`, `in-your-own-words` and `sharpen` are vendored the same way, from
+`pstack/skills/<name>/SKILL.md` in
+[cursor/plugins](https://github.com/cursor/plugins/tree/main/pstack); each
+`LICENSE` is upstream's `pstack/LICENSE`. `how` comes from there too but is
+adapted, not copied: upstream spawns Cursor's `generalPurpose` Task with
+`readonly: true`, which Claude Code has no equivalent for, so it spawns a
+`general-purpose` subagent told not to edit, and its description drops the
+pointer to pstack's `why`, which liv doesn't ship. Re-apply both on an update.
+`no-prose` is adapted the same way: it inlines what it used from pstack's
+`principle-encode-lessons-in-structure` skill and `poteto-mode`'s eval
+playbook (the blinding rules), lists Claude Code's files instead of
+`.cursor/`, and asks before its ablation, which runs at least nine billed
+sessions. It stays user-invoked like upstream, so no trigger eval can load it.
+
 ## The factory
 
 `liv-factory` ([#6](https://github.com/contrastiskey/let-it-vibe/issues/6)) takes
