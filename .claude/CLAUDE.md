@@ -380,7 +380,7 @@ claude --plugin-dir path/to/let-it-vibe/plugins/liv   # liv:* skills join the pr
 ```
 
 ```bash
-go vet ./... && go test ./...   # the Go rewrite of the factory (#31)
+go vet ./... && go test ./...   # the Go factory engine (docs/adr/0001-go-factory-engine.md)
 ```
 
 Hook tests (Python 3 stdlib, plus `bash`, `jq` and `git` like the hooks themselves).
