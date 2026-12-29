@@ -115,9 +115,10 @@ flowchart TD
   implement["Implementer opens a PR"]
   checks["PR checks: a PR exists, repo commands, proof, tamper guard"]
   review["Reviewer, fresh session, comments on the PR"]
-  fix["Implementer fixes the failed checks, or addresses the comments"]
+  fix["Implementer fixes failed checks, addresses comments, or rebases"]
+  verdict["Reviewer, fresh session: final verdict on the final commit"]
   person["Waits on a person"]
-  ready["Merge checks: evidence re-read, CI green, speed limit"]
+  ready["Merge checks: evidence re-read, CI green, previous merge green, speed limit"]
   merged["Merged"]
   watch["Watch the default branch's CI"]
   done["Done"]
@@ -133,10 +134,15 @@ flowchart TD
   checks -->|"no PR, held by the guard, or too big"| person
   checks -->|"failed"| fix
   checks -->|"passed, review rounds left"| review
-  checks -->|"passed, no review rounds left"| ready
-  review --> fix
-  fix -->|"pushed"| checks
-  fix -->|"pushed nothing, or out of budget"| person
+  checks -->|"passed, no review rounds left"| verdict
+  review -->|"comments"| fix
+  review -->|"no comments"| verdict
+  fix -->|"pushed, or replied only"| checks
+  fix -->|"check fix changed nothing, same failure again, or out of budget"| person
+  person -->|"owner re-labels agent-ready"| queue
+  ready -->|"default branch moved, or the PR's CI red"| fix
+  verdict -->|"nothing blocking"| ready
+  verdict -->|"blocking"| person
   ready --> merged
   merged --> watch
   watch -->|"green"| done
@@ -150,14 +156,17 @@ flowchart TD
   (`cmd/liv-desktop`, later). No logic or state lives in a client.
 - Both clients talk to the running engine through one local interface: read
   every issue's status, follow changes live, and start, stop, pause and
-  resume. Neither can do anything the other couldn't.
+  resume. Neither can do anything the other couldn't. It is a Unix socket in
+  the engine's `0700` state directory, so only the owner's user can connect
+  and it needs no authentication of its own; an HTTP port would be open to
+  every user and browser page on the machine.
 - `report --json` returns everything `report` shows.
 
 ### 2. One long-running service for many repos
 
 - One process serves every repo the owner has added, in place of one
   schedule per repo. It starts at login once the owner turns that on, and
-  uninstalling leaves no service behind.
+  turning that off leaves no service behind.
 - Starting the service never switches anything on: a repo that is off or
   paused stays that way.
 - Only one engine runs at a time, enforced by a lock that a dead process
@@ -204,7 +213,15 @@ the program, and a revert pauses it there.
   between them, and a test rejects every other move. Merged and reverted are
   statuses like any other.
 - Each move is saved before the work it starts, so a run killed at any stage
-  continues on the next start without opening a second PR or merging twice.
+  continues on the next start. Saved state alone can't prevent a second PR or
+  a second merge, because a transaction can't cover GitHub: the engine can die
+  after a PR opens but before the move that records it. So every step that
+  writes to GitHub leaves something the engine can find again, and on restart
+  it reconciles with GitHub before redoing any step: an issue's work always
+  happens on the branch `fix/issue-<n>`, so its PR is found by branch; a merge
+  is pinned to the checked commit's SHA, so GitHub refuses a second one; a
+  revert uses the branch `revert/<sha>`; and the engine's own comments carry
+  a hidden marker naming the issue and the step.
 - The engine keeps its state and the program's config in one SQLite database
   in its state directory, through `modernc.org/sqlite`: pure Go, so the
   release still cross-compiles with `CGO_ENABLED=0`, and used through the
@@ -236,16 +253,20 @@ These rules carry over from the Bash version unchanged:
 - Every rule is read from the default branch, never from the agent's branch.
 - Anything the engine can't read counts as failed.
 - Merges happen one at a time per repo, after re-reading every piece of
-  evidence from GitHub, within the speed limit.
+  evidence from GitHub, within the speed limit, and only once the previous
+  merge's CI on the default branch has finished green. A red default branch is
+  then always the last merge's doing, so the revert always takes back the
+  right one.
 - A merge that turns the default branch red is reverted through a pull
   request, and merging on that repo pauses until the owner resumes it.
 
 One check is new: **the PR checks start by finding the PR.** The engine looks
 on GitHub for the implementer's PR rather than taking the implementer's word
 for it. When there is none, whether the implementer reported the issue
-blocked, already solved or simply stopped, that check fails like any other:
-the issue's status records it, and the engine posts a comment on the issue
-saying why, with the implementer's reason when it gave one.
+blocked, already solved or simply stopped, that check fails, and unlike a
+failed command it isn't sent back to the implementer: the issue's status
+records it, the engine posts a comment on the issue saying why, with the
+implementer's reason when it gave one, and the issue waits on a person.
 
 ### 8. Agents behind a provider interface
 
@@ -267,19 +288,39 @@ used in tests runs both agents.
 - **A PR isn't finished until its checks pass.** When the repo's commands
   fail or the proof is missing, the implementer starts again with the
   failure's output, and its push goes back through the PR checks, as often as
-  it takes. No count limits this; the issue's budget does, and a fix run that
-  pushes nothing sends the issue to a person, since it can't get further.
+  it takes. No count limits this; the issue's budget does (dollars of agent
+  spend per issue, in the program's config), and a fix run that pushes
+  nothing, or a fix that leaves the same check failing the same way as the
+  last one, sends the issue to a person, since it isn't getting further.
 - **Review comes after, in a limited number of rounds.** Once the PR passes
   its checks, a reviewer starts in a fresh session and reviews it by posting
   comments on it in GitHub. Then the implementer starts again and works
   through them with `liv:address-pr-feedback`: a fix or a reply in every
   thread. Its push goes back through the PR checks, which it has to pass
-  again before the next round. The number of rounds is `review_rounds` in the
-  program's config, default 2; after the last one, the PR goes on to merge.
+  again before the next round; a round answered only with replies pushes
+  nothing and goes straight on, and a review with no comments ends the rounds.
+  The number of rounds is `review_rounds` in the program's config, default 2.
+  After the last round, a fresh reviewer gives a verdict on the final commit,
+  nothing blocking or blocking, against its schema; only a PR whose final
+  verdict is nothing blocking goes on to merge, and a blocking one waits on a
+  person. So nobody's "won't fix" gets past the reviewer, and the last round's
+  changes are always reviewed.
   The engine reads the comments and replies from GitHub after each run, since
   an agent's report of what it posted is not evidence.
+- **Only trusted text steers the implementer.** It addresses comments from
+  the factory's reviewer and from the repo's owners, members and
+  collaborators; anyone else's are left out of its instructions. The issue's
+  text is snapshotted when it is queued, and an edit after that sends the
+  issue back through preflight instead of changing the work mid-run.
 - **Some failures are never sent back:** no PR, a tamper guard hold and an
   over-size PR go straight to a person.
+- **A PR behind its default branch is rebased, not merged.** When the default
+  branch has moved since the PR was checked, the implementer rebases it, and
+  the result goes back through the PR checks. A PR whose own CI is red at
+  that point is unfinished too, and goes back to the implementer the same way.
+- **Waiting on a person ends when the owner says so:** re-labelling the issue
+  `agent-ready` puts it back in the queue, and it picks up from its PR if it
+  has one.
 - **What the engine asks for, in its own terms:** run this agent for this
   task (spec, implement, fix, address review, rebase, review) in this
   worktree, with these
@@ -290,13 +331,16 @@ used in tests runs both agents.
 - **What each provider owns:** the command and its flags, how instructions
   reach the agent, how its output is parsed into the engine's events, how cost
   and usage limits are reported, and how the permission policy is enforced.
-- **The permission policy is the engine's, stated once:** edits only under
-  the worktree's `.claude/skills/`, commands only from the agent's command
-  rules, everything else refused. Each provider maps it onto its CLI's own
-  mechanism; for `claude` that is the approver behind
-  `--permission-prompt-tool`, built into the program and replacing
-  `approver.py`. A provider that can't enforce the policy is refused rather
-  than run with less.
+- **The permission policy is the engine's, stated once:** the agent edits
+  files inside its worktree, including the repo's own skills under
+  `.claude/skills/` but nothing else under `.claude/`; it runs commands only
+  from the agent's command rules; and everything else is refused. Each
+  provider maps it onto its CLI's own mechanism; for `claude` that is its
+  permission rules plus the approver behind `--permission-prompt-tool`, built
+  into the program and replacing `approver.py`, which answers what `claude`
+  still asks about, such as edits under the protected `.claude/` directory. A
+  provider that can't enforce the policy is refused rather than run with
+  less.
 - **The agent's answer is parsed by the engine,** against the task's schema,
   whatever produced it. A provider can't relax a schema.
 - **Sessions are stored in the engine's own format:** the raw output as the
@@ -335,8 +379,11 @@ Users don't need Go.
 
 Starting at login is the program's own job, not the installer's: when the
 owner turns it on, the program writes a launchd agent on macOS or a systemd
-user unit on Linux, and removes it when turned off or uninstalled. So it works
-the same however the program was installed.
+user unit on Linux, and removes it when turned off. So it works the same
+however the program was installed. Homebrew has no uninstall hook, so
+`brew uninstall` can't remove it: the formula's caveats tell the owner to turn
+starting at login off first, and a leftover agent whose program is gone fails
+to start and does nothing.
 
 ## Security model
 
@@ -364,6 +411,25 @@ app sandbox would, but the engine can't run sandboxed without sandboxing the
 agent it starts. The agent's profile denies reads of the state directory,
 which stops a careless read, not a deliberate one.
 
+## Alternatives considered
+
+- **Keep the Bash and make `run.json` the one record of an issue's status.**
+  It fixes the scattered state for the least work, but leaves everything
+  else: code the owner can't read, one schedule per repo, `jq` and Python on
+  every machine, and nothing a desktop app can talk to.
+- **Rewrite it in Python.** Readable, and close to `approver.py` and the
+  tests. But every user then needs a matching Python and its packages, a
+  long-running service with live updates is harder to ship as one install, and
+  a desktop app would sit on a second runtime.
+- **Rewrite it in Go (chosen).** One static binary per platform with nothing
+  else to install, which is what makes Homebrew and apt simple; goroutines and
+  `context` suit a service that runs and watches several agents; and the
+  engine can be imported by a Go desktop app as a library. The owner is
+  learning Go to write it, so it is the language they will read.
+
+The rewrite will be larger than the 2,000 lines it replaces: it does more,
+and Go spells out its error handling.
+
 ## Consequences
 
 **Better:**
@@ -371,8 +437,8 @@ which stops a careless read, not a deliberate one.
 - One file defines an issue's whole life, and the engine can resume from any
   point in it.
 - One process serves every repo, and no machine needs `jq` or Python.
-- A desktop app, or any other program, can watch and steer the engine without
-  parsing text meant for people.
+- The command line and the desktop app watch and steer the engine through one
+  interface, without parsing text meant for people.
 - The owner's checkouts are never touched.
 
 **Worse:**
@@ -385,22 +451,21 @@ which stops a careless read, not a deliberate one.
 - A long-running service that has to shut down cleanly and recover from
   crashes, where the Bash version simply started fresh every 10 minutes.
 
-**Migration:** the Bash factory keeps working until the engine replaces it.
-Then the scripts, `approver.py` and `tests/test_factory.py` are deleted, and
+**Migration:** the Bash factory keeps working until the engine replaces it,
+one repo at a time: a repo is worked by one factory, never both. Adding a repo
+to the engine is refused while the Bash schedule for it is installed, so the
+owner runs `factory.sh stop` first; the engine then picks up in-flight work
+from GitHub, finding each issue's PR on its `fix/issue-<n>` branch, the same
+branch the Bash factory uses. Once no repo uses it, the scripts,
+`approver.py` and `tests/test_factory.py` are deleted, and
 `.claude/CLAUDE.md`'s factory section is rewritten for the engine.
 
 ## Open questions
 
-- **What ends the review loop besides the count.** Whether a round with no
-  comments ends it early, and whether a merge needs the reviewer to see the
-  last round's changes: with one round, nobody reviews what the implementer
-  changed while addressing the comments.
 - **The statuses and moves themselves.** This ADR fixes that they live in one
   place, not what they are.
 - **Parallel work.** One issue at a time across all repos, one per repo, or
   more.
-- **The local interface's transport.** For example, a Unix socket with JSON
-  messages, or HTTP on localhost.
 - **First run:** whether the program's config starts from defaults set
   through commands, or can also be imported from a file.
 - **Agent CLIs beyond `claude`,** and which of them can enforce the
