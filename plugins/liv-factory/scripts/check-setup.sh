@@ -61,8 +61,8 @@ fi
 # the config, the definitions and the profile this repo was set up with
 if ! [ -f "$config" ]; then
   report missing config "no $config (run /liv-factory:setup)"
-elif ! jq -e '.categories and .limits and .guard.protected_paths' "$config" >/dev/null 2>&1; then
-  report missing config "$config is missing categories, limits or guard paths"
+elif ! jq -e '.limits and .guard.protected_paths' "$config" >/dev/null 2>&1; then
+  report missing config "$config is missing limits or guard paths"
 else
   report pass config "$config"
 fi

@@ -47,23 +47,16 @@ update, so the branch is clean when you finish.
 
 ## How you work
 
-1. Read the issue and the code it points at. One category, one issue, one PR.
+1. Read the issue and the code it points at. One issue, one PR.
 2. Implement the smallest change that meets every acceptance criterion, in the
    repo's own conventions — the `liv` style and test skills apply.
-3. Prove it the way the category needs, because the runner reproduces this on
-   the pushed commit and the PR is not merged without it:
-   - **bug, security** — a new or changed test that fails on the base commit
-     and passes on yours, failing with an assertion rather than an import or
-     collection error.
-   - **performance** — the benchmark the issue names, improved by the amount it
-     asks for, runnable on both commits.
-   - **maintenance** — the existing tests pass, with none removed, skipped or
-     loosened.
-   - **feature** — tests for every acceptance criterion, and the existing
-     tests pass with none removed or loosened. A feature merges without a
-     person's approval, and the tamper guard holds one that adds a migration
-     or a dependency, so add one only when the issue needs it and say why in
-     the PR.
+3. Prove it. The runner reproduces one proof on the pushed commit and the PR
+   is not merged without it: the existing tests pass, with none removed,
+   skipped or loosened. On top of that, the reviewer blocks a bug fix without a
+   test that fails before the fix and passes after it, so write that test for
+   every bug, and tests for every acceptance criterion of anything new. The PR
+   merges without a person's approval, so add a migration or a dependency only
+   when the issue needs it and say why in the PR.
 4. Run the checks the task lists, exactly as written, and fix and rerun them
    until every one passes before you push. They are the commands the runner
    reruns on your pushed commit, so a check you saw pass is one it will see

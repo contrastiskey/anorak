@@ -84,18 +84,17 @@ merge_log() { local d; d=$(state_dir); mkdir -p "$d"; printf '%s/merges.jsonl' "
 # and being unmerged is the normal state while merging is paused, the hour's
 # allowance is used up, or the last merge's checks are still running.
 retry_checked() {
-  local base=$1 file issue pr category state
+  local base=$1 file issue pr state
   for file in "$(state_dir)"/issues/*/checked.json; do
     [ -f "$file" ] || continue
     issue=$(jq -r .issue "$file"); pr=$(jq -r '.pr // empty' "$file")
-    category=$(jq -r '.category // ""' "$file")
     state=$(gh api "repos/{owner}/{repo}/pulls/$pr" --jq .state 2>/dev/null)
     case $state in
       open) ;;
       "") say "#$issue: cannot read PR #$pr — leaving its evidence alone"; continue ;;
       *) say "#$issue: PR #$pr is $state, nothing left to merge"; rm -f "$file"; continue ;;
     esac
-    merge_checked "$issue" "$category" "$base" || [ $? != 2 ] || return 2
+    merge_checked "$issue" "$base" || [ $? != 2 ] || return 2
   done
   return 0
 }
@@ -165,21 +164,7 @@ post_review() {
   ' <<<"$3" >"$file" && comment_on_issue "$2" "$file" >/dev/null
 }
 
-# category <issue-json>: the strictest category label the issue carries, or
-# nothing when it has none. Strictest first, so a second label can never
-# shorten security's settling period.
-category() {
-  local labels wanted c
-  labels=$(jq -r '.labels[].name' <<<"$1")
-  wanted=$(jq -r '.categories[]' "$FACTORY_CONFIG" 2>/dev/null)
-  for c in feature security bug performance maintenance $wanted; do
-    grep -Fxq -- "$c" <<<"$wanted" && grep -Fxq -- "$c" <<<"$labels" && { printf '%s' "$c"; return 0; }
-  done
-  return 1
-}
-
 # preflight <issue>: everything that can be known before a token is spent.
-# Prints the category when the issue may be worked on.
 preflight() {
   local issue=$1 json
   json=$(gh api "repos/{owner}/{repo}/issues/$issue" 2>/dev/null) || {
@@ -193,9 +178,6 @@ preflight() {
     *) say "#$issue: the author is not a member or collaborator"; return 1 ;;
   esac
 
-  local cat; cat=$(category "$json") || {
-    say "#$issue: needs one of $(jq -r '.categories | join(", ")' "$FACTORY_CONFIG")"; return 1; }
-
   local blocker
   for blocker in $(jq -r '.body // ""' <<<"$json" |
       grep -oiE '(blocked by|depends on) +#[0-9]+' | grep -oE '[0-9]+'); do
@@ -208,7 +190,6 @@ preflight() {
   if [ -n "$other" ] && [ "$other" != "$(own_pr_for "$issue")" ]; then
     say "#$issue: PR #$other already covers it"; return 1
   fi
-  printf '%s' "$cat"
 }
 
 branch_for() { printf 'fix/issue-%s' "$1"; }
@@ -334,17 +315,17 @@ update_branch() {
   return 0
 }
 
-# merge_pr_round <issue> <pr> <category> <base>: that round, then the checks
+# merge_pr_round <issue> <pr> <base>: that round, then the checks
 # again on wherever it left the head
 merge_pr_round() {
   update_branch "$1" "$2"; case $? in 2) return 2 ;; 1) return 1 ;; esac
-  check_and_review "$1" "$2" "$3" "$4"
+  check_and_review "$1" "$2" "$3"
 }
 
-prompt_for() {  # prompt_for <issue> <category> <file> [failing output] [what failed]
-  local issue=$1 category=$2 file=$3 failures=${4:-} what=${5:-failed the checks}
+prompt_for() {  # prompt_for <issue> <file> [failing output] [what failed]
+  local issue=$1 file=$2 failures=${3:-} what=${4:-failed the checks}
   {
-    printf 'Implement issue #%s, which is labelled %s.\n\n' "$issue" "$category"
+    printf 'Implement issue #%s.\n\n' "$issue"
     printf 'You are on branch %s, cut from the default branch.\n\n' "$(branch_for "$issue")"
     # the exact commands run_checks reruns on the pushed commit, so the agent's
     # own loop and the factory's evidence are the same checks
@@ -371,7 +352,7 @@ review_prompt() {  # review_prompt <issue> <pr> <base> <head> <file>
   local issue=$1 pr=$2 base=$3 head=$4 file=$5
   {
     printf 'Review pull request #%s, for issue #%s, at commit %s.\n\n' "$pr" "$issue" "$head"
-    printf 'The repo checks and the category proof already passed on this\n'
+    printf 'The repo checks and the proof already passed on this\n'
     printf 'commit. Answer the one question your definition names.\n\n'
     printf 'The diff:\n\n----\n'
     git diff "$base" "$head" | head -c 200000
@@ -413,13 +394,13 @@ spec_prompt() {  # spec_prompt <issue> <file>
   } >"$file"
 }
 
-# spec_issue <issue> <category> <base>: liv:spec-github-issue on an issue not
+# spec_issue <issue> <base>: liv:spec-github-issue on an issue not
 # yet in the issue format, so a vague one costs a spec rather than an
 # implementer run that ends blocked. Returns 0 when the issue may be
 # implemented now, 1 when it waits on a person, 2 when a usage limit stopped
 # it, 3 when it could not run.
 spec_issue() {
-  local issue=$1 category=$2 base=$3 dir json tree prompt text
+  local issue=$1 base=$2 dir json tree prompt text
   dir="$(state_dir)/issues/$issue"
   json=$(gh api "repos/{owner}/{repo}/issues/$issue" 2>/dev/null) || {
     say "#$issue: not readable"; return 3; }
@@ -432,13 +413,13 @@ spec_issue() {
   text=$(run_agent "$issue" spec "$FACTORY_AGENTS/factory-implementer.md" "$prompt" "$tree")
   case $? in 4) say "#$issue: a usage limit stopped the spec"; return 2 ;; esac
   json=$(agent_json "$text") && spec_ok "$json" || {
-    record "$issue" blocked "$category" "the spec returned no valid verdict" ""; return 1; }
+    record "$issue" blocked "the spec returned no valid verdict" ""; return 1; }
   jq -c . <<<"$json" >"$dir/spec.json"
   if [ "$(jq -r .verdict <<<"$json")" = ready ]; then
     # its word is not enough: the issue itself has to be in the format now
     specified "$(gh api "repos/{owner}/{repo}/issues/$issue" 2>/dev/null)" && {
       say "#$issue: specced — implementing it"; return 0; }
-    record "$issue" blocked "$category" "specced as ready, but the issue is still not in the issue format" ""
+    record "$issue" blocked "specced as ready, but the issue is still not in the issue format" ""
     return 1
   fi
   jq -r --arg author "$author" '
@@ -450,7 +431,7 @@ spec_issue() {
     "", "Answer them here and label it `agent-ready` again once it is settled."
   ' <<<"$json" >"$dir/comment.md"
   comment_on_issue "$issue" "$dir/comment.md" >/dev/null
-  record "$issue" blocked "$category" "specced, waits on a decision: $(jq -r .summary <<<"$json")" "" \
+  record "$issue" blocked "specced, waits on a decision: $(jq -r .summary <<<"$json")" "" \
     "$(jq -c '.questions // []' <<<"$json")"
   return 1
 }
@@ -458,7 +439,7 @@ spec_issue() {
 # work_on <issue>: one issue, from the label to a checked PR. Returns 0 when the
 # PR is checked, 1 when it is left unmerged, 2 when the queue must stop.
 work_on() {
-  local issue=$1 category=$2 dry=${3:-false}
+  local issue=$1 dry=${2:-false}
   local dir; dir="$(state_dir)/issues/$issue"; mkdir -p "$dir"
   export FACTORY_LOG_DIR=$dir
   local base; base=$(gh api repos/{owner}/{repo} --jq .default_branch 2>/dev/null)
@@ -468,18 +449,18 @@ work_on() {
   if [ -n "$pr" ]; then
     say "#$issue: picking up its own PR #$pr at the checks"
   else
-    [ "$dry" = true ] && { say "#$issue: dry run, would implement $category"; return 0; }
+    [ "$dry" = true ] && { say "#$issue: dry run, would implement it"; return 0; }
     git fetch --quiet origin "$base" || { say "#$issue: cannot fetch $base"; return 3; }
-    spec_issue "$issue" "$category" "$base" || return $?
+    spec_issue "$issue" "$base" || return $?
     local tree; tree=$(agent_tree "$issue" "origin/$base") || return 3
 
     local prompt text json
-    prompt="$dir/implementer.prompt"; prompt_for "$issue" "$category" "$prompt"
+    prompt="$dir/implementer.prompt"; prompt_for "$issue" "$prompt"
     text=$(run_agent "$issue" implementer "$FACTORY_AGENTS/factory-implementer.md" "$prompt" "$tree")
     case $? in 4) say "#$issue: a usage limit stopped the run"; return 2 ;; esac
     json=$(agent_json "$text") && outcome_ok "$json" || {
       say "#$issue: the agent reported no valid outcome"
-      record "$issue" blocked "$category" "the agent reported no valid outcome" ""
+      record "$issue" blocked "the agent reported no valid outcome" ""
       return 1
     }
     jq -c . <<<"$json" >"$dir/outcome.json"
@@ -491,7 +472,7 @@ work_on() {
                 then "\n\nQuestions:\n" + ([.questions[] | "- " + .] | join("\n")) else "" end)' \
           <<<"$json" >"$dir/comment.md"
         comment_on_issue "$issue" "$dir/comment.md" >/dev/null
-        record "$issue" "$(jq -r .outcome <<<"$json")" "$category" "$(jq -r .summary <<<"$json")" ""
+        record "$issue" "$(jq -r .outcome <<<"$json")" "$(jq -r .summary <<<"$json")" ""
         return 1 ;;
     esac
   fi
@@ -499,22 +480,22 @@ work_on() {
   # From here the agent's word counts for nothing, and neither does whatever
   # is lying in the working tree: GitHub says what the PR is, and every check
   # runs on a fresh checkout of the commit it points at.
-  check_and_review "$issue" "$pr" "$category" "$base"
+  check_and_review "$issue" "$pr" "$base"
 }
 
-# send_back <issue> <pr> <category> <head> <what failed> <details>: one round
+# send_back <issue> <pr> <head> <what failed> <details>: one round
 # for the implementer to fix what the proof or the review found, once per PR,
 # after which the caller checks the PR again. Returns 0 when the round ran, 1
 # when this PR already had it, 2 when a usage limit stopped it, 3 when it could
 # not run at all.
 send_back() {
-  local issue=$1 pr=$2 category=$3 head=$4 what=$5 details=$6 dir prompt tree
+  local issue=$1 pr=$2 head=$3 what=$4 details=$5 dir prompt tree
   dir="$(state_dir)/issues/$issue"
   [ "$(cat "$dir/fix-round" 2>/dev/null)" = "$pr" ] && return 1
   # written first, so a round that dies halfway is still its one round
   printf '%s' "$pr" >"$dir/fix-round"
   say "#$issue: PR #$pr $what — one round to fix it"
-  prompt="$dir/fix.prompt"; prompt_for "$issue" "$category" "$prompt" "$details" "$what"
+  prompt="$dir/fix.prompt"; prompt_for "$issue" "$prompt" "$details" "$what"
   tree=$(agent_tree "$issue" "$head") || return 3
   run_agent "$issue" fix "$FACTORY_AGENTS/factory-implementer.md" "$prompt" "$tree" >/dev/null
   [ $? = 4 ] && { say "#$issue: a usage limit stopped the fix"; return 2; }
@@ -538,7 +519,7 @@ prepare_head() {
 # worktree goes away on every path out. Returns 0 checked, 1 left unmerged,
 # 2 the queue must stop, 3 the run could not be carried out at all.
 check_and_review() (
-  local issue=$1 pr=$2 category=$3 base=$4
+  local issue=$1 pr=$2 base=$3
   local dir; dir="$(state_dir)/issues/$issue"
   local work=
   # shellcheck disable=SC2064  # $work is read at trap time, by name
@@ -546,7 +527,7 @@ check_and_review() (
 
   local head
   head=$(verify_pr "$pr" "$(branch_for "$issue")" "$issue") || {
-    record "$issue" blocked "$category" "PR #$pr did not verify" "$pr"; return 1; }
+    record "$issue" blocked "PR #$pr did not verify" "$pr"; return 1; }
   set_status "$head" pending "running the factory's checks"
   git fetch --quiet origin "$base" || { say "#$issue: cannot fetch $base"; return 3; }
   work=$(prepare_head "$pr" "$head") || return 3
@@ -557,34 +538,34 @@ check_and_review() (
     say "#$issue: the checks failed — one repair attempt"
     git worktree remove --force "$work" >/dev/null 2>&1; work=
     local prompt text tree
-    prompt="$dir/repair.prompt"; prompt_for "$issue" "$category" "$prompt" "$failures"
+    prompt="$dir/repair.prompt"; prompt_for "$issue" "$prompt" "$failures"
     tree=$(agent_tree "$issue" "$head") || return 3
     text=$(run_agent "$issue" repair "$FACTORY_AGENTS/factory-implementer.md" "$prompt" "$tree")
     case $? in 4) say "#$issue: a usage limit stopped the repair"; return 2 ;; esac
     head=$(verify_pr "$pr" "$(branch_for "$issue")" "$issue") || {
-      record "$issue" blocked "$category" "PR #$pr did not verify after the repair" "$pr"; return 1; }
+      record "$issue" blocked "PR #$pr did not verify after the repair" "$pr"; return 1; }
     work=$(prepare_head "$pr" "$head") || return 3
     merge_base=$(git merge-base "origin/$base" "$head")
     if ! failures=$(run_checks "$work" 2>&1); then
       set_status "$head" failure "the checks failed after one repair"
-      record "$issue" failed "$category" "checks failed after one repair" "$pr"
+      record "$issue" failed "checks failed after one repair" "$pr"
       return 1
     fi
   fi
 
   local proof
-  if ! proof=$(prove "$category" "$merge_base" "$head" "$work" 2>&1); then
-    send_back "$issue" "$pr" "$category" "$head" "failed the $category proof" "$proof"
+  if ! proof=$(prove "$merge_base" "$head" "$work" 2>&1); then
+    send_back "$issue" "$pr" "$head" "failed the proof" "$proof"
     case $? in 0) check_and_review "$@"; return ;; 2) return 2 ;; 3) return 3 ;; esac
-    set_status "$head" failure "no proof for a $category change"
-    record "$issue" failed "$category" "no proof: $proof" "$pr"
+    set_status "$head" failure "no proof"
+    record "$issue" failed "no proof: $proof" "$pr"
     return 1
   fi
 
   local held
   if ! held=$(guard "$merge_base" "$head"); then
     set_status "$head" failure "held by the tamper guard"
-    record "$issue" held "$category" "$held" "$pr"
+    record "$issue" held "$held" "$pr"
     return 1
   fi
 
@@ -605,26 +586,26 @@ check_and_review() (
     case $? in 4) say "#$issue: a usage limit stopped the review"; return 2 ;; esac
     json=$(agent_json "$text") && verdict_ok "$json" || {
       set_status "$head" failure "the review returned no valid verdict"
-      record "$issue" failed "$category" "the review returned no valid verdict" "$pr"
+      record "$issue" failed "the review returned no valid verdict" "$pr"
       return 1
     }
     # Saved only once posted, so a review that never reached the PR is redone
     # rather than reused unseen.
     post_review "$issue" "$pr" "$json" || {
       set_status "$head" failure "the review's findings could not be posted"
-      record "$issue" failed "$category" "the review's findings could not be posted on PR #$pr" "$pr"
+      record "$issue" failed "the review's findings could not be posted on PR #$pr" "$pr"
       return 1
     }
     jq -c --arg patch "$patch_id" '. + {patch_id: $patch}' <<<"$json" >"$dir/review.json"
   fi
   if [ "$(jq -r .verdict <<<"$json")" = blocked ]; then
-    send_back "$issue" "$pr" "$category" "$head" "was blocked by the factory's review" \
+    send_back "$issue" "$pr" "$head" "was blocked by the factory's review" \
       "$(jq -r '.findings[] | select(.severity == "blocking") | "- " + .claim + "\n  " + (.evidence // "")' <<<"$json")"
     case $? in 0) check_and_review "$@"; return ;; 2) return 2 ;; 3) return 3 ;; esac
     # The checks passed: the findings wait on a person in the PR comment, and
     # a red status would say the code is broken.
     set_status "$head" success "checks passed, the review asks for changes in its PR comment"
-    record "$issue" blocked "$category" "$(jq -r '[.findings[] | select(.severity == "blocking") | .claim] | join("; ")' <<<"$json")" "$pr"
+    record "$issue" blocked "$(jq -r '[.findings[] | select(.severity == "blocking") | .claim] | join("; ")' <<<"$json")" "$pr"
     return 1
   fi
   # Over the size limits: the work is checked and reviewed, but a person merges
@@ -634,31 +615,31 @@ check_and_review() (
     big=$(paste -sd ';' - <<<"$big")
     rm -f "$dir/checked.json"
     set_status "$head" success "checked, too big to merge unattended ($big)"
-    record "$issue" held "$category" "checked and reviewed, too big to merge unattended: $big" "$pr"
+    record "$issue" held "checked and reviewed, too big to merge unattended: $big" "$pr"
     return 1
   fi
   set_status "$head" success "checked: $proof"
-  record "$issue" checked "$category" "$proof" "$pr"
+  record "$issue" checked "$proof" "$pr"
   # What a merge may rely on, and the commits it was true for. merge.sh checks
   # every one of these against GitHub again before it writes anything.
   # base_sha is the base the branch actually contains, not the tip as it stood
   # when this run fetched: a branch that is behind would otherwise record the
   # new tip, `ready` would see no movement, and GitHub would merge a
   # combination nothing ever checked.
-  jq -n --argjson issue "$issue" --argjson pr "$pr" --arg category "$category" \
+  jq -n --argjson issue "$issue" --argjson pr "$pr" \
     --arg head "$head" --arg base_sha "$merge_base" \
     --arg merge_base "$merge_base" --arg proof "$proof" --arg patch "$patch_id" \
     --arg at "$(date -u +%FT%TZ)" \
-    '{issue: $issue, pr: $pr, category: $category, head: $head, base_sha: $base_sha,
+    '{issue: $issue, pr: $pr, head: $head, base_sha: $base_sha,
       merge_base: $merge_base, proof: $proof, patch_id: $patch, at: $at}' \
     >"$dir/checked.json"
   return 0
 )
 
-# merge_checked <issue> <category> <base>: hand a checked PR to merge.sh.
+# merge_checked <issue> <base>: hand a checked PR to merge.sh.
 # Returns 0 merged, 1 left for later, 2 the queue must stop.
 merge_checked() {
-  local issue=$1 category=$2 base=$3 why pr dir
+  local issue=$1 base=$2 why pr dir
   dir="$(state_dir)/issues/$issue"
   pr=$(jq -r .pr "$dir/checked.json" 2>/dev/null)
   if why=$(bash "$here/merge.sh" ready "$issue" 2>&1) &&
@@ -672,7 +653,7 @@ merge_checked() {
   # a paused switch or a used-up allowance would make pointless.
   if [ -z "$why" ] || { [ "$(grep -c . <<<"$why")" = 1 ] && grep -q 'moved since the checks ran' <<<"$why"; }; then
     say "#$issue: liv:merge-pr on PR #$pr before the merge"
-    merge_pr_round "$issue" "$pr" "$category" "$base"; case $? in
+    merge_pr_round "$issue" "$pr" "$base"; case $? in
       # a round that pushed waits for the new head's CI, on a later pass
       0) bash "$here/merge.sh" merge "$issue" >/dev/null && return 0; return 1 ;;
       2) return 2 ;;
@@ -684,12 +665,12 @@ merge_checked() {
   return 1
 }
 
-record() {  # record <issue> <state> <category> <detail> <pr> [questions-json]
+record() {  # record <issue> <state> <detail> <pr> [questions-json]
   local dir; dir="$(state_dir)/issues/$1"; mkdir -p "$dir"
-  jq -n --arg issue "$1" --arg state "$2" --arg category "$3" --arg detail "$4" \
-    --arg pr "$5" --arg at "$(date -u +%FT%TZ)" --argjson usd "$(spent "$1")" \
-    --argjson questions "${6:-[]}" \
-    '{issue: $issue | tonumber, state: $state, category: $category, detail: $detail,
+  jq -n --arg issue "$1" --arg state "$2" --arg detail "$3" \
+    --arg pr "$4" --arg at "$(date -u +%FT%TZ)" --argjson usd "$(spent "$1")" \
+    --argjson questions "${5:-[]}" \
+    '{issue: $issue | tonumber, state: $state, detail: $detail,
       pr: (if $pr == "" then null else ($pr | tonumber) end), at: $at, usd: $usd,
       questions: $questions}' \
     >"$dir/run.json"
@@ -837,21 +818,21 @@ run() {
   # Then the pull requests earlier runs left checked but unmerged.
   retry_checked "$base" || return 0
 
-  local limit worked=0 issue category
+  local limit worked=0 issue
   limit=$(setting .limits.issues_per_run 3)
   for issue in ${only:-$(queue)}; do
     [ "$worked" -lt "$limit" ] || { say "run: $limit issues this run, stopping"; break; }
     switched_on || break
     budget_left "$issue"; case $? in 2) break ;; 1) continue ;; esac
-    category=$(preflight "$issue") || continue
-    work_on "$issue" "$category" "$dry"; local result=$?
+    preflight "$issue" || continue
+    work_on "$issue" "$dry"; local result=$?
     worked=$((worked + 1))
     # 2 stops the queue and 3 could not be carried out at all; both keep the
     # label, because an issue nothing was recorded against is not done with
     [ "$result" = 2 ] && break
     [ "$result" = 3 ] && { say "#$issue: left in the queue, nothing was recorded"; continue; }
     if [ "$result" = 0 ] && [ "$dry" != true ]; then
-      merge_checked "$issue" "$category" "$base"
+      merge_checked "$issue" "$base"
       [ $? = 2 ] && break
     fi
     [ "$dry" = true ] || unlabel "$issue"
@@ -878,8 +859,8 @@ report() {
   printf '\n'
   [ -d "$dir" ] || { printf 'nothing run yet\n'; return 0; }
   jq -r '[.state, ("#" + (.issue | tostring)), (if .pr then "PR #" + (.pr | tostring) else "no PR" end),
-          .category, ("$" + (.usd | tostring)), .detail] | @tsv' "$dir"/*/run.json 2>/dev/null |
-    sort | awk -F'\t' '{ printf "%-8s %-7s %-9s %-12s %-7s %s\n", $1, $2, $3, $4, $5, substr($6, 1, 60) }'
+          ("$" + (.usd | tostring)), .detail] | @tsv' "$dir"/*/run.json 2>/dev/null |
+    sort | awk -F'\t' '{ printf "%-8s %-7s %-9s %-7s %s\n", $1, $2, $3, $4, substr($5, 1, 60) }'
   # the table cuts each detail short, and these are what a person has to answer
   jq -r 'select((.questions // []) | length > 0)
          | "", "#\(.issue) waits on its author:", (.questions[] | "- " + .)' \

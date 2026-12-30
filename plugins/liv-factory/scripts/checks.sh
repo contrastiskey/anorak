@@ -4,7 +4,7 @@
 # GitHub API, and anything missing, skipped or unreadable counts as a failure.
 #   source checks.sh                     # the functions below
 #   checks.sh guard <base> <head>        # the tamper guard, on its own
-#   checks.sh prove <category> <base> <head> [dir]
+#   checks.sh prove <base> <head> [dir]
 #   checks.sh run <dir>                  # the repo's own checks
 # Needs: git, jq, gh, and FACTORY_CONFIG pointing at the factory's config.
 set -uo pipefail
@@ -78,7 +78,7 @@ set_status() {
 
 # run_checks <dir>: every configured command, in that directory. A command that
 # is not configured is a failed check, because an unproven claim is not a pass;
-# smoke and benchmark are the two that may be absent by design.
+# smoke is the one that may be absent by design.
 run_checks() {
   local dir=$1 name command failed=0
   for name in tests lint format types; do
@@ -102,7 +102,7 @@ run_checks() {
   return $failed
 }
 
-# ------------------------------------------------------- the category proof
+# ---------------------------------------------------------------- the proof
 
 # Where tests live, in one list both the proof and the guard read. A pathspec
 # like '*/tests/*' needs a parent directory, so the bare 'tests/*' is here too
@@ -116,122 +116,11 @@ TEST_PATHS=(
 
 # Rename detection prints only the new path, which would hide a protected file
 # moved out of its protected directory, so every diff here is --no-renames.
-changed_tests() {
-  git diff --no-renames --name-only "$1" "$2" -- "${TEST_PATHS[@]}" 2>/dev/null
-}
-
-# prove <category> <base> <head> [dir]: the evidence that category needs,
-# reproduced here. An unknown category never proves itself.
+# prove <base> <head> [dir]: nothing removed, skipped or loosened, and the
+# suite still green. The same proof for every change, by the owner's decision:
+# whether a bug fix carries a regression test is the review's call.
 prove() {
-  local category=$1 base=$2 head=$3 dir=${4:-.}
-  case $category in
-    bug|security) prove_fail_then_pass "$base" "$head" "$dir" ;;
-    performance) prove_benchmark "$base" "$head" "$dir" ;;
-    # a person judges whether a feature does what was asked; the runner only
-    # proves it took nothing away
-    maintenance|feature) prove_tests_intact "$base" "$head" "$dir" ;;
-    *) echo "prove: no proof defined for category '$category'" >&2; return 1 ;;
-  esac
-}
-
-# worktree_at <dir> <commit> <name>: a fresh checkout of one commit, prepared
-# with the repo's own setup command. Prints its path.
-worktree_at() {
-  local dir=$1 commit=$2 name=$3 work setup
-  work=$(mktemp -d "${TMPDIR:-/tmp}/liv-factory-$name.XXXXXX") || return 1
-  git -C "$dir" worktree add --detach --quiet "$work" "$commit" || return 1
-  setup=$(setting .checks.setup)
-  if [ -n "$setup" ] && ! (cd "$work" && eval "$setup") >/dev/null 2>&1; then
-    echo "prove: the setup command failed in the $name worktree" >&2
-    git -C "$dir" worktree remove --force "$work" >/dev/null 2>&1
-    return 1
-  fi
-  printf '%s' "$work"
-}
-
-# A new or changed test has to fail on the base commit and pass on the head.
-# Both commits are prepared the same way, and the base suite has to pass before
-# the new test is copied in: a worktree with no dependencies installed fails
-# everything, and "it failed" would otherwise read as evidence of the bug.
-prove_fail_then_pass() {
-  local base=$1 head=$2 dir=$3 command tests output
-  command=$(setting .checks.tests)
-  [ -n "$command" ] || { echo "prove: no test command configured" >&2; return 1; }
-  tests=$(changed_tests "$base" "$head")
-  [ -n "$tests" ] || { echo "prove: the PR changes no test file" >&2; return 1; }
-
-  local base_tree head_tree
-  base_tree=$(worktree_at "$dir" "$base" base) || return 1
-  head_tree=$(worktree_at "$dir" "$head" head) || {
-    git -C "$dir" worktree remove --force "$base_tree" >/dev/null 2>&1; return 1; }
-  # shellcheck disable=SC2064  # the paths are fixed now, on purpose
-  trap "git -C '$dir' worktree remove --force '$base_tree' >/dev/null 2>&1;
-        git -C '$dir' worktree remove --force '$head_tree' >/dev/null 2>&1" RETURN
-
-  if ! output=$( (cd "$base_tree" && eval "$command") 2>&1 ); then
-    echo "prove: the base commit's own tests already fail in a fresh worktree," >&2
-    echo "       so nothing can be proven there — set checks.setup if they need" >&2
-    echo "       dependencies installed" >&2
-    tail -20 <<<"$output" >&2
-    return 1
-  fi
-
-  local t
-  for t in $tests; do
-    [ -e "$head_tree/$t" ] || continue
-    mkdir -p "$base_tree/$(dirname "$t")"
-    cp "$head_tree/$t" "$base_tree/$t"
-  done
-  output=$( (cd "$base_tree" && eval "$command") 2>&1 )
-  if [ $? -eq 0 ]; then
-    echo "prove: the changed tests pass on the base commit — they do not cover the fix" >&2
-    return 1
-  fi
-  # The base suite passed before the tests were copied in, so an assertion
-  # failure now can only come from them, and that is the evidence. Only a run
-  # with none, that shows a test could not even load, proves nothing. Matching
-  # load errors alone threw out a real proof: mock's "AssertionError: expected
-  # call not found." read as a missing module.
-  if ! grep -qE 'AssertionError|assertion failed|assertion `|--- FAIL:|panicked at|^E +assert ' <<<"$output" &&
-     grep -qiE 'ImportError|ModuleNotFoundError|SyntaxError|collection error|errors during collection|cannot find package|unresolved import|command not found|module not found|Cannot find module|No such file' <<<"$output"; then
-    echo "prove: the base run failed to load the test, not to assert — that is not evidence" >&2
-    return 1
-  fi
-  (cd "$head_tree" && eval "$command") >/dev/null 2>&1 || {
-    echo "prove: the changed tests do not pass on the PR" >&2; return 1; }
-  # the merge reads this line as the proof's record, so it must not be empty
-  echo "proof: $(wc -w <<<"$tests" | tr -d ' ') changed test file(s) fail on ${base:0:9} and pass on ${head:0:9}"
-}
-
-# The same benchmark on both commits, improved by the amount the issue asks
-# for. Without a benchmark command and a target there is nothing to reproduce.
-prove_benchmark() {
-  local base=$1 head=$2 dir=$3 command target
-  command=$(setting .checks.benchmark); target=${FACTORY_BENCHMARK_TARGET:-}
-  [ -n "$command" ] || { echo "prove: no benchmark command configured" >&2; return 1; }
-  [ -n "$target" ] || { echo "prove: the issue names no improvement to reach" >&2; return 1; }
-  local base_tree head_tree before after
-  base_tree=$(worktree_at "$dir" "$base" bench-base) || return 1
-  head_tree=$(worktree_at "$dir" "$head" bench-head) || {
-    git -C "$dir" worktree remove --force "$base_tree" >/dev/null 2>&1; return 1; }
-  # shellcheck disable=SC2064  # the paths are fixed now, on purpose
-  trap "git -C '$dir' worktree remove --force '$base_tree' >/dev/null 2>&1;
-        git -C '$dir' worktree remove --force '$head_tree' >/dev/null 2>&1" RETURN
-  before=$( (cd "$base_tree" && eval "$command") 2>/dev/null | tail -1 )
-  after=$( (cd "$head_tree" && eval "$command") 2>/dev/null | tail -1 )
-  [ -n "$before" ] && [ -n "$after" ] || {
-    echo "prove: the benchmark printed no number on one of the commits" >&2; return 1; }
-  awk -v b="$before" -v a="$after" -v t="$target" 'BEGIN {
-    if (b <= 0 || a <= 0) { print "prove: the benchmark numbers are not usable" > "/dev/stderr"; exit 1 }
-    gain = (b - a) / b * 100
-    printf "benchmark: %s -> %s, %.1f%% better (needs %s%%)\n", b, a, gain, t
-    exit (gain + 0.0001 >= t) ? 0 : 1
-  }'
-}
-
-# Nothing removed, skipped or loosened, and the suite still green.
-prove_tests_intact() {
-  local base=$1 head=$2 dir=$3 command
+  local base=$1 head=$2 dir=${3:-.} command
   command=$(setting .checks.tests)
   [ -n "$command" ] || { echo "prove: no test command configured" >&2; return 1; }
   tests_weakened "$base" "$head" && return 1
@@ -239,6 +128,7 @@ prove_tests_intact() {
   # working tree the agent was last in
   (cd "$dir" && eval "$command") >/dev/null 2>&1 || {
     echo "prove: the existing tests do not pass" >&2; return 1; }
+  # the merge reads this line as the proof's record, so it must not be empty
   echo "proof: the existing tests pass on ${head:0:9}, none removed or skipped"
 }
 

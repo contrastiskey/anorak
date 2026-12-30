@@ -138,9 +138,8 @@ account.
    bash "$F/factory.sh" start   # run every 10 minutes (launchd or cron)
    ```
 
-5. **Label issues** `agent-ready` plus one of `bug`, `maintenance`,
-   `performance`, `security` or `feature`. `/liv:create-github-issue` writes
-   one for you. Only issues from you, members and collaborators are picked up,
+5. **Label issues** `agent-ready`. `/liv:create-github-issue` writes one
+   for you. Only issues from you, members and collaborators are picked up,
    and "Blocked by #12" in the issue makes it wait for #12.
 
 **Every 10 minutes** it reverts any factory merge that turned the default
@@ -149,8 +148,9 @@ branch red and pauses merging, then takes up to 3 issues. An issue not yet in
 `/liv:spec-github-issue`; one that still needs your decision gets a single
 comment with every question and leaves the queue. For each one, an
 agent works in a fresh worktree (your checkout is never touched) and opens a
-PR. The factory then reruns your checks itself, along with the proof the
-issue's category needs (for a bug, a test that fails without the fix). It
+PR. The factory then reruns your checks itself and proves the existing tests
+are all still there; its reviewer blocks a bug fix without a test that fails
+without the fix. It
 holds any change to CI, hooks or `.claude/`, gives the agent one round to fix
 a failure, posts a second agent's review on the PR, and merges through
 `/liv:merge-pr`.

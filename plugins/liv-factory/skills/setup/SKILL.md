@@ -3,7 +3,7 @@ name: setup
 description: >
   Sets a repo up for the factory and reports whether it may be switched on:
   runs liv's own setup in committed mode, writes the config, the two agent
-  definitions and the agent's deny rules, adds the labels and the merge switch,
+  definitions and the agent's deny rules, adds the queue label and the merge switch,
   then refuses to turn the factory on until the readiness audit passes in
   full, and once it does, offers to start it on a schedule.
   TRIGGER when: the user asks to set up, install, configure or switch on
@@ -12,7 +12,7 @@ description: >
   liv:claude-code-setup), or running the factory's queue, which is
   `factory.sh run`.
 metadata:
-  version: "8.0.0"
+  version: "9.0.0"
 ---
 
 # Factory setup
@@ -49,13 +49,13 @@ could change.
 
    | From | To | What it is |
    |------|----|------------|
-   | `liv-factory.json` | `.claude/liv-factory.json` | every setting: the `LIV_FACTORY_ENABLED` switch, categories, caps, the size above which a person merges, check commands, protected paths |
+   | `liv-factory.json` | `.claude/liv-factory.json` | every setting: the `LIV_FACTORY_ENABLED` switch, caps, the size above which a person merges, check commands, protected paths |
    | `agents/factory-implementer.md` | `.claude/agents/factory-implementer.md` | the implementer, and the only thing that may declare a run unattended |
    | `agents/factory-reviewer.md` | `.claude/agents/factory-reviewer.md` | the reviewer |
    | `agent-settings.json` | `.claude/liv-factory-agent.json` | the deny rules an agent run is started with |
 
    Fill in `checks` with the repo's own commands — tests, lint, format, types,
-   and a smoke script or benchmark if it has one. A check with no command
+   and a smoke script if it has one. A check with no command
    counts as failed, so leaving one empty keeps the factory from merging
    anything.
 
@@ -66,14 +66,12 @@ could change.
    so no list of allowed commands closes that either. **An agent run can read your
    credentials if it is steered into trying.**
 
-4. **Add the labels.** One per category the config lists, plus `agent-ready`,
-   which is the queue:
+4. **Add the label.** `agent-ready` is the queue, and the only label the
+   factory reads:
 
    ```bash
-   for label in maintenance performance bug security feature agent-ready; do
-     gh api repos/{owner}/{repo}/labels -f name="$label" -f color=0e8a16 \
-       --jq .name 2>/dev/null || echo "$label exists"
-   done
+   gh api repos/{owner}/{repo}/labels -f name=agent-ready -f color=0e8a16 \
+     --jq .name 2>/dev/null || echo "agent-ready exists"
    ```
 
 5. **Leave both switches off.** `LIV_FACTORY_ENABLED` in `.claude/liv-factory.json`
@@ -99,7 +97,7 @@ could change.
    marker in the state directory and `merge.sh` says so loudly; clear it by
    resuming, not by deleting the file.
 
-   Every category, `feature` included, merges on the factory's own evidence
+   Every issue, a new feature included, merges on the factory's own evidence
    under the same rules: the checks, the proof, the tamper guard, the review,
    the speed limit and the revert. No person's approval is asked for.
 

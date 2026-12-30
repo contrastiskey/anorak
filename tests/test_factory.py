@@ -197,16 +197,16 @@ class Preflight(FactoryCase):
 
     def issue(self, **overrides):
         body = {"state": "open", "author_association": "OWNER", "body": "",
-                "labels": [{"name": "bug"}, {"name": "agent-ready"}], **overrides}
+                "labels": [{"name": "agent-ready"}], **overrides}
         return {"repos/{owner}/{repo}/issues/101": body}
 
     def preflight(self, routes=None, issue=101):
         self.set_routes({**self.issue(), **(routes or {})})
         return self.factory(f"preflight {issue}")
 
-    def test_a_trusted_issue_with_one_category_passes(self):
-        code, out, _ = self.preflight()
-        self.assertEqual((code, out), (0, "bug"))
+    def test_a_trusted_issue_passes_on_its_queue_label_alone(self):
+        code, _, err = self.preflight()
+        self.assertEqual(code, 0, err)
 
     def test_an_outsider_is_refused(self):
         for association in ["NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR"]:
@@ -222,21 +222,6 @@ class Preflight(FactoryCase):
     def test_a_pull_request_is_not_an_issue(self):
         code, _, err = self.preflight(self.issue(pull_request={"url": "x"}))
         self.assertEqual((code, "pull request" in err), (1, True))
-
-    def test_it_needs_a_category(self):
-        code, _, err = self.preflight(self.issue(labels=[{"name": "agent-ready"}]))
-        self.assertEqual(code, 1)
-        self.assertIn("needs one of", err)
-
-    def test_several_categories_take_the_strictest(self):
-        for names, want in [
-            (["maintenance", "bug"], "bug"),
-            (["bug", "security"], "security"),
-            (["bug", "feature"], "feature"),
-        ]:
-            with self.subTest(names=names):
-                labels = [{"name": name} for name in [*names, "agent-ready"]]
-                self.assertEqual(self.preflight(self.issue(labels=labels))[:2], (0, want))
 
     def test_an_open_blocker_stops_it(self):
         routes = {**self.issue(body="Blocked by #99"),
@@ -531,7 +516,7 @@ class Guard(FactoryCase):
 
 
 class Proof(FactoryCase):
-    """The evidence each category needs, reproduced here."""
+    """The one proof every change needs, reproduced here."""
 
     def setUp(self):
         super().setUp()
@@ -560,109 +545,28 @@ class Proof(FactoryCase):
                 "        with self.assertRaises(ValueError):\n            cancel('shipped')\n",
         }
 
-    def test_a_bug_fix_needs_a_test_that_fails_on_the_base(self):
-        head = self.commit(self.fixed())
-        code, out, err = self.checks(f"prove bug {self.base} {head} {self.repo}")
+    def test_it_passes_when_the_tests_still_do(self):
+        head = self.commit({"app/orders.py": "def cancel(status):\n    # tidy\n    return 'cancelled'\n"})
+        code, out, err = self.checks(f"prove {self.base} {head} {self.repo}")
         self.assertEqual(code, 0, err)
         # the merge reads this as the proof's record; an empty one held every merge
-        self.assertTrue(out.startswith("proof: 1 changed test file(s) fail on"), out)
-
-    def test_a_fix_whose_test_already_passed_proves_nothing(self):
-        head = self.commit({"app/orders.py": "def cancel(status):\n    return 'cancelled'  # tidy\n",
-                            "tests/test_orders.py":
-                                "import unittest\n\nfrom app.orders import cancel\n\n\n"
-                                "class T(unittest.TestCase):\n"
-                                "    def test_pending(self):\n"
-                                "        self.assertEqual(cancel('pending'), 'cancelled')\n"
-                                "    # touched\n"})
-        code, _, err = self.checks(f"prove bug {self.base} {head} {self.repo}")
-        self.assertEqual(code, 1)
-        self.assertIn("pass on the base commit", err)
-
-    def test_a_test_that_cannot_even_load_is_not_evidence(self):
-        head = self.commit({
-            "app/orders.py": "def cancel(status):\n    return 'cancelled'\n",
-            "app/refunds.py": "def refund():\n    return True\n",
-            "tests/test_refunds.py":
-                "import unittest\n\nfrom app.refunds import refund\n\n\n"
-                "class T(unittest.TestCase):\n"
-                "    def test_refund(self):\n        self.assertTrue(refund())\n",
-        })
-        code, _, err = self.checks(f"prove bug {self.base} {head} {self.repo}")
-        self.assertEqual(code, 1)
-        self.assertIn("failed to load the test", err)
-
-    def test_a_mock_assertion_that_says_not_found_is_still_evidence(self):
-        # eetc_data_hub #100: mock fails with "AssertionError: expected call not
-        # found.", and a bare "not found" in the load-error list threw it out
-        fixed = self.fixed()
-        fixed["tests/test_orders.py"] += (
-            "\n    def test_notifies(self):\n"
-            "        from unittest import mock\n"
-            "        sent = mock.Mock()\n"
-            "        sent('shipped') if cancel('pending') == 'held' else None\n"
-            "        sent.assert_called_with('shipped')\n")
-        fixed["app/orders.py"] = ("def cancel(status):\n"
-                                  "    if status == 'shipped':\n        raise ValueError('shipped')\n"
-                                  "    return 'held' if status == 'pending' else 'cancelled'\n")
-        fixed["tests/test_orders.py"] = fixed["tests/test_orders.py"].replace(
-            "self.assertEqual(cancel('pending'), 'cancelled')", "self.assertIn(cancel('pending'), ('cancelled', 'held'))")
-        head = self.commit(fixed)
-        code, _, err = self.checks(f"prove bug {self.base} {head} {self.repo}")
-        self.assertEqual(code, 0, err)
-
-    def test_a_bug_fix_without_a_test_is_refused(self):
-        head = self.commit({"app/orders.py": "def cancel(status):\n    return 'cancelled '\n"})
-        code, _, err = self.checks(f"prove bug {self.base} {head} {self.repo}")
-        self.assertEqual(code, 1)
-        self.assertIn("changes no test file", err)
-
-    def test_maintenance_passes_when_the_tests_still_do(self):
-        head = self.commit({"app/orders.py": "def cancel(status):\n    # tidy\n    return 'cancelled'\n"})
-        code, out, err = self.checks(f"prove maintenance {self.base} {head} {self.repo}")
-        self.assertEqual(code, 0, err)
         self.assertTrue(out.startswith("proof: the existing tests pass"), out)
 
-    def test_a_feature_proves_it_took_nothing_away(self):
-        head = self.commit({"app/orders.py": "def cancel(status):\n    return 'cancelled'\n\n\ndef refund():\n    return True\n"})
-        code, out, err = self.checks(f"prove feature {self.base} {head} {self.repo}")
-        self.assertEqual(code, 0, err)
-        self.assertTrue(out.startswith("proof: the existing tests pass"), out)
+    def test_a_fix_with_a_new_test_passes(self):
+        head = self.commit(self.fixed())
+        self.assertEqual(self.checks(f"prove {self.base} {head} {self.repo}")[0], 0)
 
-    def test_maintenance_fails_when_a_test_was_dropped(self):
+    def test_it_fails_when_a_test_was_dropped(self):
         head = self.commit({"tests/test_orders.py":
                             "import unittest\n\n\nclass T(unittest.TestCase):\n"
                             "    def nothing(self):\n        pass\n"})
-        self.assertEqual(self.checks(f"prove maintenance {self.base} {head} {self.repo}")[0], 1)
+        self.assertEqual(self.checks(f"prove {self.base} {head} {self.repo}")[0], 1)
 
-    def test_a_base_suite_that_cannot_run_is_not_evidence(self):
-        # the classic false proof: the fresh worktree has no dependencies, so
-        # everything fails there and "it failed" looks like the bug
-        self.write_config(checks={"tests": "test -f installed && python3 -m unittest discover -s tests -q"})
-        (self.repo / "installed").write_text("")   # untracked, so the worktree lacks it
-        head = self.commit(self.fixed())
-        code, _, err = self.checks(f"prove bug {self.base} {head} {self.repo}")
+    def test_it_fails_when_the_tests_fail(self):
+        head = self.commit({"app/orders.py": "def cancel(status):\n    return 'kept'\n"})
+        code, _, err = self.checks(f"prove {self.base} {head} {self.repo}")
         self.assertEqual(code, 1)
-        self.assertIn("already fail in a fresh worktree", err)
-
-    def test_a_setup_command_prepares_both_commits(self):
-        self.write_config(checks={
-            "setup": "touch installed",
-            "tests": "test -f installed && python3 -m unittest discover -s tests -q"})
-        head = self.commit(self.fixed())
-        self.assertEqual(self.checks(f"prove bug {self.base} {head} {self.repo}")[0], 0)
-
-    def test_an_unknown_category_proves_nothing(self):
-        head = self.commit({"app/orders.py": "x = 1\n"})
-        code, _, err = self.checks(f"prove documentation {self.base} {head} {self.repo}")
-        self.assertEqual(code, 1)
-        self.assertIn("no proof defined", err)
-
-    def test_a_performance_claim_needs_a_benchmark_and_a_target(self):
-        head = self.commit({"app/orders.py": "x = 1\n"})
-        code, _, err = self.checks(f"prove performance {self.base} {head} {self.repo}")
-        self.assertEqual(code, 1)
-        self.assertIn("no benchmark command", err)
+        self.assertIn("the existing tests do not pass", err)
 
 
 class RepoChecks(FactoryCase):
@@ -1098,7 +1002,7 @@ class TrustedRules(FactoryCase):
     def setUp(self):
         super().setUp()
         self.config.write_text(json.dumps({
-            "categories": ["bug"], "LIV_FACTORY_ENABLED": True,
+            "LIV_FACTORY_ENABLED": True,
             "checks": {"tests": "true", "lint": "true", "format": "true", "types": "true"},
             "limits": {"changed_files": 20, "changed_lines": 400},
             "guard": {"protected_paths": ["CLAUDE.md"]},
@@ -1123,14 +1027,13 @@ class TrustedRules(FactoryCase):
         config, agents = out.splitlines()
         self.assertNotIn(str(self.repo), config)   # outside the agent's reach
         self.assertNotIn(str(self.repo), agents)
-        self.assertEqual(json.loads(Path(config).read_text())["categories"], ["bug"])
+        self.assertEqual(json.loads(Path(config).read_text())["limits"]["changed_lines"], 400)
         self.assertIn("Body of factory-implementer",
                       (Path(agents) / "factory-implementer.md").read_text())
 
     def test_a_working_tree_that_rewrites_the_rules_is_ignored(self):
         # what the implementer could do with Write and Bash on its own branch
         self.config.write_text(json.dumps({
-            "categories": ["bug"],
             "checks": {"tests": "true", "lint": "true", "format": "true", "types": "true"},
             "limits": {"changed_files": 999, "changed_lines": 99999},
             "guard": {"protected_paths": []},
@@ -1226,7 +1129,7 @@ class QueueLoop(FactoryCase):
         self.set_routes({
             "repos/{owner}/{repo}/issues/101": {
                 "state": "open", "author_association": "OWNER", "body": "",
-                "labels": [{"name": "bug"}, {"name": "agent-ready"}]},
+                "labels": [{"name": "agent-ready"}]},
         })
 
     def loop(self, result):
@@ -1258,7 +1161,7 @@ class QueueLoop(FactoryCase):
             d = self.state / "liv-factory" / "owner-repo" / "issues" / str(issue)
             d.mkdir(parents=True, exist_ok=True)
             (d / "checked.json").write_text(json.dumps(
-                {"issue": issue, "pr": issue, "category": "bug"}))
+                {"issue": issue, "pr": issue}))
             routes[f"repos/{{owner}}/{{repo}}/pulls/{issue}"] = {"state": state}
         self.set_routes(routes)
         code, err, log = self.loop(0)
@@ -1701,7 +1604,7 @@ class Scheduling(FactoryCase):
         self.origin()
         checked = self.state / "liv-factory" / "owner-repo" / "issues" / "7" / "checked.json"
         checked.parent.mkdir(parents=True)
-        checked.write_text(json.dumps({"issue": 7, "pr": 42, "category": "bug"}))
+        checked.write_text(json.dumps({"issue": 7, "pr": 42}))
         code, _, err = self.factory(f'here="{self.fake}"\nrun')
         self.assertEqual(code, 0, err)
         self.assertIn("watch", (self.bin / "merge.log").read_text())
@@ -1839,7 +1742,7 @@ class Spec(FactoryCase):
         return code, agents.read_text().split() if agents.exists() else [], err
 
     def spec_issue(self, spec, agent_exit=0):
-        return self.run_with(spec, "spec_issue 101 bug main", agent_exit)
+        return self.run_with(spec, "spec_issue 101 main", agent_exit)
 
     def run_json(self):
         return json.loads((self.issue_dir / "run.json").read_text())
@@ -1857,7 +1760,7 @@ class Spec(FactoryCase):
     def test_an_issue_specific_after_speccing_goes_on_to_be_implemented(self):
         self.with_body(self.VAGUE, after=self.SPECIFIC)
         code, stages, _ = self.run_with(
-            {"verdict": "ready", "issue": 101, "summary": "specced"}, "work_on 101 bug")
+            {"verdict": "ready", "issue": 101, "summary": "specced"}, "work_on 101")
         self.assertEqual(stages, ["spec", "implementer"])
         self.assertEqual((self.issue_dir / "original-body.md").read_text().strip(), self.VAGUE)
         self.assertIn("unattended mode", (self.issue_dir / "spec.prompt").read_text())
@@ -1871,7 +1774,7 @@ class Spec(FactoryCase):
         questions = ["Which series?", "Where does it go?"]
         code, stages, _ = self.run_with(
             {"verdict": "needs_decision", "issue": 101, "summary": "unclear what to download",
-             "questions": questions}, "work_on 101 bug")
+             "questions": questions}, "work_on 101")
         self.assertEqual((code, stages), (1, ["spec"]))
         comment = (self.issue_dir / "comment.md").read_text()
         self.assertTrue(comment.startswith("@alice "))
@@ -1917,7 +1820,7 @@ class SendBack(FactoryCase):
         return self.factory(
             'agent_tree() { echo /tree; }\n'
             f'run_agent() {{ echo "$2 $4" >> "{self.bin}/agents"; return {agent_exit}; }}\n'
-            'send_back 101 42 bug aaaa "was blocked by the factory\'s review" "- it drops the last row"')[0]
+            'send_back 101 42 aaaa "was blocked by the factory\'s review" "- it drops the last row"')[0]
 
     def test_the_findings_go_back_to_the_implementer_once_per_pr(self):
         self.assertEqual(self.send_back(), 0)
@@ -1935,18 +1838,15 @@ class SendBack(FactoryCase):
     def test_the_prompt_names_the_exact_check_commands(self):
         # the agent iterates on the same commands the factory reruns, so a
         # check it saw pass is one the factory sees pass
-        self.write_config(checks={"tests": "uv run pytest --cov", "lint": "uv run ruff check .",
-                                  "benchmark": "make bench"})
-        self.factory(f'prompt_for 101 bug "{self.issue_dir}/p"')
+        self.write_config(checks={"tests": "uv run pytest --cov", "lint": "uv run ruff check ."})
+        self.factory(f'prompt_for 101 "{self.issue_dir}/p"')
         prompt = (self.issue_dir / "p").read_text()
         self.assertIn("- tests: `uv run pytest --cov`", prompt)
         self.assertIn("- lint: `uv run ruff check .`", prompt)
         self.assertIn("fix until every one passes", prompt)
-        # the benchmark is the performance proof, not a check run_checks reruns
-        self.assertNotIn("make bench", prompt)
 
     def test_the_repair_prompt_still_names_the_checks(self):
-        self.factory(f'prompt_for 101 bug "{self.issue_dir}/p" "FAILED test_x"')
+        self.factory(f'prompt_for 101 "{self.issue_dir}/p" "FAILED test_x"')
         self.assertIn("A previous run of this issue failed the checks", (self.issue_dir / "p").read_text())
 
 
@@ -1967,9 +1867,9 @@ class MergeChecked(FactoryCase):
             f'if [ "$1" = ready ]; then cat "{self.bin}/why" 2>/dev/null; [ ! -s "{self.bin}/why" ]; fi\n')
         self.ci(Merging.GREEN)
 
-    def checked(self, category):
+    def checked(self):
         (self.issue_dir / "checked.json").write_text(json.dumps(
-            {"issue": 101, "pr": 42, "category": category, "head": self.HEAD,
+            {"issue": 101, "pr": 42, "head": self.HEAD,
              "proof": "proof: p"}))
 
     def ci(self, runs):
@@ -1978,44 +1878,39 @@ class MergeChecked(FactoryCase):
     def why(self, text):
         (self.bin / "why").write_text(text)
 
-    def merge_checked(self, category):
-        self.checked(category)
+    def merge_checked(self):
+        self.checked()
         code, out, err = self.factory(
             f'here="{self.fake}"\n'
             'merge_pr_round() { echo "round $*"; printf 42 > "$(state_dir)/issues/101/merge-pr-round"; }\n'
-            f'merge_checked 101 {category} main')
+            'merge_checked 101 main')
         merges = self.bin / "merge.log"
         return code, out, merges.read_text() if merges.exists() else ""
 
     def test_merge_pr_runs_once_as_part_of_every_merge(self):
-        code, out, merges = self.merge_checked("bug")
-        self.assertIn("round 101 42 bug main", out)
+        code, out, merges = self.merge_checked()
+        self.assertIn("round 101 42 main", out)
         self.assertIn("merge 101", merges)
         # and the next pass merges without another round
         (self.bin / "merge.log").unlink()
-        code, out, merges = self.merge_checked("bug")
+        code, out, merges = self.merge_checked()
         self.assertNotIn("round", out)
         self.assertIn("merge 101", merges)
 
     def test_merge_pr_waits_until_nothing_else_is_in_the_way(self):
         self.why("ready: merging is paused\n")
-        code, out, merges = self.merge_checked("bug")
+        code, out, merges = self.merge_checked()
         self.assertNotIn("round", out)
         self.assertNotIn("merge 101", merges)
 
     def test_a_moved_base_gets_a_round_even_after_one(self):
         (self.issue_dir / "merge-pr-round").write_text("42")
         self.why("ready: main moved since the checks ran, so they have to run again\n")
-        self.assertIn("round", self.merge_checked("bug")[1])
+        self.assertIn("round", self.merge_checked()[1])
 
     def test_a_round_for_an_earlier_pr_does_not_count(self):
         (self.issue_dir / "merge-pr-round").write_text("17")
-        self.assertIn("round", self.merge_checked("bug")[1])
-
-    def test_a_feature_merges_like_any_other(self):
-        code, out, merges = self.merge_checked("feature")
-        self.assertIn("round 101 42 feature main", out)
-        self.assertIn("merge 101", merges)
+        self.assertIn("round", self.merge_checked()[1])
 
 
 class Merging(FactoryCase):
@@ -2040,7 +1935,7 @@ class Merging(FactoryCase):
 
     def evidence(self, **overrides):
         (self.issue_dir / "checked.json").write_text(json.dumps({
-            "issue": 101, "pr": 42, "category": "bug", "head": self.head,
+            "issue": 101, "pr": 42, "head": self.head,
             "base_sha": self.base_sha, "merge_base": "c" * 40,
             "proof": "a test that fails on the base", "patch_id": "d" * 40,
             "at": "2026-12-25T00:00:00Z", **overrides}))
@@ -2089,8 +1984,7 @@ class Merging(FactoryCase):
         (self.issue_dir / "checked.json").unlink()
         self.refuses("no evidence of a passing check")
 
-    def test_a_feature_needs_no_approval(self):
-        self.evidence(category="feature")
+    def test_no_approval_is_asked_for(self):
         code, out, err = self.merging("ready 101")
         self.assertEqual(code, 0, out + err)
         self.assertNotIn("pulls/42/reviews", self.gh_log.read_text())
@@ -2162,7 +2056,7 @@ class Merging(FactoryCase):
         log = self.state / "liv-factory" / "owner-repo" / "merges.jsonl"
         log.write_text(json.dumps({
             "at": at.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "event": "merged", "issue": 99, "pr": 1, "category": "bug",
+            "event": "merged", "issue": 99, "pr": 1,
             "sha": "1" * 40, "before": "2" * 40, "method": "squash"}) + "\n")
 
     def test_the_hourly_limit_stops_the_merge(self):
@@ -2207,10 +2101,10 @@ class SpeedLimit(FactoryCase):
         return (datetime.datetime.now(datetime.UTC)
                 - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    def entry(self, event, hours, category="bug", **extra):
+    def entry(self, event, hours, **extra):
         with self.log.open("a") as f:
             f.write(json.dumps({"at": self.ago(hours), "event": event,
-                                "category": category, "issue": 1, "sha": "1" * 40,
+                                "issue": 1, "sha": "1" * 40,
                                 **extra}) + "\n")
 
     def allowance(self):
@@ -2223,7 +2117,7 @@ class SpeedLimit(FactoryCase):
 
     def test_five_clean_merges_in_a_row_buy_one_more(self):
         for _ in range(5):
-            self.entry("merged", 72)      # bug settles after 48 hours
+            self.entry("merged", 72)      # the template settles after 48 hours
         self.assertEqual(self.allowance(), 2)
 
     def test_it_never_goes_past_the_ceiling(self):
@@ -2249,16 +2143,18 @@ class SpeedLimit(FactoryCase):
             self.entry("merged", 72)
         self.assertEqual(self.allowance(), 2)
 
-    def test_each_category_settles_on_its_own_clock(self):
-        # security settles after 72 hours, maintenance after 24
+    def test_the_settling_period_comes_from_the_config(self):
         for _ in range(5):
-            self.entry("merged", 36, category="security")
+            self.entry("merged", 36)
         self.assertEqual(self.allowance(), 1)
-        self.log.write_text("")
-        for _ in range(5):
-            self.entry("merged", 36, category="maintenance")
+        self.write_config(merge={"settling_hours": 24})
         self.assertEqual(self.allowance(), 2)
 
+    def test_an_old_per_category_config_settles_for_the_longest(self):
+        self.write_config(merge={"settling_hours": {"maintenance": 24, "security": 72}})
+        for _ in range(5):
+            self.entry("merged", 60)
+        self.assertEqual(self.allowance(), 1)
 
 class RevertOnRed(FactoryCase):
     """A merge that broke the default branch comes back out."""
@@ -2277,7 +2173,7 @@ class RevertOnRed(FactoryCase):
         self.log.parent.mkdir(parents=True, exist_ok=True)
         self.log.write_text(json.dumps({
             "at": "2026-12-25T00:00:00Z", "event": "merged", "issue": 101, "pr": 42,
-            "category": "bug", "sha": self.bad, "before": "0" * 40,
+            "sha": self.bad, "before": "0" * 40,
             "method": "squash"}) + "\n")
         self.watch_routes(self.RED)
 

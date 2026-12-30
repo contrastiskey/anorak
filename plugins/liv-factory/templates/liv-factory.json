@@ -1,11 +1,4 @@
 {
-  "categories": [
-    "maintenance",
-    "performance",
-    "bug",
-    "security",
-    "feature"
-  ],
   "LIV_FACTORY_ENABLED": false,
   "checks": {
     "setup": null,
@@ -13,8 +6,7 @@
     "lint": null,
     "format": null,
     "types": null,
-    "smoke": null,
-    "benchmark": null
+    "smoke": null
   },
   "limits": {
     "usd_per_issue": 20.0,
@@ -28,13 +20,7 @@
     "per_hour_at_start": 1,
     "clean_merges_for_one_more": 5,
     "per_hour_most": 5,
-    "settling_hours": {
-      "maintenance": 24,
-      "performance": 24,
-      "bug": 48,
-      "security": 72,
-      "feature": 48
-    }
+    "settling_hours": 48
   },
   "agent": {
     "token_login": null,

@@ -77,7 +77,7 @@ place that may declare it.
 Four scripts, and the split between them is the point. `run-agent.sh` is the
 only one that calls a model, so a Codex or opencode version swaps that file and
 keeps everything else. `checks.sh` is what the runner reproduces for itself —
-the repo's own commands, the proof each category needs, the tamper guard — and
+the repo's own commands, the proof, the tamper guard — and
 the agent's own report never counts as evidence. `merge.sh` is the only writer to the default
 branch and the only thing that can take a merge back, which is why it is not in
 the queue script: it re-reads every piece of evidence against GitHub before it
@@ -179,11 +179,17 @@ the pair too); and a passing proof printed nothing, so the merge read its empty
 record as no proof (each proof now prints a `proof:` line, and the tests
 assert it).
 
-Every category merges on the factory's own evidence under the same rules, by
-the owner's decision: `feature` is implemented, checked, proved (the existing
-tests intact), held by the tamper guard and reviewed like any other, and no
-person's approval is asked for. A feature that needs a migration or a new
-dependency is therefore held like a routine PR that touches them. Nothing caps
+`agent-ready` is the only label the factory reads, by the owner's decision:
+there are no category labels. Every issue is implemented, checked, proved
+(the existing tests intact, none removed or skipped), held by the tamper guard
+and reviewed the same way, and no person's approval is asked for. The
+fail-then-pass proof for bugs went with the categories: the agent chose
+nothing, but a person had to label every issue, a `feature` already merged on
+the tests-intact proof, and the benchmark proof for `performance` could never
+pass (nothing set its target). The reviewer now blocks a bug fix without a test
+that fails before the fix, which makes that the review's judgement rather than
+a reproduced check. `merge.settling_hours` is one number; a config still
+holding the old per-category object settles for 72 hours. Nothing caps
 how many checked PRs may wait, by the owner's decision: the speed limit paces
 the merges, and a cap on waiting PRs only held the queue shut behind them.
 
@@ -309,8 +315,8 @@ pull request a person merged by hand is finished.
 
 The speed limit is a count, not a ladder: the allowance is `per_hour_at_start +
 streak / clean_merges_for_one_more`, capped at `per_hour_most`, where the streak
-is the consecutive merges since the last revert that have outlived their
-category's settling period. A merge still inside that period counts neither
+is the consecutive merges since the last revert that have outlived the
+settling period. A merge still inside that period counts neither
 way, which is why five fresh merges still allow only one an hour.
 The hour is rolling, counted back from now, not the clock hour. The evidence a
 merge relies on names the commit it was gathered on, and `git patch-id
@@ -329,24 +335,23 @@ pass, so the trial runs on `eetc_data_hub`. That also means nothing in
 tests drive the scripts' decisions, not a real run.
 
 ```bash
-python3 tests/test_factory.py   # 217 cases, stdlib only like the hook tests
+python3 tests/test_factory.py   # 207 cases, stdlib only like the hook tests
 ```
 
 They build a temp git repo and put a fake `gh` on `PATH` that answers from a
 route table, so nothing reaches the network and nothing calls a model. What
 they cover is refusals: the switch is off unless the config's `LIV_FACTORY_ENABLED`
 is exactly `true` (and off when the config cannot be read at all), the preflight turns away
-an outsider's issue, a closed one, one with no category (and the strictest of several is the one taken), one
+an outsider's issue, a closed one, one
 blocked by an open issue and one another PR already covers — while letting the
 factory pick its own PR back up. The tamper guard holds a protected path, a
 removed or skipped test, and not an over-size diff, which `too_big` reports
 instead; it lets any change to the repo's
 own skills under `.claude/skills/` through, and still holds the rest of
 `.claude/`, and lets a dependency-only manifest change, a migration and a
-lockfile through. The proofs are run for real
-against a small package — a bug fix whose test fails on the base and passes on
-the head, a test that already passed, a test that only fails to import, and
-maintenance with a test quietly dropped. The spec cases check that an issue in the issue format runs no agent, that a
+lockfile through. The proof is run for real
+against a small package — the existing tests passing, and a test quietly
+dropped. The spec cases check that an issue in the issue format runs no agent, that a
 vague one is specced and then implemented in the same run only once the
 re-read issue has the headings, and that one still waiting on a decision
 gets one comment naming the author, its questions in the report and no

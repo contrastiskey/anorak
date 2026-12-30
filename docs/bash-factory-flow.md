@@ -182,8 +182,6 @@ The queue is the open issues labelled `agent-ready`, oldest first. With
 - it can't be read, or isn't open;
 - it's a PR;
 - its author isn't an owner, member or collaborator;
-- it has no category label that the config knows (with several, the
-  strictest wins: feature, security, bug, performance, maintenance);
 - its body says it's blocked by, or depends on, an open issue;
 - someone else's open PR already covers it. The factory's own PR is on
   branch `fix/issue-<n>`, and that one passes.
@@ -237,12 +235,9 @@ The implementer works in a fresh worktree from the default branch, on branch
 3. **The repo's checks:** tests, lint, format and types (and smoke, if
    configured). If they fail, there is one repair round, then they run again.
    If they still fail: status `failure`, state `failed`.
-4. **The proof:**
-   - a bug or security fix: the changed test fails on the base commit (with
-     an assertion, not an import error) and passes on the PR;
-   - maintenance or a feature: no tests removed or skipped, and the suite
-     passes;
-   - performance: a benchmark.
+4. **The proof**, the same for every issue: no tests removed or skipped, and
+   the suite passes. There are no category labels; whether a bug fix carries
+   a regression test is the reviewer's call.
 
    If the proof fails, the PR gets one round back (below). If it already had
    its round: status `failure`, state `failed`.
@@ -321,8 +316,8 @@ If GitHub refuses, nothing is recorded.
 The allowance per rolling hour is
 `per_hour_at_start + streak ÷ clean_merges_for_one_more`, capped at
 `per_hour_most` (defaults 1, 5 and 5). The streak counts merges since the
-last revert that have outlived their category's settling period (24 hours
-when the category isn't listed). A merge still inside that period counts
+last revert that have outlived the settling period (`settling_hours`, 48 in
+the template, 72 when the config has no number). A merge still inside that period counts
 neither way.
 
 ### Watch, revert and pause
@@ -362,8 +357,8 @@ The state directory is `~/.local/state/liv-factory/<owner>-<repo>/`:
 | `merges.jsonl` | Events: `merged`, `reverted`, `revert_landed`, `paused`, `resumed` | Only `merged` and `reverted`. The other three are never read |
 | `merging-paused` | The reason for the pause | Yes |
 | `factory.log` | The scheduler's output, timestamped | No, people read it |
-| `issues/<n>/run.json` | `state`, `category`, `detail`, `pr`, `usd` (today only), `questions` | **No**, only the report |
-| `issues/<n>/checked.json` | `pr`, `head`, `base_sha`, `merge_base`, `proof`, `patch_id`, `category` | Yes, the retry, `ready` and `merge` |
+| `issues/<n>/run.json` | `state`, `detail`, `pr`, `usd` (today only), `questions` | **No**, only the report |
+| `issues/<n>/checked.json` | `pr`, `head`, `base_sha`, `merge_base`, `proof`, `patch_id` | Yes, the retry, `ready` and `merge` |
 | `issues/<n>/review.json` | The verdict plus `patch_id` | Yes, reusing the review and `ready` |
 | `issues/<n>/fix-round` | A PR number | Yes, `send_back` |
 | `issues/<n>/merge-pr-round` | A PR number | Yes, `merge_checked` |
@@ -459,12 +454,11 @@ the log, in `merges.jsonl`, or on GitHub.
     and the copy from the default branch succeed.
 19. **The switch is read from two places:** the default branch in `run`,
     the working tree in `start`, `status` and `report`.
-20. **A `performance` proof can never pass in a scheduled run.** It needs an
-    environment variable (`FACTORY_BENCHMARK_TARGET`) that nothing sets.
+20. ~~**A `performance` proof can never pass in a scheduled run.**~~ Gone:
+    the category labels and the benchmark proof were dropped.
 21. **During a retry, check logs go to `/tmp`.**
 22. **If `gh` fails, the state directory changes** to `.../unknown/`.
 23. **The `--dry-run` hole** described under "Already has a PR?".
 
-The three that matter most for the Go design: the stale `checked.json` loop
-(5), `start` undoing a revert's pause (6), and the performance proof that
-can never pass (20).
+The two that matter most for the Go design: the stale `checked.json` loop
+(5) and `start` undoing a revert's pause (6).

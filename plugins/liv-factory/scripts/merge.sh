@@ -68,14 +68,14 @@ resume() {
 
 # ------------------------------------------------------- the speed limit
 
-# A clean merge is one that was not reverted within its category's settling
+# A clean merge is one that was not reverted within the settling
 # period. Merges still inside that period count for nothing yet — neither
 # clean nor dirty — and a revert ends the streak, so the allowance drops back
 # to where it started.
 clean_streak() {
   local file; file=$(merge_log)
   [ -f "$file" ] || { echo 0; return; }
-  jq -s --argjson hours "$(settling_hours_json)" --arg now "$(date -u +%FT%TZ)" '
+  jq -s --argjson hours "$(settling_hours)" --arg now "$(date -u +%FT%TZ)" '
     def epoch: sub("Z$"; "Z") | fromdateiso8601;
     [.[] | select(.event == "merged" or .event == "reverted")]
     | reverse
@@ -83,13 +83,15 @@ clean_streak() {
         if .stop then .
         elif $e.event == "reverted" then .stop = true
         elif (($now | epoch) - ($e.at | epoch))
-             < ((($hours[$e.category]) // 24) * 3600)
+             < ($hours * 3600)
         then .                              # still settling, counts neither way
         else .streak += 1 end)
     | .streak' "$file"
 }
 
-settling_hours_json() { jq -c '.merge.settling_hours // {}' "$FACTORY_CONFIG" 2>/dev/null || echo '{}'; }
+# settling_hours: one period for every merge. A config still holding the old
+# per-category object, or none, settles for the longest that object allowed.
+settling_hours() { jq '(.merge.settling_hours | numbers) // 72' "$FACTORY_CONFIG" 2>/dev/null || echo 72; }
 
 # merges_last_hour: a rolling hour, so a merge at 03:32 holds the next until 04:32
 merges_last_hour() {
@@ -122,9 +124,9 @@ ready() {
   evidence="$dir/checked.json"
 
   [ -f "$evidence" ] || { echo "ready: #$issue has no evidence of a passing check"; return 1; }
-  local pr head category proof patch
+  local pr head proof patch
   pr=$(jq -r .pr "$evidence"); head=$(jq -r .head "$evidence")
-  category=$(jq -r .category "$evidence"); proof=$(jq -r '.proof // ""' "$evidence")
+  proof=$(jq -r '.proof // ""' "$evidence")
   patch=$(jq -r '.patch_id // ""' "$evidence")
   [ -n "$proof" ] || { echo "ready: #$issue has no proof recorded"; held=1; }
   [ -f "$dir/review.json" ] || { echo "ready: #$issue has no review recorded"; held=1; }
@@ -181,9 +183,8 @@ merge() {  # merge <issue>
     printf '%s\n' "$why" >&2
     return 1
   fi
-  local pr head category base base_sha method result
+  local pr head base base_sha method result
   pr=$(jq -r .pr "$evidence"); head=$(jq -r .head "$evidence")
-  category=$(jq -r .category "$evidence")
   base=$(gh api repos/{owner}/{repo} --jq .default_branch)
   base_sha=$(gh api "repos/{owner}/{repo}/commits/$base" --jq .sha)
   method=$(setting .merge.method squash)
@@ -198,9 +199,9 @@ merge() {  # merge <issue>
     say "#$issue: the merge returned no commit"; return 1; }
 
   jq -cn --arg at "$(date -u +%FT%TZ)" --argjson issue "$issue" --argjson pr "$pr" \
-    --arg category "$category" --arg sha "$merged" --arg before "$base_sha" \
+    --arg sha "$merged" --arg before "$base_sha" \
     --arg method "$method" \
-    '{at: $at, event: "merged", issue: $issue, pr: $pr, category: $category,
+    '{at: $at, event: "merged", issue: $issue, pr: $pr,
       sha: $sha, before: $before, method: $method}' >>"$(merge_log)"
   say "#$issue: merged as $merged"
   printf '%s\n' "$merged"

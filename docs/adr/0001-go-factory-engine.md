@@ -190,7 +190,7 @@ flowchart TD
 | Lives in | Holds | Why there |
 |---|---|---|
 | The program's config, in the engine's database, set through the command line now and the desktop app later | The repos it serves; budget; issues per run; which agent CLIs to use, and the model, per agent; review rounds; the agent's command rules; the speed limit; merge defaults | They describe how the engine runs, not any one repo |
-| Each repo's committed `.claude/liv-factory.json`, read from the default branch | Its check commands; the guard's protected paths; its categories; `LIV_FACTORY_ENABLED` | They describe what correct means in that repo, and change with it, in reviewed commits |
+| Each repo's committed `.claude/liv-factory.json`, read from the default branch | Its check commands; the guard's protected paths; `LIV_FACTORY_ENABLED` | They describe what correct means in that repo, and change with it, in reviewed commits |
 
 Existing repo files keep working: keys that moved to the program's config are
 ignored with a warning naming each.
@@ -238,7 +238,7 @@ the program, and a revert pauses it there.
 - The engine keeps every agent session itself: the agent runner already reads
   the agent's output stream to get its answer, and saves that stream to a
   private file, one per run, so running a stage twice keeps both. The
-  database holds one row per session: its issue, PR, category, stage, model,
+  database holds one row per session: its issue, PR, stage, model,
   start and end time, cost, outcome, commit and the file's path. Sessions
   older than 30 days are deleted, files and rows, the same default as
   `claude`'s own cleanup; the period is a setting in the program's config.
